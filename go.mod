@@ -2,7 +2,10 @@ module github.com/oneo-me/nsgo-motion
 
 go 1.27.4
 
-require github.com/nsgo-dev/nsgo v0.4.1-0.20261128103826-de045c3817b2
+require (
+	github.com/nsgo-dev/nsgo v0.4.1-0.20261128103826-de045c3817b2
+	github.com/nsgo-dev/nsgo-media v0.1.1-0.20261128181349-1447085f86da
+)
 
 require (
 	github.com/ebitengine/purego v0.11.3 // indirect

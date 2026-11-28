@@ -27,7 +27,7 @@
 go get github.com/oneo-me/nsgo-motion
 ```
 
-Rendering needs NSGo's windowless canvas player: macOS, Windows or Linux. Video files are encoded through [nsgo-media](https://github.com/oneo-me/nsgo-media).
+Rendering needs NSGo's windowless canvas player: macOS, Windows or Linux. Video files are encoded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg libraries, which `nsgo build` ships with an app; during development, it loads FFmpeg 9 from `NSGO_MEDIA_FFMPEG` or Homebrew (`brew install ffmpeg`).
 
 ## Usage
 
@@ -64,13 +64,13 @@ func main() {
 
 - `Frame` holds the frame's `Index`, `Time` and `Progress`. `Interpolate`, `InterpolateColor` and `Spring` animate from it, and `Sequence`, `Shift` and `Loop` give clips their own time.
 - `Video` writes MP4, MOV or WebM in H.264, HEVC, ProRes, ProRes 4444 or VP9. `Images` writes PNG or JPEG sequences, `Still` returns one frame and `Frames` hands each frame to your own encoder.
-- `Frame.Audio` plays a sound during a frame; the sounds are mixed into the video's sound track.
+- `Frame.Audio` plays a sound, from `OpenSound` or `SoundOf`, during a frame; the sounds are mixed into the video's sound track.
 - `MotionBlur` averages several samples of each frame, as a camera's shutter does.
 - `NewPlayer` previews a composition in an NSGo window.
 
 Draw everything a frame shows from its `Frame`: never read `time.Now`, and load images and fonts before rendering. A frame may be drawn several times, and must come out the same each time.
 
-`Video` returns `ErrNoVideoWriter` until nsgo-media publishes a video file writer.
+[examples/hello](examples/hello/main.go) renders a title card with sound: `go run ./examples/hello`.
 
 ## Development
 
