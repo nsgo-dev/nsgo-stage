@@ -4,7 +4,7 @@ Go compositions drawn frame by frame and rendered to video with NSGo. Read [ARCH
 
 ## Principles
 
-- Treat [NSGo](https://github.com/nsgo-dev/nsgo) and [nsgo-media](https://github.com/oneo-me/nsgo-media) as platforms: follow NSGo's `AGENTS.md` for Go code, never fork either, and propose what this module needs from them in their repositories.
+- Treat [NSGo](https://github.com/nsgo-dev/nsgo) and [nsgo-media](https://github.com/nsgo-dev/nsgo-media) as platforms: follow NSGo's `AGENTS.md` for Go code, never fork either, and propose what this module needs from them in their repositories.
 - Keep every frame deterministic; never add an API that lets a frame read the wall clock or load data while rendering.
 - Mark unbuilt designs as goals or open questions; never document them as existing behavior.
 

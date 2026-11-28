@@ -14,6 +14,8 @@ github.com/makiuchi-d/gozxing v0.1.1 h1:xxqijhoedi+/lZlhINteGbywIrewVdVv2wl9r5O9
 github.com/makiuchi-d/gozxing v0.1.1/go.mod h1:eRIHbOjX7QWxLIDJoQuMLhuXg9LAuw6znsUtRkNw9DU=
 github.com/nsgo-dev/nsgo v0.4.1-0.20261128103826-de045c3817b2 h1:kCHrk2SpMnzUJqx+2GZNb0eP39FMabeZqmav7DtWQmA=
 github.com/nsgo-dev/nsgo v0.4.1-0.20261128103826-de045c3817b2/go.mod h1:Smk9YPIEtxTxFroiB669qbvhBa1qDNRLnBDH5ksKv0g=
+github.com/nsgo-dev/nsgo-media v0.1.1-0.20261128181349-1447085f86da h1:AlI3s1yf/Cj0TyIqYuECIaLXqZ4RU7Fu9Bn08Faa/yI=
+github.com/nsgo-dev/nsgo-media v0.1.1-0.20261128181349-1447085f86da/go.mod h1:PQqq3BUjq1DCk6SDyxCZ8hduMtZRICodZZMOPZFT5Zw=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/image v0.48.0 h1:1AvuPcuoOTJpA7s4VZ5umrb90T3So0rkB/bSGmxkxik=

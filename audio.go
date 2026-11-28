@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-media/mediafile"
 )
 
 // SampleRate is the rate of every sound and of a video's sound track.
@@ -65,6 +67,17 @@ func SoundOf(samples []float32, rate, channels int) (*Sound, error) {
 		}
 	}
 	return &Sound{samples: out}, nil
+}
+
+// OpenSound decodes the first audio track of the file at path, in any
+// format nsgo-media's FFmpeg reads, into memory. Open sounds before
+// rendering, not while drawing a frame.
+func OpenSound(path string) (*Sound, error) {
+	samples, err := mediafile.DecodeAudio(path, SampleRate, 2)
+	if err != nil {
+		return nil, err
+	}
+	return &Sound{samples: samples}, nil
 }
 
 // Duration returns how long s plays.

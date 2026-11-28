@@ -27,7 +27,7 @@
 go get github.com/oneo-me/nsgo-motion
 ```
 
-渲染需要 NSGo 的无窗口画布播放器：macOS、Windows 或 Linux。视频文件通过 [nsgo-media](https://github.com/oneo-me/nsgo-media) 编码。
+渲染需要 NSGo 的无窗口画布播放器：macOS、Windows 或 Linux。视频文件通过 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 的 FFmpeg 库编码，`nsgo build` 会把它们随应用一起打包；开发时从 `NSGO_MEDIA_FFMPEG` 或 Homebrew（`brew install ffmpeg`）加载 FFmpeg 9。
 
 ## 使用
 
@@ -64,13 +64,13 @@ func main() {
 
 - `Frame` 带着帧的 `Index`、`Time` 和 `Progress`。`Interpolate`、`InterpolateColor` 和 `Spring` 由它驱动动画，`Sequence`、`Shift` 和 `Loop` 让片段有自己的时间。
 - `Video` 写出 H.264、HEVC、ProRes、ProRes 4444 或 VP9 编码的 MP4、MOV 或 WebM。`Images` 写出 PNG 或 JPEG 序列，`Still` 返回单帧，`Frames` 把每一帧交给你自己的编码器。
-- `Frame.Audio` 在一帧里播放声音，各个声音混进视频的音轨。
+- `Frame.Audio` 在一帧里播放来自 `OpenSound` 或 `SoundOf` 的声音，各个声音混进视频的音轨。
 - `MotionBlur` 像相机快门那样把每帧的多个采样取平均。
 - `NewPlayer` 在 NSGo 窗口里预览合成。
 
 一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片和字体在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
 
-在 nsgo-media 公开写视频文件的 API 之前，`Video` 返回 `ErrNoVideoWriter`。
+[examples/hello](examples/hello/main.go) 渲染一张带声音的标题卡：`go run ./examples/hello`。
 
 ## 开发
 
