@@ -1,0 +1,97 @@
+package motion
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+// Images renders the composition's frames into image files named by
+// pattern, a path with a verb for the frame's index such as
+// "frames/%04d.png". A .png keeps a transparent composition's alpha;
+// a .jpg or .jpeg is encoded at Options.Quality. The images encode on
+// all workers while the next frames draw.
+func Images(ctx context.Context, comp Composition, pattern string, opts Options) error {
+	encode, err := imageEncoder(pattern, opts.Quality)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(fmt.Sprintf(pattern, 0)), 0o755); err != nil {
+		return err
+	}
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+		slots = make(chan struct{}, opts.workers())
+	)
+	failed := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		return first
+	}
+	err = Frames(ctx, comp, opts, func(index int, img *image.RGBA) error {
+		if err := failed(); err != nil {
+			return err
+		}
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if err := writeImage(fmt.Sprintf(pattern, index), img, encode); err != nil {
+				mu.Lock()
+				first = cmpErr(first, err)
+				mu.Unlock()
+			}
+		})
+		return nil
+	})
+	wg.Wait()
+	return cmpErr(err, first)
+}
+
+func cmpErr(a, b error) error {
+	if a != nil {
+		return a
+	}
+	return b
+}
+
+func imageEncoder(pattern string, quality int) (func(io.Writer, image.Image) error, error) {
+	if !strings.Contains(pattern, "%") {
+		return nil, fmt.Errorf("motion: pattern %q has no verb for the frame's index", pattern)
+	}
+	switch strings.ToLower(filepath.Ext(pattern)) {
+	case ".png":
+		enc := png.Encoder{CompressionLevel: png.BestSpeed}
+		return enc.Encode, nil
+	case ".jpg", ".jpeg":
+		if quality <= 0 {
+			quality = 90
+		}
+		q := min(quality, 100)
+		return func(w io.Writer, img image.Image) error {
+			return jpeg.Encode(w, img, &jpeg.Options{Quality: q})
+		}, nil
+	}
+	return nil, fmt.Errorf("motion: %q is neither a PNG nor a JPEG", pattern)
+}
+
+func writeImage(path string, img image.Image, encode func(io.Writer, image.Image) error) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err := encode(f, img); err != nil {
+		f.Close()
+		os.Remove(path)
+		return err
+	}
+	return f.Close()
+}
