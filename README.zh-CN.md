@@ -1,0 +1,87 @@
+<h1 align="center">NSGo Motion</h1>
+
+<p align="center">
+  <a href="README.md">English</a> |
+  <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <a href="https://pkg.go.dev/github.com/oneo-me/nsgo-motion"><img alt="Go 文档" src="https://pkg.go.dev/badge/github.com/oneo-me/nsgo-motion.svg"></a>
+  <a href="LICENSE"><img alt="许可证" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/oneo-me"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-oneo--me-181717?logo=github&logoColor=white"></a>
+  <a href="https://oneo.me"><img alt="博客" src="https://img.shields.io/badge/%E5%8D%9A%E5%AE%A2-oneo.me-0969da"></a>
+  <a href="https://x.com/oneo666"><img alt="X" src="https://img.shields.io/badge/X-%40oneo666-000000?logo=x&logoColor=white"></a>
+  <a href="https://github.com/sponsors/oneo-me"><img alt="GitHub 赞助" src="https://img.shields.io/badge/GitHub%20%E8%B5%9E%E5%8A%A9-ea4aaa?logo=githubsponsors&logoColor=white"></a>
+</p>
+
+<p align="center">
+  用 Go 和 <a href="https://github.com/nsgo-dev/nsgo">NSGo</a> 做视频：合成的每一帧按它的时间绘制，不开窗口渲染，再编码成视频或图片序列。
+</p>
+
+## 安装
+
+```sh
+go get github.com/oneo-me/nsgo-motion
+```
+
+渲染需要 NSGo 的无窗口画布播放器：macOS、Windows 或 Linux。视频文件通过 [nsgo-media](https://github.com/oneo-me/nsgo-media) 编码。
+
+## 使用
+
+`Composition` 就是视频：以像素计的尺寸、`FPS`、以 `Frames` 计的长度，以及把一帧画进 `core.Drawing` 的 `Draw`。`Scale` 是每点的像素数，所以 scale 为 2 的 1920×1080 视频在 960×540 点里绘制。
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/oneo-me/nsgo-motion"
+)
+
+func main() {
+	comp := motion.Composition{
+		Width: 1920, Height: 1080, FPS: 30, Frames: 90, Scale: 2,
+		Background: core.RGB(0x101418),
+		Draw: func(d *core.Drawing, f motion.Frame) {
+			d.SetAlpha(float32(f.Interpolate([]float64{0, 20}, []float64{0, 1})))
+			y := 270 + 80*(1-float32(f.Spring(core.SpringConfig{Damping: 12})))
+			d.SetTextAlign(core.TextAlignCenter).
+				SetFillColor(core.RGB(0xffffff)).
+				FillText("Hello", 480, y, core.Font{Size: 64})
+		},
+	}
+	if err := motion.Images(context.Background(), comp, "frames/%04d.png", motion.Options{}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+- `Frame` 带着帧的 `Index`、`Time` 和 `Progress`。`Interpolate`、`InterpolateColor` 和 `Spring` 由它驱动动画，`Sequence`、`Shift` 和 `Loop` 让片段有自己的时间。
+- `Video` 写出 H.264、HEVC、ProRes、ProRes 4444 或 VP9 编码的 MP4、MOV 或 WebM。`Images` 写出 PNG 或 JPEG 序列，`Still` 返回单帧，`Frames` 把每一帧交给你自己的编码器。
+- `Frame.Audio` 在一帧里播放声音，各个声音混进视频的音轨。
+- `MotionBlur` 像相机快门那样把每帧的多个采样取平均。
+- `NewPlayer` 在 NSGo 窗口里预览合成。
+
+一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片和字体在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
+
+在 nsgo-media 公开写视频文件的 API 之前，`Video` 返回 `ErrNoVideoWriter`。
+
+## 开发
+
+```sh
+go build ./...
+go test ./...
+go vet ./...
+```
+
+测试不开窗口渲染帧，需要 macOS、Windows 或 Linux。改代码前读 [ARCHITECTURE.md](ARCHITECTURE.md)，和 Agent 协作前读 [AGENTS.md](AGENTS.md)。
+
+## 许可证
+
+Apache License 2.0，见 [LICENSE](LICENSE)。

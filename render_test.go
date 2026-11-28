@@ -1,0 +1,239 @@
+package motion
+
+import (
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// needRenderer skips where no windowless canvas player renders.
+func needRenderer(t *testing.T) {
+	t.Helper()
+	d := &core.Drawing{}
+	if _, err := nsgotest.Render(d, core.Size{Width: 1, Height: 1}, 1); errors.Is(err, nsgotest.ErrNoPlayer) {
+		t.Skip(err)
+	}
+}
+
+func at(img *image.RGBA, x, y int) color.RGBA { return img.RGBAAt(x, y) }
+
+func near8(a, b uint8) bool { return math.Abs(float64(a)-float64(b)) <= 2 }
+
+func TestStill(t *testing.T) {
+	needRenderer(t)
+	comp := Composition{
+		Width: 40, Height: 20, Frames: 10, Scale: 2,
+		Background: core.RGB(0xff0000),
+		Draw: func(d *core.Drawing, f Frame) {
+			// The left half in points, blue.
+			d.SetFillColor(core.RGB(0x0000ff)).FillRect(0, 0, float32(f.Size.Width)/2, float32(f.Size.Height))
+		},
+	}
+	img, err := Still(comp, 3, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds() != image.Rect(0, 0, 40, 20) {
+		t.Fatalf("bounds = %v", img.Bounds())
+	}
+	if c := at(img, 5, 10); c != (color.RGBA{0, 0, 255, 255}) {
+		t.Errorf("left = %v, want blue", c)
+	}
+	if c := at(img, 35, 10); c != (color.RGBA{255, 0, 0, 255}) {
+		t.Errorf("right = %v, want red", c)
+	}
+}
+
+func TestStillBackgrounds(t *testing.T) {
+	needRenderer(t)
+	draw := func(*core.Drawing, Frame) {}
+	cases := []struct {
+		comp Composition
+		want color.RGBA
+	}{
+		{Composition{}, color.RGBA{0, 0, 0, 255}},
+		{Composition{Background: core.RGBA(0xffffff, 0.5)}, color.RGBA{128, 128, 128, 255}},
+		{Composition{Transparent: true}, color.RGBA{}},
+		{Composition{Transparent: true, Background: core.RGB(0x00ff00)}, color.RGBA{0, 255, 0, 255}},
+	}
+	for _, c := range cases {
+		c.comp.Width, c.comp.Height, c.comp.Frames, c.comp.Draw = 4, 4, 1, draw
+		img, err := Still(c.comp, 0, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := at(img, 2, 2)
+		if !near8(got.R, c.want.R) || !near8(got.G, c.want.G) || !near8(got.B, c.want.B) || got.A != c.want.A {
+			t.Errorf("%+v: pixel = %v, want %v", c.comp, got, c.want)
+		}
+	}
+}
+
+func TestMotionBlur(t *testing.T) {
+	needRenderer(t)
+	comp := Composition{
+		Width: 4, Height: 4, Frames: 3,
+		MotionBlur: MotionBlur{Samples: 2, Shutter: 360},
+		Draw: func(d *core.Drawing, f Frame) {
+			// White on whole frames only: the sample half a frame
+			// before is black.
+			if f.Exact == math.Trunc(f.Exact) {
+				d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 4, 4)
+			}
+		},
+	}
+	img, err := Still(comp, 1, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := at(img, 1, 1); !near8(c.R, 128) || c.A != 255 {
+		t.Errorf("blurred pixel = %v, want half white", c)
+	}
+}
+
+// fakeRasterizer rasterizes a drawing into a frame whose first pixel's red
+// is the drawing's op count, after a random pause.
+func fakeRasterizer(t *testing.T) {
+	old := rasterize
+	t.Cleanup(func() { rasterize = old })
+	rasterize = func(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
+		time.Sleep(time.Duration(rand.IntN(2000)) * time.Microsecond)
+		img := image.NewRGBA(image.Rect(0, 0, int(float64(size.Width)*scale), int(float64(size.Height)*scale)))
+		img.Pix[0] = uint8(len(d.Ops))
+		return img, nil
+	}
+}
+
+// opsComp draws index ops in frame index, after the background's.
+func opsComp(frames int) Composition {
+	return Composition{
+		Width: 2, Height: 2, Frames: frames, Transparent: true,
+		Draw: func(d *core.Drawing, f Frame) {
+			for range f.Index {
+				d.Save()
+			}
+		},
+	}
+}
+
+func TestFramesInOrder(t *testing.T) {
+	fakeRasterizer(t)
+	var got []int
+	var progress []Progress
+	err := Frames(context.Background(), opsComp(40), Options{From: 5, To: 37, Workers: 8, Progress: func(p Progress) { progress = append(progress, p) }},
+		func(i int, img *image.RGBA) error {
+			if int(img.Pix[0]) != i {
+				t.Errorf("frame %d got the pixels of frame %d", i, img.Pix[0])
+			}
+			got = append(got, i)
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 32 || got[0] != 5 || got[31] != 36 {
+		t.Fatalf("frames = %v", got)
+	}
+	for i, v := range got {
+		if v != 5+i {
+			t.Fatalf("frames out of order: %v", got)
+		}
+	}
+	if last := progress[len(progress)-1]; last != (Progress{Frame: 36, Done: 32, Total: 32}) {
+		t.Errorf("last progress = %+v", last)
+	}
+}
+
+func TestFramesStops(t *testing.T) {
+	fakeRasterizer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	n := 0
+	err := Frames(ctx, opsComp(100), Options{Workers: 4}, func(int, *image.RGBA) error {
+		if n++; n == 3 {
+			cancel()
+		}
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || n != 3 {
+		t.Errorf("canceled render = %v after %d frames", err, n)
+	}
+	stop := errors.New("stop")
+	if err := Frames(context.Background(), opsComp(10), Options{}, func(int, *image.RGBA) error { return stop }); err != stop {
+		t.Errorf("fn's error = %v", err)
+	}
+	if err := Frames(context.Background(), opsComp(10), Options{From: 4, To: 11}, nil); err == nil {
+		t.Error("frames past the end rendered")
+	}
+}
+
+func TestImages(t *testing.T) {
+	needRenderer(t)
+	dir := t.TempDir()
+	comp := Composition{
+		Width: 8, Height: 8, Frames: 4, Transparent: true,
+		Draw: func(d *core.Drawing, f Frame) {
+			d.SetFillColor(core.RGBA(0x00ff00, float32(f.Progress()))).FillRect(0, 0, 8, 8)
+		},
+	}
+	if err := Images(context.Background(), comp, filepath.Join(dir, "out", "f%02d.png"), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 4 {
+		file, err := os.Open(filepath.Join(dir, "out", "f0"+string(rune('0'+i))+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(file)
+		file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, g, _, a := img.At(4, 4).RGBA()
+		if want := uint32(math.Round(float64(i) / 3 * 255)); !near8(uint8(a>>8), uint8(want)) || (a > 0 && g != a) {
+			t.Errorf("frame %d: green %d alpha %d, want alpha %d", i, g>>8, a>>8, want)
+		}
+	}
+	if err := Images(context.Background(), comp, filepath.Join(dir, "f.png"), Options{}); err == nil {
+		t.Error("a pattern without a verb rendered")
+	}
+	if err := Images(context.Background(), comp, filepath.Join(dir, "f%d.gif"), Options{}); err == nil {
+		t.Error("a GIF pattern rendered")
+	}
+	if err := Images(context.Background(), comp, filepath.Join(dir, "j%d.jpg"), Options{Quality: 50}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStillText(t *testing.T) {
+	needRenderer(t)
+	comp := Composition{
+		Width: 120, Height: 40, Frames: 1,
+		Draw: func(d *core.Drawing, f Frame) {
+			d.SetFillColor(core.RGB(0xffffff)).FillText("Motion", 4, 30, core.Font{Size: 24})
+		},
+	}
+	img, err := Still(comp, 0, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lit := 0
+	for i := 0; i < len(img.Pix); i += 4 {
+		if img.Pix[i] > 128 {
+			lit++
+		}
+	}
+	if lit < 50 {
+		t.Errorf("text lit %d pixels", lit)
+	}
+}

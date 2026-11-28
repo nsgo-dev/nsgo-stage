@@ -1,0 +1,44 @@
+# NSGo Motion architecture
+
+NSGo Motion turns a composition written in Go into video. A composition draws each frame into a `core.Drawing` from a `Frame` that holds the frame's time. NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them. The same composition plays in a window through `Player`.
+
+## Code map
+
+| Path | Responsibility |
+| --- | --- |
+| `composition.go` | `Composition`, its validation and its size in points |
+| `frame.go`, `interpolate.go`, `spring.go` | `Frame` and the time helpers a composition reads: interpolation, springs, sequences, loops |
+| `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
+| `images.go` | Image sequences in PNG or JPEG |
+| `audio.go` | Sounds, the cues `Frame.Audio` records, and mixing them into one 48 kHz stereo track |
+| `video.go` | Video files: container and codec checks, the temporary file and the writer behind it |
+| `player.go` | `Player`, the preview on an NSGo canvas driven by display frames |
+
+## Boundaries
+
+- Import only NSGo's public packages and nsgo-media's public packages. Never import nsgo-game or an `internal` package of either.
+- Never bind FFmpeg here. Encoding and muxing belong to nsgo-media; ask it for what is missing.
+- Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
+- A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for sound, for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything.
+- Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing runs in parallel, so a composition needs no locks.
+- Frames reach writers in index order, whatever order the rasterizers finish in.
+- A video file appears only when it is whole. The render writes a temporary file beside it and renames it at the end; an error or a canceled context removes it.
+
+## Core flows
+
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it and averages their pixels.
+
+**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, which goes to the writer with the frames. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin. Motion blur samples never record cues.
+
+**Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
+
+## Open questions
+
+- **Text layout.** `core.Drawing` has single-line `FillText` and `TextMetrics`, but no wrapping, rich runs or box layout, which promo videos need.
+- **Text measurement.** A drawing built outside a canvas measures text with an approximating engine, so centered and right-aligned text sit by an estimate of their width; NSGo has no public way to give it a platform engine.
+- The recommendation for both is to ask NSGo for a public `NewDrawing(TextEngine)` and multi-line text in `Drawing`, rather than lay out text here. Confirm before choosing.
+- **Video writer.** nsgo-media keeps muxing, audio encoding and resampling in `internal/ffmpeg`, and its FFmpeg build has no MP4, MOV or WebM muxer and no AAC, Opus, HEVC, ProRes or VP9 encoder. `Video` returns `ErrNoVideoWriter` until nsgo-media publishes a file writer.
+
+## Verification
+
+Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries. They skip where `nsgotest.Render` reports `nsgotest.ErrNoPlayer`. Video tests check the temporary-file protocol with a fake writer; encoding itself is nsgo-media's to test. Review a real render by eye before a release.

@@ -1,0 +1,246 @@
+package motion
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"runtime"
+	"sync"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// Options set what a render makes and how.
+type Options struct {
+	// From and To choose the frames, From up to before To; To 0 is the
+	// composition's end.
+	From, To int
+	// Workers is how many frames rasterize at once, the number of CPUs
+	// when 0.
+	Workers int
+	// Codec is a video's codec: H264 by default, VP9 in WebM.
+	Codec Codec
+	// Bitrate is a video's bits per second; 0 encodes at Quality.
+	Bitrate int
+	// Quality, from 1 to 100, is a JPEG's quality and a video's
+	// constant quality when Bitrate is 0; 0 is 90 for JPEGs and the
+	// encoder's default for videos.
+	Quality int
+	// AudioBitrate is the sound track's bits per second, the encoder's
+	// default when 0.
+	AudioBitrate int
+	// Progress is called after each frame is written.
+	Progress func(Progress)
+}
+
+// Progress is how far a render is.
+type Progress struct {
+	// Frame is the frame just written; Done of Total are written.
+	Frame, Done, Total int
+}
+
+// ErrNoRenderer means this platform has no windowless canvas player.
+var ErrNoRenderer = nsgotest.ErrNoPlayer
+
+// rasterize plays a drawing into pixels without a window.
+var rasterize = nsgotest.Render
+
+func (o Options) span(c Composition) (from, to int, err error) {
+	from, to = o.From, o.To
+	if to == 0 {
+		to = c.Frames
+	}
+	if from < 0 || to > c.Frames || from >= to {
+		return 0, 0, fmt.Errorf("motion: frames %d to %d are outside 0 to %d", from, to, c.Frames)
+	}
+	return from, to, nil
+}
+
+func (o Options) workers() int {
+	if o.Workers > 0 {
+		return o.Workers
+	}
+	return runtime.GOMAXPROCS(0)
+}
+
+// Frames renders the composition's frames and hands each to fn in order,
+// for an encoder of one's own. fn owns the image it gets. Draw runs on
+// the calling goroutine and the frames rasterize on others. Canceling ctx
+// stops the render with its error, as an error from fn does.
+func Frames(ctx context.Context, comp Composition, opts Options, fn func(index int, img *image.RGBA) error) error {
+	if err := comp.Validate(); err != nil {
+		return err
+	}
+	from, to, err := opts.span(comp)
+	if err != nil {
+		return err
+	}
+	workers := opts.workers()
+	limit := 2 * workers
+	type job struct {
+		index    int
+		drawings []*core.Drawing
+	}
+	type result struct {
+		index int
+		img   *image.RGBA
+		err   error
+	}
+	jobs := make(chan job, limit)
+	results := make(chan result, limit)
+	quit := make(chan struct{})
+	var wg sync.WaitGroup
+	// Return only once the workers have, skipping the frames left.
+	defer func() {
+		close(quit)
+		close(jobs)
+		wg.Wait()
+	}()
+	for range workers {
+		wg.Go(func() {
+			for j := range jobs {
+				select {
+				case <-quit:
+					continue
+				default:
+				}
+				img, err := comp.rasterize(j.drawings)
+				results <- result{j.index, img, err}
+			}
+		})
+	}
+
+	pending := map[int]*image.RGBA{}
+	next, deliver, inflight := from, from, 0
+	for deliver < to {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if next < to && inflight < limit {
+			jobs <- job{next, comp.record(next)}
+			next++
+			inflight++
+			continue
+		}
+		var r result
+		select {
+		case r = <-results:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		inflight--
+		if r.err != nil {
+			return fmt.Errorf("motion: frame %d: %w", r.index, r.err)
+		}
+		pending[r.index] = r.img
+		for img, ok := pending[deliver]; ok; img, ok = pending[deliver] {
+			delete(pending, deliver)
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := fn(deliver, img); err != nil {
+				return err
+			}
+			if opts.Progress != nil {
+				opts.Progress(Progress{Frame: deliver, Done: deliver - from + 1, Total: to - from})
+			}
+			deliver++
+		}
+	}
+	return nil
+}
+
+// Still renders frame index of the composition.
+func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
+	opts.From, opts.To, opts.Progress = index, index+1, nil
+	var out *image.RGBA
+	err := Frames(context.Background(), comp, opts, func(_ int, img *image.RGBA) error {
+		out = img
+		return nil
+	})
+	return out, err
+}
+
+// record draws frame index: one drawing, or one per motion blur sample.
+func (c Composition) record(index int) []*core.Drawing {
+	n := c.MotionBlur.Samples
+	if n < 2 {
+		return []*core.Drawing{c.drawFrame(c.frame(float64(index)))}
+	}
+	shutter := c.MotionBlur.Shutter
+	if shutter <= 0 {
+		shutter = 180
+	}
+	out := make([]*core.Drawing, n)
+	for i := range n {
+		at := float64(index) - shutter/360*float64(i)/float64(n)
+		out[i] = c.drawFrame(c.frame(at))
+	}
+	return out
+}
+
+// drawFrame records f into a new drawing over the background.
+func (c Composition) drawFrame(f Frame) *core.Drawing {
+	d := &core.Drawing{}
+	c.drawBackground(d)
+	c.Draw(d, f)
+	return d
+}
+
+// drawBackground fills the composition with its background, black
+// unless it is transparent.
+func (c Composition) drawBackground(d *core.Drawing) {
+	bg := c.Background
+	if !c.Transparent {
+		bg = bg.Over(core.RGB(0))
+	}
+	if bg&0xff != 0 {
+		size := c.Size()
+		d.Save().SetFillColor(bg).FillRect(0, 0, float32(size.Width), float32(size.Height)).Restore()
+	}
+}
+
+// rasterize plays a frame's drawings and averages them.
+func (c Composition) rasterize(drawings []*core.Drawing) (*image.RGBA, error) {
+	size, scale := c.Size(), c.scale()
+	if len(drawings) == 1 {
+		return c.pixels(drawings[0], size, scale)
+	}
+	var sum []uint32
+	var out *image.RGBA
+	for _, d := range drawings {
+		img, err := c.pixels(d, size, scale)
+		if err != nil {
+			return nil, err
+		}
+		if sum == nil {
+			sum, out = make([]uint32, len(img.Pix)), img
+		}
+		for i, v := range img.Pix {
+			sum[i] += uint32(v)
+		}
+	}
+	n := uint32(len(drawings))
+	for i, v := range sum {
+		out.Pix[i] = uint8((v + n/2) / n)
+	}
+	return out, nil
+}
+
+// pixels rasterizes d and checks it came out at the composition's size.
+func (c Composition) pixels(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
+	img, err := rasterize(d, size, scale)
+	if err != nil {
+		return nil, err
+	}
+	if b := img.Bounds(); b.Dx() != c.Width || b.Dy() != c.Height || b.Min != (image.Point{}) {
+		// Rounding the size in points may miss a pixel; fit it.
+		fit := image.NewRGBA(image.Rect(0, 0, c.Width, c.Height))
+		for y := range min(c.Height, b.Dy()) {
+			copy(fit.Pix[y*fit.Stride:y*fit.Stride+4*min(c.Width, b.Dx())], img.Pix[img.PixOffset(b.Min.X, b.Min.Y+y):])
+		}
+		img = fit
+	}
+	return img, nil
+}
