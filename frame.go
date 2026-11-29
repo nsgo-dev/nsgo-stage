@@ -27,6 +27,16 @@ type Frame struct {
 	origin int
 	// cues collects the sounds played, nil when they are not collected.
 	cues *cueSheet
+	// err holds the first error drawing the frame, nil when drawing
+	// errors are not collected.
+	err *error
+}
+
+// fail records an error drawing the frame.
+func (f Frame) fail(err error) {
+	if f.err != nil && *f.err == nil {
+		*f.err = err
+	}
 }
 
 // Time returns the frame's time from its 0.
