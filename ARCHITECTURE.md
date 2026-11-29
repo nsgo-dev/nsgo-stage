@@ -8,6 +8,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | --- | --- |
 | `composition.go` | `Composition`, its validation and its size in points |
 | `frame.go`, `interpolate.go`, `spring.go` | `Frame` and the time helpers a composition reads: interpolation, springs, sequences, loops |
+| `transition.go` | `Series` of scenes, the transitions between them and their timings |
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
 | `images.go` | Image sequences in PNG or JPEG |
 | `audio.go` | Sounds, the cues `Frame.Audio` records, mixing them into one 48 kHz stereo track, and the waveforms and spectra frames draw from |
@@ -26,6 +27,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing runs in parallel, so a composition needs no locks.
 - Text is laid out by NSGo, never here. Every recording, sound pass included, is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
+- A transition fades a scene by multiplying the alphas the scene records, since `core.Drawing` has no layers to fade as one: overlapping shapes of a fading scene show through each other.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
 - A video file appears only when it is whole. `mediafile` writes it under a temporary name; `Video` aborts the writer on an error or a canceled context.
 
@@ -33,7 +35,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 
 **Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
-**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin. A volume function runs while mixing, once for each sample, so it too must depend only on its `Frame`. Waveforms and spectra read the sound's decoded samples in memory, never the file, so a frame can draw them. Motion blur samples never record cues, and the sound pass decodes no clip pictures.
+**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin, and so does each scene of a `Series`: a presentation draws both scenes on every frame of a transition, so both play through the overlap. A volume function runs while mixing, once for each sample, so it too must depend only on its `Frame`. Waveforms and spectra read the sound's decoded samples in memory, never the file, so a frame can draw them. Motion blur samples never record cues, and the sound pass decodes no clip pictures.
 
 **Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
 

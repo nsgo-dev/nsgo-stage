@@ -65,6 +65,7 @@ func main() {
 - `Frame` holds the frame's `Index`, `Time` and `Progress`. `Interpolate`, `InterpolateColor` and `Spring` animate from it, and `Sequence`, `Shift` and `Loop` give clips their own time.
 - `Video` writes MP4, MOV or WebM in H.264, HEVC, ProRes, ProRes 4444 or VP9. `Images` writes PNG or JPEG sequences, `Still` returns one frame and `Frames` hands each frame to your own encoder.
 - `Frame.Audio` plays a sound, from `OpenSound` or `SoundOf`, during a frame; the sounds are mixed into the video's sound track. `AudioOptions` trim it, set its rate and animate its volume with `VolumeAt`, and `Sound.Waveform` and `Sound.Spectrum` give its data around a frame for visualizations.
+- `Series` plays scenes one after another, neighbors overlapping through a `Transition`: `Fade`, `Slide`, `Wipe`, `Zoom`, `ClockWipe` or your own `Presentation`, timed by `LinearTiming` or `SpringTiming`. Its `Frames` and `Draw` fill a `Composition`'s.
 - `Frame.Clip` draws a video file opened with `OpenClip` as it shows at the frame, and plays its sound.
 - Text is measured, aligned and wrapped by the platform's text engine, as in an NSGo canvas: `FillTextBox` wraps a paragraph at a width. `RegisterFont` adds a font file's families before rendering.
 - `MotionBlur` averages several samples of each frame, as a camera's shutter does.
