@@ -11,6 +11,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
 | `images.go` | Image sequences in PNG or JPEG |
 | `audio.go` | Sounds, the cues `Frame.Audio` records, and mixing them into one 48 kHz stereo track |
+| `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
 | `video.go` | Video files through nsgo-media's `mediafile`, with the sound track written beside each frame |
 | `player.go` | `Player`, the preview on an NSGo canvas driven by display frames |
@@ -23,6 +24,8 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
 - A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for sound, for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything. A clip is the one exception: it is opened before rendering, and its picture at a time is the same however often or in whatever order it is read, as `mediafile` promises.
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing runs in parallel, so a composition needs no locks.
+- Text is laid out by NSGo, never here. Every recording, sound pass included, is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
+- Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
 - A video file appears only when it is whole. `mediafile` writes it under a temporary name; `Video` aborts the writer on an error or a canceled context.
 
@@ -36,9 +39,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 
 ## Open questions
 
-- **Text layout.** `core.Drawing` has single-line `FillText` and `TextMetrics`, but no wrapping, rich runs or box layout, which promo videos need.
-- **Text measurement.** A drawing built outside a canvas measures text with an approximating engine, so centered and right-aligned text sit by an estimate of their width (`examples/hello`'s title is visibly off center); NSGo has no public way to give it a platform engine.
-- The recommendation for both is to ask NSGo for a public `NewDrawing(TextEngine)` and multi-line text in `Drawing`, rather than lay out text here. Confirm before choosing.
+None.
 
 ## Verification
 

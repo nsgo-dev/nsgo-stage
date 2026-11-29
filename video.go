@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo-media/mediafile"
-	"github.com/nsgo-dev/nsgo/core"
 )
 
 // Codec is a video's codec.
@@ -70,6 +69,10 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 		Quality: opts.Quality,
 		Alpha:   comp.Transparent && codec.alpha(),
 	}}
+	// Hold the fonts from the sound pass to the last frame, which both
+	// measure text.
+	fonts.RLock()
+	defer fonts.RUnlock()
 	track := comp.soundTrack(from, to)
 	if track != nil {
 		cfg.Audio = &mediafile.AudioStream{SampleRate: SampleRate, Channels: 2, Bitrate: opts.AudioBitrate}
@@ -109,11 +112,11 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 // and mixes them.
 func (c Composition) soundTrack(from, to int) []float32 {
 	var cues cueSheet
-	var d core.Drawing
+	d := newDrawing()
 	for i := from; i < to; i++ {
 		f := c.frame(float64(i))
 		f.cues = &cues
-		c.Draw(&d, f)
+		c.Draw(d, f)
 		d.Reset()
 	}
 	return cues.mix(from, to, c.fps())
