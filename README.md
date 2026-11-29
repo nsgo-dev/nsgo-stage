@@ -70,7 +70,7 @@ func main() {
 
 Draw everything a frame shows from its `Frame`: never read `time.Now`, and load images and fonts before rendering. A frame may be drawn several times, and must come out the same each time.
 
-[examples/hello](examples/hello/main.go) renders a title card with sound: `go run ./examples/hello`.
+[examples/hello](examples/hello/main.go) renders a title card with sound: `go run ./examples/hello`, or `go tool nsgo dev examples/hello` to render it again on each change.
 
 ## Development
 

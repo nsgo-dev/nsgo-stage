@@ -70,7 +70,7 @@ func main() {
 
 一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片和字体在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
 
-[examples/hello](examples/hello/main.go) 渲染一张带声音的标题卡：`go run ./examples/hello`。
+[examples/hello](examples/hello/main.go) 渲染一张带声音的标题卡：`go run ./examples/hello`，或用 `go tool nsgo dev examples/hello` 在每次改动后重新渲染。
 
 ## 开发
 
