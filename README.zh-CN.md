@@ -65,10 +65,11 @@ func main() {
 - `Frame` 带着帧的 `Index`、`Time` 和 `Progress`。`Interpolate`、`InterpolateColor` 和 `Spring` 由它驱动动画，`Sequence`、`Shift` 和 `Loop` 让片段有自己的时间。
 - `Video` 写出 H.264、HEVC、ProRes、ProRes 4444 或 VP9 编码的 MP4、MOV 或 WebM。`Images` 写出 PNG 或 JPEG 序列，`Still` 返回单帧，`Frames` 把每一帧交给你自己的编码器。
 - `Frame.Audio` 在一帧里播放来自 `OpenSound` 或 `SoundOf` 的声音，各个声音混进视频的音轨。
+- `Frame.Clip` 画出 `OpenClip` 打开的视频文件在这一帧的画面，并播放它的声音。
 - `MotionBlur` 像相机快门那样把每帧的多个采样取平均。
 - `NewPlayer` 在 NSGo 窗口里预览合成。
 
-一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片和字体在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
+一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片、字体和视频片段在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
 
 [examples/hello](examples/hello/main.go) 渲染一张带声音的标题卡：`go run ./examples/hello`，或用 `go tool nsgo dev examples/hello` 在每次改动后重新渲染。
 

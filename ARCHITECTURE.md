@@ -11,6 +11,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
 | `images.go` | Image sequences in PNG or JPEG |
 | `audio.go` | Sounds, the cues `Frame.Audio` records, and mixing them into one 48 kHz stereo track |
+| `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
 | `video.go` | Video files through nsgo-media's `mediafile`, with the sound track written beside each frame |
 | `player.go` | `Player`, the preview on an NSGo canvas driven by display frames |
 | `examples/hello` | A title card with sound rendered to MP4 |
@@ -20,16 +21,16 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 - Import only NSGo's public packages and nsgo-media's public packages. Never import nsgo-game or an `internal` package of either.
 - Never bind FFmpeg here. Encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
-- A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for sound, for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything.
+- A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for sound, for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything. A clip is the one exception: it is opened before rendering, and its picture at a time is the same however often or in whatever order it is read, as `mediafile` promises.
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing runs in parallel, so a composition needs no locks.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
 - A video file appears only when it is whole. `mediafile` writes it under a temporary name; `Video` aborts the writer on an error or a canceled context.
 
 ## Core flows
 
-**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it and averages their pixels.
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
-**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin. Motion blur samples never record cues.
+**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin. Motion blur samples never record cues, and the sound pass decodes no clip pictures.
 
 **Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
 
