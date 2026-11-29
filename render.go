@@ -118,7 +118,11 @@ func Frames(ctx context.Context, comp Composition, opts Options, fn func(index i
 			return err
 		}
 		if next < to && inflight < limit {
-			jobs <- job{next, comp.record(next)}
+			drawings, err := comp.record(next)
+			if err != nil {
+				return fmt.Errorf("motion: frame %d: %w", next, err)
+			}
+			jobs <- job{next, drawings}
 			next++
 			inflight++
 			continue
@@ -162,11 +166,13 @@ func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
 	return out, err
 }
 
-// record draws frame index: one drawing, or one per motion blur sample.
-func (c Composition) record(index int) []*core.Drawing {
+// record draws frame index: one drawing, or one per motion blur sample,
+// the earliest first so that clips decode forward.
+func (c Composition) record(index int) ([]*core.Drawing, error) {
 	n := c.MotionBlur.Samples
 	if n < 2 {
-		return []*core.Drawing{c.drawFrame(c.frame(float64(index)))}
+		d, err := c.drawFrame(c.frame(float64(index)))
+		return []*core.Drawing{d}, err
 	}
 	shutter := c.MotionBlur.Shutter
 	if shutter <= 0 {
@@ -174,18 +180,24 @@ func (c Composition) record(index int) []*core.Drawing {
 	}
 	out := make([]*core.Drawing, n)
 	for i := range n {
-		at := float64(index) - shutter/360*float64(i)/float64(n)
-		out[i] = c.drawFrame(c.frame(at))
+		at := float64(index) - shutter/360*float64(n-1-i)/float64(n)
+		d, err := c.drawFrame(c.frame(at))
+		if err != nil {
+			return nil, err
+		}
+		out[i] = d
 	}
-	return out
+	return out, nil
 }
 
 // drawFrame records f into a new drawing over the background.
-func (c Composition) drawFrame(f Frame) *core.Drawing {
+func (c Composition) drawFrame(f Frame) (*core.Drawing, error) {
+	var err error
+	f.err = &err
 	d := &core.Drawing{}
 	c.drawBackground(d)
 	c.Draw(d, f)
-	return d
+	return d, err
 }
 
 // drawBackground fills the composition with its background, black
