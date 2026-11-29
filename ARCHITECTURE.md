@@ -10,7 +10,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | `frame.go`, `interpolate.go`, `spring.go` | `Frame` and the time helpers a composition reads: interpolation, springs, sequences, loops |
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
 | `images.go` | Image sequences in PNG or JPEG |
-| `audio.go` | Sounds, the cues `Frame.Audio` records, and mixing them into one 48 kHz stereo track |
+| `audio.go` | Sounds, the cues `Frame.Audio` records, mixing them into one 48 kHz stereo track, and the waveforms and spectra frames draw from |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
 | `video.go` | Video files through nsgo-media's `mediafile`, with the sound track written beside each frame |
@@ -33,7 +33,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 
 **Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
-**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin. Motion blur samples never record cues, and the sound pass decodes no clip pictures.
+**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin. A volume function runs while mixing, once for each sample, so it too must depend only on its `Frame`. Waveforms and spectra read the sound's decoded samples in memory, never the file, so a frame can draw them. Motion blur samples never record cues, and the sound pass decodes no clip pictures.
 
 **Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
 

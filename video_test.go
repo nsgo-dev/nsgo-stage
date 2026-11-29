@@ -184,7 +184,7 @@ func TestVideoSound(t *testing.T) {
 func TestSoundLoops(t *testing.T) {
 	sound, _ := SoundOf([]float32{1, 1, 2, 2}, SampleRate, 2)
 	var cues cueSheet
-	cues.add(0, cue{sound: sound, loop: true, volume: 1})
+	cues.add(0, cue{cueKey: newCueKey(sound, 0, AudioOptions{Loop: true}), volume: 1})
 	track := cues.mix(0, 1, SampleRate/4)
 	want := []float32{1, 1, 2, 2, 1, 1, 2, 2}
 	for i, v := range want {

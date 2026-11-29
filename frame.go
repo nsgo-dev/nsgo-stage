@@ -116,7 +116,7 @@ func (f Frame) Loop(n int) Frame {
 // Audio plays s during this frame, from where it is at this frame of the
 // clip playing it: a sound played inside a Sequence starts with the
 // sequence. A composition plays a sound in each frame it is heard.
-// Without options it plays at full volume from its start.
+// Without options it plays at full volume from its start to its end.
 func (f Frame) Audio(s *Sound, opts ...AudioOptions) {
 	if f.cues == nil || s == nil {
 		return
@@ -125,5 +125,7 @@ func (f Frame) Audio(s *Sound, opts ...AudioOptions) {
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	f.cues.add(f.origin+f.Index, cue{sound: s, origin: f.origin, start: o.Start, loop: o.Loop, volume: o.Volume})
+	g := f
+	g.cues, g.err = nil, nil
+	f.cues.add(f.origin+f.Index, cue{cueKey: newCueKey(s, f.origin, o), volume: o.Volume, volumeAt: o.VolumeAt, frame: g})
 }
