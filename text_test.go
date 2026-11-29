@@ -52,7 +52,7 @@ func textComp(draw func(d *core.Drawing, f Frame)) Composition {
 
 func TestCenteredText(t *testing.T) {
 	needRenderer(t)
-	for _, align := range []core.TextAlign{core.TextAlignCenter, core.TextAlignEnd} {
+	for _, align := range []core.TextAlign{core.TextAlignCenter, core.TextAlignEnd, core.TextAlignRight} {
 		comp := textComp(func(d *core.Drawing, f Frame) {
 			x := float32(f.Size.Width) / 2
 			if align != core.TextAlignCenter {
@@ -75,7 +75,7 @@ func TestCenteredText(t *testing.T) {
 		// The text ends 20 points from the edge, less the last glyph's
 		// side bearing.
 		if align != core.TextAlignCenter && (right < 40 || right > 46) {
-			t.Errorf("end-aligned text spans %v: %d px right of it, want about 40", box, right)
+			t.Errorf("align %v: text spans %v, %d px right of it, want about 40", align, box, right)
 		}
 	}
 }
