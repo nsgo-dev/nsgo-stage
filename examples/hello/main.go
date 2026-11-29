@@ -26,8 +26,18 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	err = motion.Video(context.Background(), titleCard(sound), path, motion.Options{
+		Progress: func(p motion.Progress) { fmt.Printf("\r%d/%d", p.Done, p.Total) },
+	})
+	fmt.Println()
+	if err != nil {
+		log.Fatal(err)
+	}
+}
 
-	comp := motion.Composition{
+// titleCard is the composition, playing sound under its title.
+func titleCard(sound *motion.Sound) motion.Composition {
+	return motion.Composition{
 		Width: 1280, Height: 720, FPS: 30, Frames: 90, Scale: 2,
 		Background: core.RGB(0x101418),
 		MotionBlur: motion.MotionBlur{Samples: 4},
@@ -48,12 +58,5 @@ func main() {
 				f.Audio(sound, motion.AudioOptions{Volume: f.Interpolate([]float64{0, 30}, []float64{0, 1}), Loop: true})
 			})
 		},
-	}
-	err = motion.Video(context.Background(), comp, path, motion.Options{
-		Progress: func(p motion.Progress) { fmt.Printf("\r%d/%d", p.Done, p.Total) },
-	})
-	fmt.Println()
-	if err != nil {
-		log.Fatal(err)
 	}
 }

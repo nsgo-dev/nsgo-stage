@@ -66,6 +66,7 @@ func main() {
 - `Video` 写出 H.264、HEVC、ProRes、ProRes 4444 或 VP9 编码的 MP4、MOV 或 WebM。`Images` 写出 PNG 或 JPEG 序列，`Still` 返回单帧，`Frames` 把每一帧交给你自己的编码器。
 - `Frame.Audio` 在一帧里播放来自 `OpenSound` 或 `SoundOf` 的声音，各个声音混进视频的音轨。
 - `Frame.Clip` 画出 `OpenClip` 打开的视频文件在这一帧的画面，并播放它的声音。
+- 文字由平台的文字引擎测量、对齐和换行，和在 NSGo 画布里一样：`FillTextBox` 按宽度给段落换行。`RegisterFont` 在渲染前加入字体文件里的字体族。
 - `MotionBlur` 像相机快门那样把每帧的多个采样取平均。
 - `NewPlayer` 在 NSGo 窗口里预览合成。
 

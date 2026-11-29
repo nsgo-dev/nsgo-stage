@@ -76,6 +76,8 @@ func Frames(ctx context.Context, comp Composition, opts Options, fn func(index i
 	if err != nil {
 		return err
 	}
+	fonts.RLock()
+	defer fonts.RUnlock()
 	workers := opts.workers()
 	limit := 2 * workers
 	type job struct {
@@ -194,7 +196,7 @@ func (c Composition) record(index int) ([]*core.Drawing, error) {
 func (c Composition) drawFrame(f Frame) (*core.Drawing, error) {
 	var err error
 	f.err = &err
-	d := &core.Drawing{}
+	d := newDrawing()
 	c.drawBackground(d)
 	c.Draw(d, f)
 	return d, err
