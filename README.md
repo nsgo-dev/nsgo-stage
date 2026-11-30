@@ -72,6 +72,7 @@ func main() {
 - Text is measured, aligned and wrapped by the platform's text engine, as in an NSGo canvas: `FillTextBox` wraps a paragraph at a width. `RegisterFont` adds a font file's families before rendering.
 - `RectPath`, `CirclePath`, `EllipsePath`, `TrianglePath`, `PolygonPath`, `StarPath` and `PiePath` make shapes with rounded corners as `core.Path`s to fill or stroke. NSGo's `Path.Trim` draws a path on and `PointAt` and `TangentAt` move along it; `InterpolatePath` morphs one path into another.
 - `NewNoise` gives 2D, 3D and 4D simplex noise from a seed, and `Random` and `Frame.Rand` seeded random numbers, so frames stay reproducible.
+- `ParseSRT` and `ParseVTT` read subtitle files into `Caption`s, and a speech-to-text tool's word timings are `Caption`s too. `PagesByCount`, `PagesByDuration` and `PagesByWidth` group words into pages, and `CaptionAt`, `PageAt` and `Page.WordAt` find what shows at a frame's time, such as the word to highlight.
 - `MotionBlur` averages several samples of each frame, as a camera's shutter does.
 - `NewPlayer` previews a composition in an NSGo window.
 
