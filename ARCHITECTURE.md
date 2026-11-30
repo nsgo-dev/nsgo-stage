@@ -17,13 +17,16 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | `video.go` | Video files through nsgo-media's `mediafile`, with the sound track written beside each frame |
 | `player.go` | `Player`, the preview on an NSGo canvas driven by display frames |
 | `examples/hello` | A title card with sound rendered to MP4 |
+| `examples/showcase` | Scenes joined by transitions, with the sound's waveform drawn under them |
+| `examples/reel` | A thirty-second reel with a waveform ring and its own soundtrack |
 
 ## Boundaries
 
 - Import only NSGo's public packages and nsgo-media's public packages. Never import nsgo-game or an `internal` package of either.
 - Never bind FFmpeg here. Encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
-- A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for sound, for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything. A clip is the one exception: it is opened before rendering, and its picture at a time is the same however often or in whatever order it is read, as `mediafile` promises.
+- A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for sound, for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything.
+- A clip is the exception: it is opened before rendering, and its picture at a time is the same however often or in whatever order it is read, as `mediafile` promises.
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing runs in parallel, so a composition needs no locks.
 - Text is laid out by NSGo, never here. Every recording, sound pass included, is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
@@ -35,7 +38,9 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 
 **Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
-**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin, and so does each scene of a `Series`: a presentation draws both scenes on every frame of a transition, so both play through the overlap. A volume function runs while mixing, once for each sample, so it too must depend only on its `Frame`. Waveforms and spectra read the sound's decoded samples in memory, never the file, so a frame can draw them. Motion blur samples never record cues, and the sound pass decodes no clip pictures.
+**Sound.** `Video` first records every frame into a discarding drawing so that `Frame.Audio` collects its cues. The cues are then mixed into one track, and each frame's share of it goes to the writer right after the frame, for the muxer to interleave. A sequence's sound starts with the sequence because a shifted `Frame` keeps its own origin, and so does each scene of a `Series`: a presentation draws both scenes on every frame of a transition, so both play through the overlap.
+
+A volume function runs while mixing, once for each sample, so it too must depend only on its `Frame`. Waveforms and spectra read the sound's decoded samples in memory, never the file, so a frame can draw them. Motion blur samples never record cues, and the sound pass decodes no clip pictures.
 
 **Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
 

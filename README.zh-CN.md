@@ -64,7 +64,8 @@ func main() {
 
 - `Frame` 带着帧的 `Index`、`Time` 和 `Progress`。`Interpolate`、`InterpolateColor` 和 `Spring` 由它驱动动画，`Sequence`、`Shift` 和 `Loop` 让片段有自己的时间。
 - `Video` 写出 H.264、HEVC、ProRes、ProRes 4444 或 VP9 编码的 MP4、MOV 或 WebM。`Images` 写出 PNG 或 JPEG 序列，`Still` 返回单帧，`Frames` 把每一帧交给你自己的编码器。
-- `Frame.Audio` 在一帧里播放来自 `OpenSound` 或 `SoundOf` 的声音，各个声音混进视频的音轨。`AudioOptions` 可以裁剪声音、设置播放速率，并用 `VolumeAt` 让音量随帧变化；`Sound.Waveform` 和 `Sound.Spectrum` 给出某一帧附近的波形和频谱，用来做可视化。
+- `Frame.Audio` 在一帧里播放来自 `OpenSound` 或 `SoundOf` 的声音，各个声音混进视频的音轨。
+- `AudioOptions` 可以裁剪声音、设置播放速率，并用 `VolumeAt` 让音量随帧变化；`Sound.Waveform` 和 `Sound.Spectrum` 给出某一帧附近的波形和频谱，用来做可视化。
 - `Series` 把多个场景依次播放，相邻场景在 `Transition` 期间重叠：`Fade`、`Slide`、`Wipe`、`Zoom`、`ClockWipe` 或自定义的 `Presentation`，由 `LinearTiming` 或 `SpringTiming` 控制时间。它的 `Frames` 和 `Draw` 可直接填进 `Composition`。
 - `Frame.Clip` 画出 `OpenClip` 打开的视频文件在这一帧的画面，并播放它的声音。
 - 文字由平台的文字引擎测量、对齐和换行，和在 NSGo 画布里一样：`FillTextBox` 按宽度给段落换行。`RegisterFont` 在渲染前加入字体文件里的字体族。
@@ -73,7 +74,7 @@ func main() {
 
 一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片、字体和视频片段在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
 
-[examples/hello](examples/hello/main.go) 渲染一张带声音的标题卡：`go run ./examples/hello`，或用 `go tool nsgo dev examples/hello` 在每次改动后重新渲染。
+`go run ./examples/hello` 把一张带声音的标题卡渲染到 `dist/hello.mp4`，`go run ./examples/showcase` 用转场把[三个场景](examples/showcase/main.go)连成 `dist/showcase.mp4`。`go run ./examples/reel` 渲染一段三十秒的短片，带声波环和自带的配乐。`go tool nsgo dev examples/hello` 在每次改动后重新渲染一个示例。
 
 ## 开发
 
