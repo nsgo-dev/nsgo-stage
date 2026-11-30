@@ -1,5 +1,5 @@
-// Command hello renders a three-second title card to hello.mp4, or the
-// path given, with a tone fading in under it.
+// Command hello renders a three-second title card to dist/hello.mp4,
+// or the path given, with a tone fading in under it.
 package main
 
 import (
@@ -8,15 +8,19 @@ import (
 	"log"
 	"math"
 	"os"
+	"path/filepath"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/oneo-me/nsgo-motion"
 )
 
 func main() {
-	path := "hello.mp4"
+	path := "dist/hello.mp4"
 	if len(os.Args) > 1 {
 		path = os.Args[1]
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		log.Fatal(err)
 	}
 	tone := make([]float32, motion.SampleRate)
 	for i := range tone {
