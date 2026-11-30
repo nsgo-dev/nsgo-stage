@@ -70,6 +70,8 @@ func main() {
 - `Series` 把多个场景依次播放，相邻场景在 `Transition` 期间重叠：`Fade`、`Slide`、`Wipe`、`Zoom`、`ClockWipe` 或自定义的 `Presentation`，由 `LinearTiming` 或 `SpringTiming` 控制时间。它的 `Frames` 和 `Draw` 可直接填进 `Composition`。
 - `Frame.Clip` 画出 `OpenClip` 打开的视频文件在这一帧的画面，并播放它的声音。
 - 文字由平台的文字引擎测量、对齐和换行，和在 NSGo 画布里一样：`FillTextBox` 按宽度给段落换行。`RegisterFont` 在渲染前加入字体文件里的字体族。
+- `RectPath`、`CirclePath`、`EllipsePath`、`TrianglePath`、`PolygonPath`、`StarPath` 和 `PiePath` 生成可带圆角的形状，返回可以填充或描边的 `core.Path`。NSGo 的 `Path.Trim` 用来做描线动画，`PointAt` 和 `TangentAt` 用来沿路径移动；`InterpolatePath` 让一条路径变形成另一条。
+- `NewNoise` 根据种子生成 2D、3D 和 4D 单纯形噪声，`Random` 和 `Frame.Rand` 给出带种子的随机数，保证帧可以复现。
 - `MotionBlur` 像相机快门那样把每帧的多个采样取平均。
 - `NewPlayer` 在 NSGo 窗口里预览合成。
 
