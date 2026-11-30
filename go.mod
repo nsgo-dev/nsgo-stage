@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/nsgo-dev/nsgo v0.4.1-0.20261130111302-5739a4bf0971
-	github.com/nsgo-dev/nsgo-media v0.1.1-0.20261129134526-0b948911927f
+	github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa
 )
 
 require (

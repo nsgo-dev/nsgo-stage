@@ -5,8 +5,12 @@ import (
 	"encoding/binary"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -92,5 +96,57 @@ func TestAudioFails(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("failed tracks left %v", entries)
+	}
+}
+
+// TestAudioEncodes writes AAC and MP3 tracks through nsgo-media where
+// FFmpeg's libraries load, and reads them back.
+func TestAudioEncodes(t *testing.T) {
+	tone := make([]float32, SampleRate)
+	for i := range tone {
+		tone[i] = float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/SampleRate))
+	}
+	sound, err := SoundOf(tone, SampleRate, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp := Composition{
+		Width: 2, Height: 2, FPS: 30, Frames: 45,
+		Draw: func(d *core.Drawing, f Frame) { f.Audio(sound, AudioOptions{Volume: 1, Loop: true}) },
+	}
+	dir := t.TempDir()
+	for _, c := range []struct{ name, codec string }{{"a.m4a", "aac"}, {"a.aac", "aac"}, {"a.mp3", "mp3"}} {
+		path := filepath.Join(dir, c.name)
+		err := Audio(context.Background(), comp, path, Options{AudioBitrate: 128_000})
+		if err != nil && strings.Contains(err.Error(), "no FFmpeg") {
+			t.Skip(err)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		back, err := OpenSound(path)
+		if err != nil {
+			t.Fatalf("%s: reading it: %v", c.name, err)
+		}
+		if d := back.Duration(); d < 1450*time.Millisecond || d > 1600*time.Millisecond {
+			t.Errorf("%s: lasts %v, want 1.5 s", c.name, d)
+		}
+		if peak := slices.Max(back.Waveform(Frame{FPS: 30, Exact: 22}, 100*time.Millisecond, 1)); peak < 0.4 || peak > 0.6 {
+			t.Errorf("%s: peak %v, want the tone's 0.5", c.name, peak)
+		}
+		if _, err := exec.LookPath("ffprobe"); err != nil {
+			continue
+		}
+		out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "a:0",
+			"-show_entries", "stream=codec_name,sample_rate,channels", "-of", "csv=p=0", path).Output()
+		if err != nil {
+			t.Fatalf("%s: ffprobe: %v", c.name, err)
+		}
+		if got, want := strings.TrimSpace(string(out)), c.codec+",48000,2"; got != want {
+			t.Errorf("%s: ffprobe = %q, want %q", c.name, got, want)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+		t.Errorf("files written: %v", entries)
 	}
 }
