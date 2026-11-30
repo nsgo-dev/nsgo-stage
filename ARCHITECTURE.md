@@ -9,6 +9,8 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | `composition.go` | `Composition`, its validation and its size in points |
 | `frame.go`, `interpolate.go`, `spring.go` | `Frame` and the time helpers a composition reads: interpolation, springs, sequences, loops |
 | `transition.go` | `Series` of scenes, the transitions between them and their timings |
+| `shapes.go`, `paths.go` | Shapes as `core.Path`s, and morphing between paths; NSGo measures and trims them |
+| `noise.go` | Seeded noise and random numbers |
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
 | `progress.go` | The progress bar a render draws on a terminal or a log |
 | `images.go` | Image sequences in PNG or JPEG |
