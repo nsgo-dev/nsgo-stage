@@ -79,7 +79,7 @@ func main() {
 
 一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片、字体和视频片段在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
 
-`go run ./examples/hello` 把一张带声音的标题卡渲染到 `dist/hello.mp4`，`go run ./examples/showcase` 用转场把[三个场景](examples/showcase/main.go)连成 `dist/showcase.mp4`。`go run ./examples/reel` 渲染一段三十秒的短片，带声波环和自带的配乐。`go tool nsgo dev examples/hello` 在每次改动后重新渲染一个示例。
+`go run ./examples/hello` 把一张带声音的标题卡渲染到 `dist/hello.mp4`，`go run ./examples/showcase` 用转场把[三个场景](examples/showcase/main.go)连成 `dist/showcase.mp4`。`go run ./examples/reel` 渲染一段三十秒的短片，带声波环和自带的配乐。
 
 ## 开发
 
