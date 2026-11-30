@@ -6,6 +6,7 @@ import (
 	"image"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -30,7 +31,8 @@ type Options struct {
 	// AudioBitrate is the sound track's bits per second, the encoder's
 	// default when 0.
 	AudioBitrate int
-	// Progress is called after each frame is written.
+	// Progress is called after each frame is written, on the
+	// goroutine that called the render.
 	Progress func(Progress)
 }
 
@@ -38,6 +40,9 @@ type Options struct {
 type Progress struct {
 	// Frame is the frame just written; Done of Total are written.
 	Frame, Done, Total int
+	// Elapsed is the time since the render began, and Remaining
+	// estimates the rest from the frames rendered so far.
+	Elapsed, Remaining time.Duration
 }
 
 // ErrNoRenderer means this platform has no windowless canvas player.
@@ -69,6 +74,12 @@ func (o Options) workers() int {
 // the calling goroutine and the frames rasterize on others. Canceling ctx
 // stops the render with its error, as an error from fn does.
 func Frames(ctx context.Context, comp Composition, opts Options, fn func(index int, img *image.RGBA) error) error {
+	return renderFrames(ctx, comp, opts, time.Now(), fn)
+}
+
+// renderFrames renders from start, which a video sets before its sound
+// pass, so that progress reports the whole render.
+func renderFrames(ctx context.Context, comp Composition, opts Options, start time.Time, fn func(index int, img *image.RGBA) error) error {
 	if err := comp.Validate(); err != nil {
 		return err
 	}
@@ -76,6 +87,9 @@ func Frames(ctx context.Context, comp Composition, opts Options, fn func(index i
 	if err != nil {
 		return err
 	}
+	// rendered clocks the frames alone, so the estimate of the rest
+	// ignores what a video spent before them.
+	rendered := time.Now()
 	fonts.RLock()
 	defer fonts.RUnlock()
 	workers := opts.workers()
@@ -149,7 +163,16 @@ func Frames(ctx context.Context, comp Composition, opts Options, fn func(index i
 				return err
 			}
 			if opts.Progress != nil {
-				opts.Progress(Progress{Frame: deliver, Done: deliver - from + 1, Total: to - from})
+				done, total := deliver-from+1, to-from
+				elapsed := time.Since(start)
+				var remaining time.Duration
+				if done < total {
+					remaining = time.Duration(float64(time.Since(rendered)) * float64(total-done) / float64(done))
+				}
+				opts.Progress(Progress{
+					Frame: deliver, Done: done, Total: total,
+					Elapsed: elapsed, Remaining: remaining,
+				})
 			}
 			deliver++
 		}

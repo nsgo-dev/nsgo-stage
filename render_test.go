@@ -150,7 +150,7 @@ func TestFramesInOrder(t *testing.T) {
 			t.Fatalf("frames out of order: %v", got)
 		}
 	}
-	if last := progress[len(progress)-1]; last != (Progress{Frame: 36, Done: 32, Total: 32}) {
+	if last := progress[len(progress)-1]; last.Frame != 36 || last.Done != 32 || last.Total != 32 || last.Remaining != 0 {
 		t.Errorf("last progress = %+v", last)
 	}
 }
