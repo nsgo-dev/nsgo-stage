@@ -64,6 +64,7 @@ func main() {
 
 - `Frame` 带着帧的 `Index`、`Time` 和 `Progress`。`Interpolate`、`InterpolateColor` 和 `Spring` 由它驱动动画，`Sequence`、`Shift` 和 `Loop` 让片段有自己的时间。
 - `Video` 写出 H.264、HEVC、ProRes、ProRes 4444 或 VP9 编码的 MP4、MOV 或 WebM。`Images` 写出 PNG 或 JPEG 序列，`Still` 返回单帧，`Frames` 把每一帧交给你自己的编码器。
+- `GIF` 写出带调色板、可循环的 GIF，`Audio` 把混好的音轨单独写成 WAV，两者都不需要 FFmpeg。
 - `Options.Progress` 报告已耗时间和预计的剩余时间；`ProgressBar` 在终端里把渲染进度画成一行进度条，在日志里每 100 毫秒最多输出一行。
 - `Frame.Audio` 在一帧里播放来自 `OpenSound` 或 `SoundOf` 的声音，各个声音混进视频的音轨。
 - `AudioOptions` 可以裁剪声音、设置播放速率，并用 `VolumeAt` 让音量随帧变化；`Sound.Waveform` 和 `Sound.Spectrum` 给出某一帧附近的波形和频谱，用来做可视化。
