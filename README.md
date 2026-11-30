@@ -64,6 +64,7 @@ func main() {
 
 - `Frame` holds the frame's `Index`, `Time` and `Progress`. `Interpolate`, `InterpolateColor` and `Spring` animate from it, and `Sequence`, `Shift` and `Loop` give clips their own time.
 - `Video` writes MP4, MOV or WebM in H.264, HEVC, ProRes, ProRes 4444 or VP9. `Images` writes PNG or JPEG sequences, `Still` returns one frame and `Frames` hands each frame to your own encoder.
+- `GIF` writes a looping GIF with a palette and `Audio` the mixed sound track alone as WAV, both without FFmpeg.
 - `Options.Progress` reports each frame's `Elapsed` and estimated `Remaining` time, and `ProgressBar` draws a render's progress as a bar on a terminal or as a line at most every 100ms in a log.
 - `Frame.Audio` plays a sound, from `OpenSound` or `SoundOf`, during a frame; the sounds are mixed into the video's sound track.
 - `AudioOptions` trim it, set its rate and animate its volume with `VolumeAt`, and `Sound.Waveform` and `Sound.Spectrum` give its data around a frame for visualizations.

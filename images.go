@@ -1,6 +1,7 @@
 package motion
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"image"
@@ -26,6 +27,15 @@ func Images(ctx context.Context, comp Composition, pattern string, opts Options)
 	if err := os.MkdirAll(filepath.Dir(fmt.Sprintf(pattern, 0)), 0o755); err != nil {
 		return err
 	}
+	return framesOnWorkers(ctx, comp, opts, func(index int, img *image.RGBA) error {
+		return writeImage(fmt.Sprintf(pattern, index), img, encode)
+	})
+}
+
+// framesOnWorkers renders like Frames and runs fn on each frame on up to
+// opts.workers() goroutines at once, while the next frames draw. It
+// returns once every fn has, with the first error.
+func framesOnWorkers(ctx context.Context, comp Composition, opts Options, fn func(index int, img *image.RGBA) error) error {
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
@@ -37,14 +47,14 @@ func Images(ctx context.Context, comp Composition, pattern string, opts Options)
 		defer mu.Unlock()
 		return first
 	}
-	err = Frames(ctx, comp, opts, func(index int, img *image.RGBA) error {
+	err := Frames(ctx, comp, opts, func(index int, img *image.RGBA) error {
 		if err := failed(); err != nil {
 			return err
 		}
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			if err := writeImage(fmt.Sprintf(pattern, index), img, encode); err != nil {
+			if err := fn(index, img); err != nil {
 				mu.Lock()
 				first = cmpErr(first, err)
 				mu.Unlock()
@@ -94,4 +104,41 @@ func writeImage(path string, img image.Image, encode func(io.Writer, image.Image
 		return err
 	}
 	return f.Close()
+}
+
+// writeFile writes the file at path through write, under a temporary name
+// beside it until it is whole, so that an error or the end of ctx leaves
+// no file there.
+func writeFile(ctx context.Context, path string, write func(io.Writer) error) (err error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.part")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(f.Name())
+		}
+	}()
+	b := bufio.NewWriter(f)
+	if err := write(b); err != nil {
+		return err
+	}
+	if err := b.Flush(); err != nil {
+		return err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
