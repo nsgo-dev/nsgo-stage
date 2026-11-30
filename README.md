@@ -79,7 +79,7 @@ func main() {
 
 Draw everything a frame shows from its `Frame`: never read `time.Now`, and load images, fonts and clips before rendering. A frame may be drawn several times, and must come out the same each time.
 
-`go run ./examples/hello` renders a title card with sound into `dist/hello.mp4`, and `go run ./examples/showcase` joins [three scenes](examples/showcase/main.go) with transitions into `dist/showcase.mp4`. `go run ./examples/reel` renders a thirty-second reel with a waveform ring and its own soundtrack. `go tool nsgo dev examples/hello` renders an example again on each change.
+`go run ./examples/hello` renders a title card with sound into `dist/hello.mp4`, and `go run ./examples/showcase` joins [three scenes](examples/showcase/main.go) with transitions into `dist/showcase.mp4`. `go run ./examples/reel` renders a thirty-second reel with a waveform ring and its own soundtrack.
 
 ## Development
 

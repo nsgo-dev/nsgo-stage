@@ -40,7 +40,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 - A transition fades a scene by multiplying the alphas the scene records, since `core.Drawing` has no layers to fade as one: overlapping shapes of a fading scene show through each other.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
 - A video, GIF or audio file appears only when it is whole. Each is written under a temporary name and renamed once done; what `mediafile` encodes it writes so itself, and the writer is aborted on an error or a canceled context.
-- GIF and WAV are encoded here because they need no codec; AAC and MP3 go through `mediafile`. Each output picks its format from the path's extension, so a command line can too.
+- GIF and WAV are encoded here because they need no codec; AAC and MP3 go through `mediafile`. Each output picks its format from the path's extension, so a program chooses one by naming the file.
 
 ## Core flows
 
