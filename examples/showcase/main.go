@@ -29,10 +29,10 @@ func main() {
 		log.Fatal(err)
 	}
 	err = motion.Video(context.Background(), showcase(sound), path, motion.Options{
-		Progress: func(p motion.Progress) { fmt.Printf("\r%d/%d", p.Done, p.Total) },
+		Progress: motion.ProgressBar(os.Stdout),
 	})
-	fmt.Println()
 	if err != nil {
+		fmt.Println()
 		log.Fatal(err)
 	}
 }
