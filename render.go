@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"runtime"
 	"sync"
 	"time"
@@ -31,6 +32,12 @@ type Options struct {
 	// AudioBitrate is the sound track's bits per second, the encoder's
 	// default when 0.
 	AudioBitrate int
+	// Palette is a GIF's colors, at most 256, or 255 in a transparent
+	// composition; nil is Plan 9's, or the web-safe colors when
+	// transparent.
+	Palette color.Palette
+	// Plays is how many times a GIF plays, forever when 0.
+	Plays int
 	// Progress is called after each frame is written, on the
 	// goroutine that called the render.
 	Progress func(Progress)
