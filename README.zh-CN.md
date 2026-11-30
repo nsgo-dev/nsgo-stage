@@ -72,6 +72,7 @@ func main() {
 - 文字由平台的文字引擎测量、对齐和换行，和在 NSGo 画布里一样：`FillTextBox` 按宽度给段落换行。`RegisterFont` 在渲染前加入字体文件里的字体族。
 - `RectPath`、`CirclePath`、`EllipsePath`、`TrianglePath`、`PolygonPath`、`StarPath` 和 `PiePath` 生成可带圆角的形状，返回可以填充或描边的 `core.Path`。NSGo 的 `Path.Trim` 用来做描线动画，`PointAt` 和 `TangentAt` 用来沿路径移动；`InterpolatePath` 让一条路径变形成另一条。
 - `NewNoise` 根据种子生成 2D、3D 和 4D 单纯形噪声，`Random` 和 `Frame.Rand` 给出带种子的随机数，保证帧可以复现。
+- `ParseSRT` 和 `ParseVTT` 把字幕文件读成 `Caption`，语音转文字工具给出的逐词时间也是 `Caption`。`PagesByCount`、`PagesByDuration` 和 `PagesByWidth` 把词分成页，`CaptionAt`、`PageAt` 和 `Page.WordAt` 找出某帧时间正在显示的字幕、页和词，比如要高亮的词。
 - `MotionBlur` 像相机快门那样把每帧的多个采样取平均。
 - `NewPlayer` 在 NSGo 窗口里预览合成。
 
