@@ -5,6 +5,7 @@ import (
 	"image"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-media/mediafile"
 )
@@ -51,6 +52,9 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 	if err != nil {
 		return err
 	}
+	// The render begins with the sound pass, so its progress reports
+	// the whole video.
+	start := time.Now()
 	codec := opts.Codec
 	if codec == "" {
 		codec = H264
@@ -86,7 +90,7 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 		return err
 	}
 	first := sampleAt(from, comp.fps())
-	err = Frames(ctx, comp, opts, func(i int, img *image.RGBA) error {
+	err = renderFrames(ctx, comp, opts, start, func(i int, img *image.RGBA) error {
 		if err := w.WriteVideo(img); err != nil {
 			return err
 		}
@@ -95,8 +99,8 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 		}
 		// The frame's samples go in beside it, for the muxer to
 		// interleave.
-		start, end := sampleAt(i, comp.fps())-first, sampleAt(i+1, comp.fps())-first
-		return w.WriteAudio(track[2*start : 2*end])
+		begin, end := sampleAt(i, comp.fps())-first, sampleAt(i+1, comp.fps())-first
+		return w.WriteAudio(track[2*begin : 2*end])
 	})
 	if err == nil {
 		err = ctx.Err()
