@@ -11,6 +11,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | `transition.go` | `Series` of scenes, the transitions between them and their timings |
 | `shapes.go`, `paths.go` | Shapes as `core.Path`s, and morphing between paths; NSGo measures and trims them |
 | `noise.go` | Seeded noise and random numbers |
+| `captions.go` | Captions from SRT, WebVTT or word timings, grouped into pages, and what shows at a time |
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
 | `progress.go` | The progress bar a render draws on a terminal or a log |
 | `images.go` | Image sequences in PNG or JPEG |
@@ -32,6 +33,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 - A clip is the exception: it is opened before rendering, and its picture at a time is the same however often or in whatever order it is read, as `mediafile` promises.
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing runs in parallel, so a composition needs no locks.
 - Text is laid out by NSGo, never here. Every recording, sound pass included, is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
+- Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
 - A transition fades a scene by multiplying the alphas the scene records, since `core.Drawing` has no layers to fade as one: overlapping shapes of a fading scene show through each other.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
