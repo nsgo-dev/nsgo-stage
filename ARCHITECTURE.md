@@ -16,7 +16,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 | `progress.go` | The progress bar a render draws on a terminal or a log |
 | `images.go` | Image sequences in PNG or JPEG, and writing a file whole or not at all |
 | `gif.go` | Animated GIFs through Go's `image/gif`, dithered to a palette |
-| `audiofile.go` | The mixed sound track alone, as WAV |
+| `audiofile.go` | The mixed sound track alone: WAV written here, AAC and MP3 through `mediafile` |
 | `audio.go` | Sounds, the cues `Frame.Audio` records, mixing them into one 48 kHz stereo track, and the waveforms and spectra frames draw from |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
@@ -39,8 +39,8 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
 - A transition fades a scene by multiplying the alphas the scene records, since `core.Drawing` has no layers to fade as one: overlapping shapes of a fading scene show through each other.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
-- A video, GIF or audio file appears only when it is whole. Each is written under a temporary name and renamed once done; `Video` leaves that to `mediafile` and aborts the writer on an error or a canceled context.
-- GIF and WAV are encoded here because they need no codec. AAC and MP3 tracks wait for nsgo-media to write audio-only files; each output picks its format from the path's extension, so a command line can too.
+- A video, GIF or audio file appears only when it is whole. Each is written under a temporary name and renamed once done; what `mediafile` encodes it writes so itself, and the writer is aborted on an error or a canceled context.
+- GIF and WAV are encoded here because they need no codec; AAC and MP3 go through `mediafile`. Each output picks its format from the path's extension, so a command line can too.
 
 ## Core flows
 
@@ -60,4 +60,4 @@ None.
 
 ## Verification
 
-Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries. They skip where `nsgotest.Render` reports `nsgotest.ErrNoPlayer`. Video tests check what `Video` gives its writer with a fake one, and encode real MP4, MOV and WebM files where FFmpeg 9's libraries load (`NSGO_MEDIA_FFMPEG`, or Homebrew's on macOS), reading them back with `ffprobe` when it is installed. Review a real render by eye before a release.
+Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries. They skip where `nsgotest.Render` reports `nsgotest.ErrNoPlayer`. Video tests check what `Video` gives its writer with a fake one, and encode real MP4, MOV and WebM files and AAC and MP3 tracks where FFmpeg 9's libraries load (`NSGO_MEDIA_FFMPEG`, or Homebrew's on macOS), reading them back with `ffprobe` when it is installed. Review a real render by eye before a release.

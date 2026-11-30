@@ -8,16 +8,23 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo-media/mediafile"
 )
 
 // Audio renders the composition's sound track alone into an audio file
-// at path: the 48 kHz stereo mix Video puts beside the frames, as a WAV
-// (.wav) of 16-bit samples. A composition that plays no sound gives
-// silence as long as its frames. The file appears at path only once it is
-// whole; an error or the end of ctx leaves none.
+// at path: the 48 kHz stereo mix Video puts beside the frames. A WAV
+// (.wav) of 16-bit samples is written here; an AAC in MP4 (.m4a) or ADTS
+// (.aac), or an MP3 (.mp3), is encoded through nsgo-media at
+// Options.AudioBitrate. A composition that plays no sound gives silence as
+// long as its frames. The file appears at path only once it is whole; an
+// error or the end of ctx leaves none.
 func Audio(ctx context.Context, comp Composition, path string, opts Options) error {
-	if !strings.EqualFold(filepath.Ext(path), ".wav") {
-		return fmt.Errorf("motion: %q is not a WAV file", path)
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".wav", ".m4a", ".aac", ".mp3":
+	default:
+		return fmt.Errorf("motion: %q is not a WAV, AAC or MP3 file", path)
 	}
 	if err := comp.Validate(); err != nil {
 		return err
@@ -36,7 +43,35 @@ func Audio(ctx context.Context, comp Composition, path string, opts Options) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return writeFile(ctx, path, func(w io.Writer) error { return writeWAV(w, track) })
+	if ext == ".wav" {
+		return writeFile(ctx, path, func(w io.Writer) error { return writeWAV(w, track) })
+	}
+	return encodeAudio(ctx, path, track, opts.AudioBitrate)
+}
+
+// encodeAudio encodes a sound track into the file at path through
+// mediafile, a second of it at a time so that ctx can stop it.
+func encodeAudio(ctx context.Context, path string, track []float32, bitrate int) error {
+	w, err := mediafile.CreateAudio(path, mediafile.AudioConfig{SampleRate: SampleRate, Channels: 2, Bitrate: bitrate})
+	if err != nil {
+		return err
+	}
+	for len(track) > 0 && err == nil {
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		n := min(len(track), 2*SampleRate)
+		err = w.WriteAudio(track[:n])
+		track = track[n:]
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		w.Abort()
+		return err
+	}
+	return w.Close()
 }
 
 // writeWAV writes interleaved stereo samples at SampleRate as 16-bit PCM,
