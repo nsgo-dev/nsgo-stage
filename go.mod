@@ -3,7 +3,7 @@ module github.com/oneo-me/nsgo-motion
 go 1.27.4
 
 require (
-	github.com/nsgo-dev/nsgo v0.4.1-nightly.20261202.0.20261203023819-48ac2c37bc27
+	github.com/nsgo-dev/nsgo v0.4.1-nightly.20261202.0.20261203103300-8f15dc9e786e
 	github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa
 )
 

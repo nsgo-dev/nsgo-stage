@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -267,5 +268,56 @@ func TestTextMovesSmoothly(t *testing.T) {
 			t.Errorf("frame %d moved (%.3f, %.3f) px, want (0.2, 0.2)", i, x-prevX, y-prevY)
 		}
 		prevX, prevY = x, y
+	}
+}
+
+func TestFramesMatchAcrossWorkers(t *testing.T) {
+	needRenderer(t)
+	// Shadows under translucent shapes, and translucent strokes then fills
+	// without one, whose colors change every frame, which CoreGraphics
+	// mixes up between bitmaps drawn at once.
+	colors := []uint32{0x000000, 0x2b95ff, 0x9b6bff, 0xff4f8b}
+	comp := Composition{
+		Width: 1080, Height: 1512, Frames: 24, Scale: 2, Background: core.RGB(0xffffff),
+		Draw: func(d *core.Drawing, f Frame) {
+			c := colors[f.Index%len(colors)]
+			for k := range 6 {
+				d.Save().SetAlpha(0.3+0.1*float32(f.Index%4)).SetShadow(core.RGBA(c, 0.5), 0, 6, 10)
+				d.SetFillColor(core.RGB(0xffffff)).BeginPath().RoundRect(float32(10+k*24), 20, 18, 30, 6).Fill()
+				d.Restore()
+			}
+			// A halo and translucent radial strokes, without shadows.
+			d.Save().Translate(220, 120)
+			d.SetAlpha(0.3).SetStrokeColor(core.RGB(0xffffff)).SetLineWidth(2.5).BeginPath().Ellipse(0, 0, 60, 60).Stroke()
+			d.SetAlpha(0.2).SetStrokeColor(core.RGB(0x9b6bff)).SetLineWidth(1.5).BeginPath().Ellipse(0, 0, 72, 72).Stroke()
+			d.SetLineCap(core.CapRound).SetLineWidth(3)
+			for k := range 72 {
+				a := 2 * math.Pi * float64(k) / 72
+				r := float32(30 + 20*math.Abs(math.Sin(float64(f.Index)+a*3)))
+				cos, sin := float32(math.Cos(a)), float32(math.Sin(a))
+				d.SetAlpha(0.65 + 0.35*float32(k%3)/2).SetStrokeColor(core.RGB(colors[(f.Index+k)%len(colors)]))
+				d.BeginPath().MoveTo(24*cos, 24*sin).LineTo(r*cos, r*sin).Stroke()
+			}
+			d.Restore()
+		},
+	}
+	render := func(workers int) []*image.RGBA {
+		var out []*image.RGBA
+		err := Frames(context.Background(), comp, Options{Workers: workers}, func(_ int, img *image.RGBA) error {
+			out = append(out, img)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	want := render(1)
+	for round := range 3 {
+		for i, img := range render(8) {
+			if !slices.Equal(img.Pix, want[i].Pix) {
+				t.Fatalf("round %d: frame %d differs from the one rendered alone", round, i)
+			}
+		}
 	}
 }
