@@ -98,7 +98,7 @@ func (p *Player) Canvas() core.Canvas {
 			y := (float64(size.Height) - float64(comp.Height)*fit) / 2
 			d.Save().Translate(float32(x), float32(y)).Scale(float32(fit), float32(fit))
 			d.BeginPath().Rect(0, 0, float32(comp.Width), float32(comp.Height)).Clip()
-			p.comp.drawBackground(d)
+			p.comp.drawStart(d)
 			p.comp.Draw(d, p.comp.frame(float64(index)))
 			d.Restore()
 		},
