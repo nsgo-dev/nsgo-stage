@@ -44,7 +44,7 @@ NSGo Motion turns a composition written in Go into video. A composition draws ea
 
 ## Core flows
 
-**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Frames and the preview draw text with geometric precision rather than snapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump and slip off their outlines. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order. With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
 `Options.Progress` hears each frame once it is written, with the time since the render began; the clock read there never reaches a frame. `ProgressBar` replaces one line on a terminal and prints a complete line elsewhere, at most every 100ms.
 
