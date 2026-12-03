@@ -237,3 +237,35 @@ func TestStillText(t *testing.T) {
 		t.Errorf("text lit %d pixels", lit)
 	}
 }
+
+func TestTextMovesSmoothly(t *testing.T) {
+	needRenderer(t)
+	// Text moving 0.2 px a frame on both axes, which a pixel grid would
+	// snap to steps of 0, 1/4 or 1 px.
+	comp := Composition{
+		Width: 240, Height: 80, Frames: 12, Scale: 2,
+		Draw: func(d *core.Drawing, f Frame) {
+			p := 10 + 0.1*float32(f.Index)
+			d.SetFillColor(core.RGB(0xffffff)).FillText("Motion", p, 20+p, core.Font{Size: 18})
+		},
+	}
+	var prevX, prevY float64
+	for i := range comp.Frames {
+		img, err := Still(comp, i, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sx, sy, s float64
+		for y := range img.Bounds().Dy() {
+			for x := range img.Bounds().Dx() {
+				v := float64(img.RGBAAt(x, y).R)
+				sx, sy, s = sx+v*float64(x), sy+v*float64(y), s+v
+			}
+		}
+		x, y := sx/s, sy/s
+		if i > 0 && (math.Abs(x-prevX-0.2) > 0.08 || math.Abs(y-prevY-0.2) > 0.08) {
+			t.Errorf("frame %d moved (%.3f, %.3f) px, want (0.2, 0.2)", i, x-prevX, y-prevY)
+		}
+		prevX, prevY = x, y
+	}
+}

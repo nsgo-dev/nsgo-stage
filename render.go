@@ -227,9 +227,17 @@ func (c Composition) drawFrame(f Frame) (*core.Drawing, error) {
 	var err error
 	f.err = &err
 	d := newDrawing()
-	c.drawBackground(d)
+	c.drawStart(d)
 	c.Draw(d, f)
 	return d, err
+}
+
+// drawStart sets up d for a frame: glyphs placed exactly, so that text
+// moving by fractions of a pixel moves smoothly and stays on its outline,
+// then the background.
+func (c Composition) drawStart(d *core.Drawing) {
+	d.SetTextRendering(core.TextRenderingGeometricPrecision)
+	c.drawBackground(d)
 }
 
 // drawBackground fills the composition with its background, black
