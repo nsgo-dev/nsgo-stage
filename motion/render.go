@@ -199,7 +199,8 @@ func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
 }
 
 // record draws frame index: one drawing, or one per motion blur sample,
-// the earliest first so that clips decode forward.
+// the earliest first so that clips decode forward. Samples never fall
+// before frame 0, where no scene or sequence has begun.
 func (c Composition) record(index int) ([]*core.Drawing, error) {
 	n := c.MotionBlur.Samples
 	if n < 2 {
@@ -212,7 +213,7 @@ func (c Composition) record(index int) ([]*core.Drawing, error) {
 	}
 	out := make([]*core.Drawing, n)
 	for i := range n {
-		at := float64(index) - shutter/360*float64(n-1-i)/float64(n)
+		at := max(float64(index)-shutter/360*float64(n-1-i)/float64(n), 0)
 		d, err := c.drawFrame(c.frame(at))
 		if err != nil {
 			return nil, err

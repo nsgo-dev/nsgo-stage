@@ -103,6 +103,26 @@ func TestMotionBlur(t *testing.T) {
 	}
 }
 
+func TestMotionBlurFirstFrame(t *testing.T) {
+	needRenderer(t)
+	comp := Composition{
+		Width: 4, Height: 4, Frames: 3,
+		MotionBlur: MotionBlur{Samples: 4},
+		Draw: func(d *core.Drawing, f Frame) {
+			f.Sequence(0, 3, func(Frame) {
+				d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 4, 4)
+			})
+		},
+	}
+	img, err := Still(comp, 0, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := at(img, 1, 1); c.R != 255 {
+		t.Errorf("first frame pixel = %v, want white", c)
+	}
+}
+
 // fakeRasterizer rasterizes a drawing into a frame whose first pixel's red
 // is the drawing's op count, after a random pause.
 func fakeRasterizer(t *testing.T) {
