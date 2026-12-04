@@ -26,16 +26,16 @@ func cover(d *core.Drawing, f motion.Frame) {
 	t := f.Seconds()
 	ribbons(d, f, 618, 1)
 
-	pill(d, "First release", cx, 112, font(13, core.FontWeightSemibold), white.Faded(0.85), violet, 1)
-	appIcon(d, cx, 218-4*float32(math.Sin(t*math.Pi/2)), 124, 1)
-	text(d, "NSGo Stage", cx, 350, font(56, core.FontWeightBold), ink, core.TextAlignCenter, 1)
+	pill(d, f, "First release", cx, 112, font(13, core.FontWeightSemibold), white.Faded(0.85), violet, 1)
+	appIcon(d, f, cx, 218-4*float32(math.Sin(t*math.Pi/2)), 124, 1)
+	text(d, f, "NSGo Stage", cx, 350, font(56, core.FontWeightBold), ink, core.TextAlignCenter, 1)
 
 	// The tagline in two weights, centered as one line.
 	lead, tail := "Videos and their music, ", "written in Go."
 	ft, bold := font(20, core.FontWeightNormal), font(20, core.FontWeightSemibold)
 	x := cx - (d.MeasureText(lead, ft)+d.MeasureText(tail, bold))/2
-	text(d, lead, x, 392, ft, sub, core.TextAlignLeft, 1)
-	text(d, tail, x+d.MeasureText(lead, ft), 392, bold, ink, core.TextAlignLeft, 1)
+	text(d, f, lead, x, 392, ft, sub, core.TextAlignLeft, 1)
+	text(d, f, tail, x+d.MeasureText(lead, ft), 392, bold, ink, core.TextAlignLeft, 1)
 
 	row(d, f, []string{"Video", "Music", "Instruments", "Transitions", "Captions"}, cx, 436,
 		font(13, core.FontWeightMedium), white.Faded(0.8), sub, -100)
@@ -72,12 +72,12 @@ func frames(d *core.Drawing, f motion.Frame) {
 
 	// The code, typed a few characters a frame.
 	a := appear(f, 18)
-	card(d, 40, 232, w-80, 150, 22, a)
+	card(d, f, 40, 232, w-80, 150, 22, a)
 	d.SetAlpha(a)
 	for i, c := range []core.Color{core.RGB(0xff8a80), core.RGB(0xffd166), core.RGB(0x7bd88f)} {
 		d.SetFillColor(c.Faded(0.9)).BeginPath().Ellipse(64+16*float32(i), 258+14*(1-a), 4.5, 4.5).Fill()
 	}
-	text(d, "main.go", 120, 262, mono(12), faint, core.TextAlignLeft, a)
+	text(d, f, "main.go", 120, 262, mono(12), faint, core.TextAlignLeft, a)
 	typed := int(max(f.Exact-28, 0) * 2.4)
 	ft := mono(12.5)
 	for i, line := range draw {
@@ -88,7 +88,7 @@ func frames(d *core.Drawing, f motion.Frame) {
 				s = s[:typed]
 			}
 			typed -= len(s)
-			text(d, s, x, y, ft, tk.c, core.TextAlignLeft, a)
+			text(d, f, s, x, y, ft, tk.c, core.TextAlignLeft, a)
 			x += d.MeasureText(s, ft)
 		}
 	}
@@ -96,13 +96,15 @@ func frames(d *core.Drawing, f motion.Frame) {
 	// The preview: the title springing up every bar, on its own clock.
 	a = appear(f, 24)
 	x, y, pw, ph := float32(40), float32(404), w-80, float32(224)
-	d.Save().SetAlpha(a).Translate(0, 14*(1-a)).
-		SetShadow(core.RGBA(0x7b61ff, 0.22), 0, 16, 36).
-		SetFillGradient(core.CanvasLinear(x, y, x+pw, y+ph,
-			core.GradientStop{Offset: 0, Color: core.RGB(0x9d8cff)},
-			core.GradientStop{Offset: 1, Color: core.RGB(0xff8fbf)})).
-		BeginPath().RoundRect(x, y, pw, ph, 24).Fill().
-		SetShadow(core.RGBA(0, 0), 0, 0, 0)
+	d.Save().SetAlpha(a).Translate(0, 14*(1-a))
+	const m = 64 // how far the shadow reaches
+	picture(d, f, x-m, y-m, pw+2*m, ph+2*m+16, func(d *core.Drawing) {
+		d.SetShadow(core.RGBA(0x7b61ff, 0.22), 0, 16, 36).
+			SetFillGradient(core.CanvasLinear(m, m, m+pw, m+ph,
+				core.GradientStop{Offset: 0, Color: core.RGB(0x9d8cff)},
+				core.GradientStop{Offset: 1, Color: core.RGB(0xff8fbf)})).
+			BeginPath().RoundRect(m, m, pw, ph, 24).Fill()
+	})
 	loop := f.Loop(bar / 2)
 	s := float32(loop.Spring(core.SpringConfig{Damping: 11, Stiffness: 140}))
 	d.SetAlpha(a*min(s*1.4, 1)).SetTextAlign(core.TextAlignCenter).SetFillColor(white).
@@ -118,9 +120,11 @@ func frames(d *core.Drawing, f motion.Frame) {
 	d.SetFillGradient(core.CanvasLinear(70, 0, 400, 0,
 		core.GradientStop{Offset: 0, Color: violet}, core.GradientStop{Offset: 1, Color: pink})).
 		BeginPath().RoundRect(70, ty-2.5, 330*p, 5, 2.5).Fill()
-	d.SetFillColor(white).SetShadow(core.RGBA(0x2a2350, 0.2), 0, 2, 6).
-		BeginPath().Ellipse(70+330*p, ty, 7, 7).Fill().SetShadow(core.RGBA(0, 0), 0, 0, 0)
-	text(d, fmt.Sprintf("frame %02d", loop.Index), w-40, ty+4.5, mono(13), sub, core.TextAlignRight, a)
+	picture(d, f, 70+330*p-16, ty-16, 32, 34, func(d *core.Drawing) {
+		d.SetFillColor(white).SetShadow(core.RGBA(0x2a2350, 0.2), 0, 2, 6).
+			BeginPath().Ellipse(16, 16, 7, 7).Fill()
+	})
+	text(d, f, fmt.Sprintf("frame %02d", loop.Index), w-40, ty+4.5, mono(13), sub, core.TextAlignRight, a)
 }
 
 // rolled is a note of the tune as the piano roll draws it.
@@ -158,8 +162,8 @@ func music(d *core.Drawing, f motion.Frame, sound *audio.Sound) {
 	title(d, f, "AUDIO", pink, "Music, written", "bar by bar.")
 
 	a := appear(f, 18)
-	card(d, 40, 232, w-80, 256, 22, a)
-	text(d, "Compose(s *audio.Sheet, b audio.Bar)", 64, 262, mono(12), faint, core.TextAlignLeft, a)
+	card(d, f, 40, 232, w-80, 256, 22, a)
+	text(d, f, "Compose(s *audio.Sheet, b audio.Bar)", 64, 262, mono(12), faint, core.TextAlignLeft, a)
 
 	// The roll: pitches from A#4 to C7, a beat 34 points wide.
 	const lo, hi, step = 70, 96, float32(34)
@@ -200,7 +204,7 @@ func music(d *core.Drawing, f motion.Frame, sound *audio.Sound) {
 
 	// The waveform of the sound being heard, a second and a half wide.
 	a = appear(f, 24)
-	card(d, 40, 506, w-80, 112, 22, a)
+	card(d, f, 40, 506, w-80, 112, 22, a)
 	const n = 56
 	amps := sound.Waveform(time.Duration(now*float64(time.Minute)/tempo), 1500*time.Millisecond, n)
 	gap := (w - 128) / n
@@ -211,7 +215,7 @@ func music(d *core.Drawing, f motion.Frame, sound *audio.Sound) {
 		h := max(float32(min(v*1.8, 1))*40, 2)
 		d.BeginPath().RoundRect(64+float32(i)*gap+gap/2-2, mid-h, 4, 2*h, 2).Fill()
 	}
-	text(d, "The music you hear is thirteen bars of Go.", cx, 664, font(15, core.FontWeightMedium), sub, core.TextAlignCenter, appear(f, 30))
+	text(d, f, "The music you hear is thirteen bars of Go.", cx, 664, font(15, core.FontWeightMedium), sub, core.TextAlignCenter, appear(f, 30))
 }
 
 // instrument is a sound named in the instruments scene, with the bars of
@@ -253,8 +257,8 @@ func instruments(d *core.Drawing, f motion.Frame) {
 	w := float32(f.Size.Width)
 	cx := w / 2
 	title(d, f, "INSTRUMENTS", cyan, "Real instruments,", "in pure Go.")
-	text(d, "Recorded samples of every General MIDI program,", cx, 238, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
-	text(d, "with no cgo and no audio libraries.", cx, 258, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
+	text(d, f, "Recorded samples of every General MIDI program,", cx, 238, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
+	text(d, f, "with no cgo and no audio libraries.", cx, 258, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
 
 	now := beat(3, f)
 	t := f.Seconds()
@@ -263,7 +267,7 @@ func instruments(d *core.Drawing, f motion.Frame) {
 		x := 40 + float32(i%2)*(cw+14)
 		y := 290 + float32(i/2)*(ch+14)
 		a := appear(f, 20+2*float64(i))
-		card(d, x, y, cw, ch, 20, a)
+		card(d, f, x, y, cw, ch, 20, a)
 		y += 14 * (1 - a)
 		lv := in.level(now)
 		d.SetAlpha(a).SetFillColor(in.color.Faded(0.14+0.12*lv)).BeginPath().Ellipse(x+39, y+ch/2, 21, 21).Fill()
@@ -273,14 +277,14 @@ func instruments(d *core.Drawing, f motion.Frame) {
 			bh := 22 * v
 			d.SetFillColor(in.color).BeginPath().RoundRect(x+28+float32(k)*6.5, y+ch/2-bh/2, 3.5, bh, 1.75).Fill()
 		}
-		text(d, in.name, x+72, y+ch/2-2, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
+		text(d, f, in.name, x+72, y+ch/2-2, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
 		state := "resting"
 		if lv > 0.5 {
 			state = "playing"
 		}
-		text(d, state, x+72, y+ch/2+16, font(12.5, core.FontWeightNormal), faint, core.TextAlignLeft, a)
+		text(d, f, state, x+72, y+ch/2+16, font(12.5, core.FontWeightNormal), faint, core.TextAlignLeft, a)
 	}
-	text(d, "Built-in SoundFont: GeneralUser GS by S. Christian Collins", cx, 680, font(12, core.FontWeightNormal), faint, core.TextAlignCenter, appear(f, 36))
+	text(d, f, "Built-in SoundFont: GeneralUser GS by S. Christian Collins", cx, 680, font(12, core.FontWeightNormal), faint, core.TextAlignCenter, appear(f, 36))
 }
 
 // feature is a tile of the features scene: its name, a line about it and
@@ -350,15 +354,15 @@ func features(d *core.Drawing, f motion.Frame) {
 		x := 40 + float32(i%2)*(cw+14)
 		y := 232 + float32(i/2)*(ch+14)
 		a := appear(f, 16+2*float64(i))
-		card(d, x, y, cw, ch, 22, a)
+		card(d, f, x, y, cw, ch, 22, a)
 		y += 14 * (1 - a)
 		d.Save().SetAlpha(a)
 		ft.icon(d, x+20, y+16, t)
 		d.Restore()
-		text(d, ft.name, x+20, y+86, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
-		text(d, ft.about, x+20, y+104, font(12.5, core.FontWeightNormal), sub, core.TextAlignLeft, a)
+		text(d, f, ft.name, x+20, y+86, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
+		text(d, f, ft.about, x+20, y+104, font(12.5, core.FontWeightNormal), sub, core.TextAlignLeft, a)
 	}
-	text(d, "RENDERS TO", cx, 652, font(11, core.FontWeightBold), faint, core.TextAlignCenter, appear(f, 30))
+	text(d, f, "RENDERS TO", cx, 652, font(11, core.FontWeightBold), faint, core.TextAlignCenter, appear(f, 30))
 	row(d, f, []string{"MP4", "MOV", "WebM", "GIF", "PNG", "WAV", "AAC", "MP3"}, cx, 680,
 		font(12, core.FontWeightSemibold), white.Faded(0.9), ink, 32)
 }
@@ -389,35 +393,38 @@ func ending(d *core.Drawing, f motion.Frame) {
 	ribbons(d, f, 712, 0.9*appear(f, 30))
 
 	a := appear(f, 0)
-	appIcon(d, cx, 150+14*(1-a), 96, a)
-	text(d, "NSGo Stage", cx, 256, font(44, core.FontWeightBold), ink, core.TextAlignCenter, appear(f, 4))
-	text(d, "Videos and their music, written in Go.", cx, 288, font(17, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 8))
+	appIcon(d, f, cx, 150+14*(1-a), 96, a)
+	text(d, f, "NSGo Stage", cx, 256, font(44, core.FontWeightBold), ink, core.TextAlignCenter, appear(f, 4))
+	text(d, f, "Videos and their music, written in Go.", cx, 288, font(17, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 8))
 
 	a = appear(f, 14)
-	card(d, 40, 318, w-80, 54, 18, a)
+	card(d, f, 40, 318, w-80, 54, 18, a)
 	ft := mono(13)
 	cmd := "go get github.com/nsgo-dev/nsgo-stage/motion"
 	x := cx - (d.MeasureText("$ ", ft)+d.MeasureText(cmd, ft))/2
-	text(d, "$ ", x, 350, ft, faint, core.TextAlignLeft, a)
-	text(d, cmd, x+d.MeasureText("$ ", ft), 350, ft, ink, core.TextAlignLeft, a)
-	text(d, "github.com/nsgo-dev/nsgo-stage", cx, 398, font(14, core.FontWeightMedium), sub, core.TextAlignCenter, appear(f, 22))
+	text(d, f, "$ ", x, 350, ft, faint, core.TextAlignLeft, a)
+	text(d, f, cmd, x+d.MeasureText("$ ", ft), 350, ft, ink, core.TextAlignLeft, a)
+	text(d, f, "github.com/nsgo-dev/nsgo-stage", cx, 398, font(14, core.FontWeightMedium), sub, core.TextAlignCenter, appear(f, 22))
 
 	// The Telegram card: the code to scan beside the group's name.
 	a = appear(f, 28)
-	card(d, 40, 424, w-80, 180, 24, a)
+	card(d, f, 40, 424, w-80, 180, 24, a)
 	y := 424 + 14*(1-a)
 	size := float32(148)
 	cell := size / float32(len(telegram))
-	d.SetAlpha(a).SetFillColor(ink)
-	for r, line := range telegram {
-		for c, on := range line {
-			if on {
-				d.FillRect(56+float32(c)*cell, y+16+float32(r)*cell, cell+0.02, cell+0.02)
+	d.SetAlpha(a)
+	picture(d, f, 56, y+16, size, size, func(d *core.Drawing) {
+		d.SetFillColor(ink)
+		for r, line := range telegram {
+			for c, on := range line {
+				if on {
+					d.FillRect(float32(c)*cell, float32(r)*cell, cell+0.02, cell+0.02)
+				}
 			}
 		}
-	}
+	})
 	tx := float32(56) + size + 26
-	text(d, "Join us on Telegram", tx, y+62, font(15, core.FontWeightMedium), sub, core.TextAlignLeft, a)
-	text(d, "@nsgo_dev", tx, y+100, font(30, core.FontWeightBold), violet, core.TextAlignLeft, a)
-	text(d, "t.me/nsgo_dev", tx, y+128, font(14, core.FontWeightNormal), faint, core.TextAlignLeft, a)
+	text(d, f, "Join us on Telegram", tx, y+62, font(15, core.FontWeightMedium), sub, core.TextAlignLeft, a)
+	text(d, f, "@nsgo_dev", tx, y+100, font(30, core.FontWeightBold), violet, core.TextAlignLeft, a)
+	text(d, f, "t.me/nsgo_dev", tx, y+128, font(14, core.FontWeightNormal), faint, core.TextAlignLeft, a)
 }

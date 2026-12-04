@@ -1,9 +1,9 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/banner/zh-dark.webp">
     <img src=".github/banner/zh-light.webp" alt="NSGo Stage：用 Go 写视频，也写它的音乐" width="100%">
   </picture>
-</h1>
+</p>
 
 <p align="center">
   <a href="README.md">English</a> |
@@ -84,6 +84,7 @@ func main() {
 - `ParseSRT` 和 `ParseVTT` 把字幕文件读成 `Caption`，语音转文字工具给出的逐词时间也是 `Caption`。
 - `PagesByCount`、`PagesByDuration` 和 `PagesByWidth` 把词分成页，`CaptionAt`、`PageAt` 和 `Page.WordAt` 找出某帧时间正在显示的字幕、页和词，比如要高亮的词。
 - `MotionBlur` 像相机快门那样把每帧的多个采样取平均。
+- `Frame.Picture` 把不变的内容（比如背景、带阴影的卡片）只光栅化一次，在它移动、缩放、淡入淡出或着色时放到 GPU 上合成，渲染因此快很多倍。
 - `NewPlayer` 在 NSGo 窗口里预览合成。
 
 一帧显示的一切都从它的 `Frame` 画出：不要读 `time.Now`，图片、字体和视频片段在渲染前加载好。同一帧可能被画多次，每次结果必须相同。
@@ -125,7 +126,9 @@ func main() {
 - `Bar` 带着小节的 `Index` 和 `Progress`；`Interpolate` 塑造跨小节的力度变化，`Sequence`、`Shift` 和 `Loop` 让段落有自己的小节，`Rand` 给出带种子的随机数。
 - `Sheet` 写入 `Note`、`Chord`、由 `Tone` 和 `Rest` 组成的 `Melody`、`Pedal`、`Tempo` 变化，以及 `Accompany`：把和弦弹成 `Block`、`Alberti`、`Broken`、`Arpeggio` 或 `SustainedBass` 钢琴伴奏。
 - `theory` 提供音名、音阶和调式、和弦记号、罗马数字和预设和弦进行，以及和弦的声部进行。
-- `Track` 设置乐器、音量、声像、混响和 `Humanize`。乐器播放内置通用 MIDI 音色库 [GeneralUser GS](https://www.schristiancollins.com/generaluser)（S. Christian Collins 制作）里录制的采样：每个通用 MIDI 音色，如 `Piano`、`Strings`、`Flute`、`Harp`，以及带 `Kick`、`Snare` 等鼓件的 `Drums` 鼓组。`Composition.SoundFont` 改用 `OpenSoundFont` 加载的自己的 SF2 文件。
+- `Track` 设置乐器、音量、声像、混响和 `Humanize`。
+- 乐器播放内置通用 MIDI 音色库 [GeneralUser GS](https://www.schristiancollins.com/generaluser)（S. Christian Collins 制作）里录制的采样：每个通用 MIDI 音色，如 `Piano`、`Strings`、`Flute`、`Harp`，以及带 `Kick`、`Snare` 等鼓件的 `Drums` 鼓组。
+- `Composition.SoundFont` 改用 `OpenSoundFont` 加载的自己的 SF2 文件。
 - `synth` 包改用合成的乐器：可以改字段的真实乐器模型、用来叠加乐器的 `Stack`，以及用来搭出自己的 `Instrument.Synth` 的振荡器、包络、滤波器、噪声、弦和共振器。
 - `Loop` 为游戏渲染无缝循环，超出结尾的余音绕回开头；`Duration` 为视频裁出精确时长，`FadeIn`、`FadeOut` 和 `Tail` 塑造首尾。
 - `Sheet.Play` 从某一拍起在音轨上播放 `Sound`：用 `SoundOf` 生成的音效，或由 `OpenSound` 读出的音频文件、视频的声音。

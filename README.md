@@ -1,9 +1,9 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
     <img src=".github/banner/en-light.webp" alt="NSGo Stage: videos and their music, written in Go" width="100%">
   </picture>
-</h1>
+</p>
 
 <p align="center">
   <strong>English</strong> |
@@ -84,6 +84,7 @@ func main() {
 - `ParseSRT` and `ParseVTT` read subtitle files into `Caption`s, and a speech-to-text tool's word timings are `Caption`s too.
 - `PagesByCount`, `PagesByDuration` and `PagesByWidth` group words into pages, and `CaptionAt`, `PageAt` and `Page.WordAt` find what shows at a frame's time, such as the word to highlight.
 - `MotionBlur` averages several samples of each frame, as a camera's shutter does.
+- `Frame.Picture` rasterizes what stays the same, such as a backdrop or a card with its shadow, once, and composites it on the GPU as it moves, scales, fades or takes a tint, so renders run many times faster.
 - `NewPlayer` previews a composition in an NSGo window.
 
 Draw everything a frame shows from its `Frame`: never read `time.Now`, and load images, fonts and clips before rendering. A frame may be drawn several times, and must come out the same each time.
@@ -125,7 +126,9 @@ func main() {
 - `Bar` holds the bar's `Index` and `Progress`; `Interpolate` shapes dynamics across bars, `Sequence`, `Shift` and `Loop` give sections their own bars, and `Rand` seeded random numbers.
 - `Sheet` writes `Note`, `Chord`, `Melody` of `Tone` and `Rest` steps, `Pedal`, `Tempo` changes and `Accompany`, which plays a chord as `Block`, `Alberti`, `Broken`, `Arpeggio` or `SustainedBass` piano.
 - `theory` names notes, scales and modes, chord symbols, Roman-numeral and preset progressions, and voice-leads chords.
-- A `Track` sets its instrument, volume, pan, reverb and `Humanize`. Instruments play recorded samples from the built-in General MIDI SoundFont, [GeneralUser GS](https://www.schristiancollins.com/generaluser) by S. Christian Collins: every General MIDI program, such as `Piano`, `Strings`, `Flute` or `Harp`, and the `Drums` kit with `Kick`, `Snare` and the rest. `Composition.SoundFont` plays an SF2 file of your own loaded with `OpenSoundFont`.
+- A `Track` sets its instrument, volume, pan, reverb and `Humanize`.
+- Instruments play recorded samples from the built-in General MIDI SoundFont, [GeneralUser GS](https://www.schristiancollins.com/generaluser) by S. Christian Collins: every General MIDI program, such as `Piano`, `Strings`, `Flute` or `Harp`, and the `Drums` kit with `Kick`, `Snare` and the rest.
+- `Composition.SoundFont` plays an SF2 file of your own loaded with `OpenSoundFont`.
 - Package `synth` synthesizes instruments instead: models of real ones to change a field of, `Stack` to layer instruments, and oscillators, envelopes, filters, noise, strings and resonators to build an `Instrument.Synth` of your own.
 - `Loop` renders a seamless loop for games, with what rings past the end wrapped over its start; `Duration` cuts an exact length for a video, and `FadeIn`, `FadeOut` and `Tail` shape the ends.
 - `Sheet.Play` plays a `Sound` on a track from a beat: an effect made with `SoundOf`, or a file or a video's sound read by `OpenSound`.

@@ -1,6 +1,8 @@
 # NSGo Stage architecture
 
-NSGo Stage turns compositions written in Go into video and its sound, as two Go modules, with their examples in a third, joined by `go.work`. A video composition (`motion`) draws each frame into a `core.Drawing` from a `Frame` that holds the frame's time; NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them, and the same composition plays in a window through `Player`. An audio composition (`audio`) writes each bar of music into a `Sheet` from a `Bar` that holds the bar's place; a pure-Go engine renders the score, playing a SoundFont's samples and synthesized voices.
+NSGo Stage turns compositions written in Go into video and its sound, as two Go modules, with their examples in a third, joined by `go.work`.
+
+A video composition (`motion`) draws each frame into a `core.Drawing` from a `Frame` that holds the frame's time; NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them, and the same composition plays in a window through `Player`. An audio composition (`audio`) writes each bar of music into a `Sheet` from a `Bar` that holds the bar's place; a pure-Go engine renders the score, playing a SoundFont's samples and synthesized voices.
 
 All sound is `audio`'s: music, effects and recordings are written on its tracks and rendered into one `audio.Sound`, which a video takes as its sound track. So `motion` imports `audio`, never the other way, and a sound has one mixer, one limiter and one timeline.
 
@@ -16,7 +18,9 @@ Paths without a module are under `motion/`.
 | `shapes.go`, `paths.go` | Shapes as `core.Path`s, and morphing between paths; NSGo measures and trims them |
 | `noise.go` | Seeded noise and random numbers |
 | `captions.go` | Captions from SRT, WebVTT or word timings, grouped into pages, and what shows at a time |
-| `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes them on several goroutines, with motion blur and the background |
+| `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes or composites them on several goroutines, with motion blur and the background |
+| `picture.go` | `Frame.Picture`: drawings rasterized once, found again by their content |
+| `composite.go` | A frame's pictures composited on a worker's GPU, with what is drawn around them rasterized in the boxes it covers |
 | `progress.go` | The progress bar a render draws on a terminal or a log |
 | `images.go` | Image sequences in PNG or JPEG, and writing a file whole or not at all |
 | `gif.go` | Animated GIFs through Go's `image/gif`, dithered to a palette |
@@ -39,7 +43,8 @@ Paths without a module are under `motion/`.
 
 - `audio` never imports `motion`, and depends on nsgo-media alone, only to decode and encode audio files. `motion` requires `audio` through a `replace` of `../audio`, so a release tags `audio` before `motion`.
 - Rendering stays pure Go: no cgo and no audio libraries. A track is a Go program, never a script in an engine, and music has no UI; a program renders it and a person listens.
-- Instruments sound real because they play recordings: synthesis alone, which we tried first, kept sounding electronic. So `audio` embeds one General MIDI SoundFont, about 31 MB, whose license allows any use and bundling, and parses it once, the first time a piece plays it. Its sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
+- Instruments sound real because they play recordings: synthesis alone, which we tried first, kept sounding electronic. So `audio` embeds one General MIDI SoundFont, about 31 MB, whose license allows any use and bundling, and parses it once, the first time a piece plays it.
+- The sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
 - A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
 - A bar depends only on its `Bar`, as a frame does on its `Frame`. Bars are recorded once in order today, but a composition must not rely on that, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
 - Humanizing is applied to the recorded score with `Composition.Seed`, after every bar, so a bar's own randomness comes from `Bar.Rand` and the same composition always renders the same samples.
@@ -48,7 +53,10 @@ Paths without a module are under `motion/`.
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
 - A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything.
 - A clip is the exception: it is opened before rendering, and its picture at a time is the same however often or in whatever order it is read, as `mediafile` promises.
-- Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing runs in parallel, so a composition needs no locks.
+- Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing and compositing run in parallel, so a composition needs no locks.
+- A picture depends only on its drawing: a render finds it by the content of the ops its `draw` records, never by the frame, so frames reuse it in any order with the pixels drawing it again would give.
+- A picture fades as one, its pixels times the alpha, so a card covers its own shadow while it fades.
+- Pictures are composited through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine. Without a GPU the rasterizer draws them as pixels, which gains nothing: Core Graphics draws a transformed image slower than its shapes.
 - Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
@@ -61,6 +69,10 @@ Paths without a module are under `motion/`.
 
 **Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Frames and the preview draw text with geometric precision rather than snapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump and slip off their outlines. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order.
 
+A frame that draws pictures is composited instead. A worker splits each sample's drawing at the pictures a transform, alpha and tint alone place. What is drawn between them rasterizes only in the box it covers, joining the next run where either misses the pictures between. The worker's GPU renderer layers pictures and runs in order, averages the samples and reads the frame back.
+
+A picture under a clip or shadow rasterizes with what is around it, and a drawing that clears or blends otherwise rasterizes whole. Each picture rasterizes once, on the first worker to need it, and is forgotten once no frame has drawn it for a while.
+
 With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
 `Options.Progress` hears each frame once it is written, with the time since the render began; the clock read there never reaches a frame. `ProgressBar` replaces one line on a terminal and prints a complete line elsewhere, at most every 100ms.
@@ -71,7 +83,7 @@ With motion blur, each frame records several samples at fractional times before 
 
 A loop renders exactly its bars, then synthesizes release and reverb past the end and adds them over the start, so the seam is silent of clicks. A `Duration` renders exactly that long and fades out; otherwise the sound lasts the bars, or longer when notes ring past them, plus the tail. A soft limiter keeps every mix within full scale.
 
-**Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
+**Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box, its pictures rasterized as they are drawn. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
 
 ## Open questions
 
@@ -79,6 +91,10 @@ None.
 
 ## Verification
 
-Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries. They skip where `nsgotest.Render` reports `nsgotest.ErrNoPlayer`. Video tests check what `Video` gives its writer with a fake one, and encode real MP4, MOV and WebM files where FFmpeg 9's libraries load (`NSGO_MEDIA_FFMPEG`, or Homebrew's on macOS), reading them back with `ffprobe` when it is installed.
+Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries. They skip where `nsgotest.Render` reports `nsgotest.ErrNoPlayer`.
+
+Video tests check what `Video` gives its writer with a fake one, and encode real MP4, MOV and WebM files where FFmpeg 9's libraries load (`NSGO_MEDIA_FFMPEG`, or Homebrew's on macOS), reading them back with `ffprobe` when it is installed.
+
+Picture tests compare composited frames with the same drawn directly, within what resampling moves at edges, and skip compositing without a hardware GPU; the launch film's `BenchmarkFilm` measures a whole render both ways.
 
 Audio tests check lengths, endings, determinism, played sounds and the loop seam on samples, and encode AAC and MP3 where FFmpeg loads. Review a real render by eye, and music by ear, before a release.
