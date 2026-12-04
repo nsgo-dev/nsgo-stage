@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion"
+	"github.com/oneo-me/nsgo-motion/motion"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 const (
@@ -42,7 +43,7 @@ func main() {
 	if len(os.Args) > 1 {
 		path = os.Args[1]
 	}
-	sound, err := theme(time.Duration(reelFrames) * time.Second / reelFPS)
+	sound, err := music.Render(context.Background(), theme())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -60,10 +61,10 @@ func main() {
 
 // reel is the composition: five scenes joined by four transitions, with
 // the sound's waveform along the bottom.
-func reel(sound *motion.Sound) motion.Composition {
+func reel(sound *music.Sound) motion.Composition {
 	series := motion.Series{
 		Scenes: []motion.Scene{
-			titleScene(), motionScene(), textScene(), soundScene(sound), outroScene(),
+			titleScene(), motionScene(), textScene(), soundScene(sound, 3*(sceneFrames-turnFrames)), outroScene(),
 		},
 		Transitions: []motion.Transition{
 			{Frames: turnFrames, Present: motion.Fade()},
@@ -85,12 +86,11 @@ func reel(sound *motion.Sound) motion.Composition {
 		Width: reelWidth, Height: reelHeight, FPS: reelFPS, Frames: frames, Scale: 2,
 		Background: background,
 		MotionBlur: motion.MotionBlur{Samples: 3},
+		Sound:      sound,
 		Draw: func(d *core.Drawing, f motion.Frame) {
-			volume := f.Interpolate([]float64{0, 24, float64(frames - 48), float64(frames - 1)}, []float64{0, 1, 1, 0})
-			f.Audio(sound, motion.AudioOptions{Volume: volume})
 			series.Draw(d, f)
 			chrome(d, f)
-			waveform(d, f, sound, volume)
+			waveform(d, f, sound)
 		},
 	}
 }
@@ -188,16 +188,18 @@ func textScene() motion.Scene {
 	}}
 }
 
-// soundScene turns the sound around the frame into a ring of peaks.
-func soundScene(sound *motion.Sound) motion.Scene {
+// soundScene turns the sound around the frame into a ring of peaks. The
+// scene starts at frame from of the reel, where the sound's time is.
+func soundScene(sound *music.Sound, from int) motion.Scene {
 	return motion.Scene{Frames: sceneFrames, Draw: func(d *core.Drawing, f motion.Frame) {
-		heading(d, f, "SOUND", "A track mixed from frames")
+		heading(d, f, "SOUND", "Music written bar by bar")
 		cx := float32(f.Size.Width) / 2
 		const cy, inner, scale = 368, 68, 90
 		d.SetAlpha(0.04).SetFillColor(paper).BeginPath().Ellipse(cx, cy, inner-8, inner-8).Fill()
 		d.SetAlpha(0.15).SetStrokeColor(paper).SetLineWidth(1).
 			BeginPath().Ellipse(cx, cy, inner, inner).Stroke()
-		amps := sound.Waveform(f, 100*time.Millisecond, 112)
+		at := time.Duration(float64(from)/reelFPS*float64(time.Second)) + f.Time()
+		amps := sound.Waveform(at, 100*time.Millisecond, 112)
 		for i, a := range amps {
 			angle := -math.Pi/2 + 2*math.Pi*float64(i)/float64(len(amps))
 			r := inner + 3 + scale*float32(min(a, 1))
@@ -221,7 +223,7 @@ func outroScene() motion.Scene {
 		d.SetAlpha(fade).SetTextAlign(core.TextAlignCenter).SetFillColor(amber).
 			FillText("THANKS FOR WATCHING", cx, 232, core.Font{Size: 11, Weight: core.FontWeightBold})
 		d.SetAlpha(rise).SetFillColor(paper).
-			FillText("github.com/oneo-me/nsgo-motion", cx, 288+12*(1-rise), core.Font{Size: 25, Family: core.FontMonospace})
+			FillText("github.com/oneo-me/nsgo-motion/motion", cx, 288+12*(1-rise), core.Font{Size: 25, Family: core.FontMonospace})
 		ease := motion.Interpolation{Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeOut}}
 		rule := float32(f.Interpolate([]float64{18, 50}, []float64{0, 1}, ease))
 		d.SetAlpha(1).SetFillColor(amber).FillRect(cx-60*rule, 312, 120*rule, 2)
@@ -261,109 +263,75 @@ func chrome(d *core.Drawing, f motion.Frame) {
 	d.SetAlpha(0.9).SetFillColor(amber).BeginPath().Ellipse(48, 51, 3, 3).Fill()
 }
 
-// waveform draws the sound's peaks along the bottom, dimming as the
-// composition's volume fades.
-func waveform(d *core.Drawing, f motion.Frame, sound *motion.Sound, volume float64) {
+// waveform draws the sound's peaks along the bottom.
+func waveform(d *core.Drawing, f motion.Frame, sound *music.Sound) {
 	const bars, height = 96, 14
-	amps := sound.Waveform(f, 100*time.Millisecond, bars)
+	amps := sound.Waveform(f.Time(), 100*time.Millisecond, bars)
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
 	step := (w - 96) / bars
 	y := h - 28
 	for i, a := range amps {
-		bar := max(float32(a*volume)*height, 1)
+		bar := max(float32(a)*height, 1)
 		c := motion.InterpolateColor(float64(i)/float64(bars-1), []float64{0, 1}, []core.Color{amber, blue})
 		d.SetFillColor(core.RGBA(uint32(c), 0.45+0.45*float32(min(a, 1)))).
 			FillRect(48+float32(i)*step, y-bar, 2.5, 2*bar)
 	}
 }
 
-// theme returns a thirty-second soundtrack: a four-chord progression,
-// eighth-note arpeggios over it and a soft kick on every bar.
-func theme(d time.Duration) (*motion.Sound, error) {
-	seconds := d.Seconds()
-	n := int(seconds * motion.SampleRate)
-	samples := make([]float32, 2*n)
-	progression := []struct {
-		bass  float64
-		notes []float64
+// theme is the thirty-second soundtrack: at 60 beats a minute, a chord
+// a bar over a pad and a bass, sixteenth-note arpeggios, and a kick on
+// every beat played from samples the program makes.
+func theme() music.Composition {
+	pad := &music.Track{Name: "pad", Instrument: music.Pad, Volume: 0.5, Reverb: 0.5}
+	bass := &music.Track{Name: "bass", Instrument: music.Bass, Volume: 0.8}
+	arp := &music.Track{Name: "arp", Instrument: music.ElectricPiano, Volume: 0.7, Reverb: 0.35,
+		Humanize: music.Humanize{Velocity: 0.05}}
+	drums := &music.Track{Name: "drums", Volume: 0.9}
+	kick := kickSound()
+	chords := []struct {
+		bass  int
+		notes []int
 	}{
-		{110, []float64{220, 261.63, 329.63, 440}},
-		{87.31, []float64{174.61, 220, 261.63, 349.23}},
-		{130.81, []float64{261.63, 329.63, 392, 523.25}},
-		{98, []float64{196, 246.94, 293.66, 392}},
+		{45, []int{57, 60, 64, 69}}, // Am
+		{41, []int{53, 57, 60, 65}}, // F
+		{48, []int{60, 64, 67, 72}}, // C
+		{43, []int{55, 59, 62, 67}}, // G
 	}
-	const chordSeconds = 4
-	for c := 0; float64(c)*chordSeconds < seconds; c++ {
-		start := float64(c) * chordSeconds
-		dur := min(chordSeconds, seconds-start)
-		chord := progression[c%len(progression)]
-		for k, note := range chord.notes {
-			addPad(samples, start, dur, note, 0.012, 0.42+0.16*float64(k)/float64(len(chord.notes)-1))
-		}
-		addPad(samples, start, dur, chord.bass, 0.035, 0.5)
-	}
-	const arpStep = 0.25
 	pattern := []int{0, 1, 2, 3, 2, 1, 0, 2, 1, 3, 2, 1, 0, 1, 2, 3}
-	for k := 0; float64(k)*arpStep < seconds; k++ {
-		chord := progression[(k/16)%len(progression)]
-		pan := 0.44
-		if k%2 == 1 {
-			pan = 0.56
-		}
-		addPluck(samples, float64(k)*arpStep, chord.notes[pattern[k%len(pattern)]], 0.055, pan)
-	}
-	for start := 0.0; start < seconds; start++ {
-		addKick(samples, start)
-	}
-	var peak float32
-	for _, v := range samples {
-		peak = max(peak, float32(math.Abs(float64(v))))
-	}
-	if peak > 0 {
-		for i := range samples {
-			samples[i] *= 0.55 / peak
-		}
-	}
-	return motion.SoundOf(samples, motion.SampleRate, 2)
-}
-
-// addPluck adds a decaying string at start, panned between the ears.
-func addPluck(out []float32, start, freq, amp, pan float64) {
-	const dur = 0.9
-	i0 := int(start * motion.SampleRate)
-	n := min(int(dur*motion.SampleRate), len(out)/2-i0)
-	for i := range n {
-		t := float64(i) / motion.SampleRate
-		env := min(t/0.005, 1) * math.Exp(-t/0.3) * min((dur-t)/0.05, 1)
-		v := amp * env * (math.Sin(2*math.Pi*freq*t) + 0.3*math.Sin(4*math.Pi*freq*t))
-		out[2*(i0+i)] += float32(v * (1 - pan))
-		out[2*(i0+i)+1] += float32(v * pan)
+	return music.Composition{
+		Tempo: 60, Bars: 8,
+		Tracks:   []*music.Track{pad, bass, arp, drums},
+		Duration: time.Duration(reelFrames) * time.Second / reelFPS,
+		FadeIn:   800 * time.Millisecond, FadeOut: 1600 * time.Millisecond,
+		Compose: func(s *music.Sheet, b music.Bar) {
+			c := chords[b.Loop(len(chords)).Index]
+			s.Chord(pad, 0, b.Beats, c.notes, 0.35)
+			s.Note(bass, 0, b.Beats-0.1, c.bass, 0.6)
+			for i, k := range pattern {
+				v := 0.5
+				if i%4 == 0 {
+					v = 0.62
+				}
+				s.Note(arp, float64(i)/4, 0.22, c.notes[k]+12, v)
+			}
+			for beat := range 4 {
+				s.Play(drums, kick, float64(beat))
+			}
+		},
 	}
 }
 
-// addPad adds a swelling chord tone at start for dur seconds.
-func addPad(out []float32, start, dur, freq, amp, pan float64) {
-	i0 := int(start * motion.SampleRate)
-	n := min(int(dur*motion.SampleRate), len(out)/2-i0)
-	for i := range n {
-		t := float64(i) / motion.SampleRate
-		env := min(t/0.5, 1) * min((dur-t)/0.5, 1)
-		v := amp * env * (math.Sin(2*math.Pi*freq*t) + 0.3*math.Sin(4*math.Pi*freq*t+0.7))
-		out[2*(i0+i)] += float32(v * (1 - pan))
-		out[2*(i0+i)+1] += float32(v * pan)
-	}
-}
-
-// addKick adds a short falling thump at start.
-func addKick(out []float32, start float64) {
-	const dur = 0.3
-	i0 := int(start * motion.SampleRate)
-	n := min(int(dur*motion.SampleRate), len(out)/2-i0)
-	for i := range n {
-		t := float64(i) / motion.SampleRate
+// kickSound returns a short falling thump.
+func kickSound() *music.Sound {
+	samples := make([]float32, int(0.3*music.SampleRate))
+	for i := range samples {
+		t := float64(i) / music.SampleRate
 		env := min(t/0.002, 1) * math.Exp(-16*t)
-		v := 0.045 * env * math.Sin(2*math.Pi*(80*t-58.33*t*t))
-		out[2*(i0+i)] += float32(v)
-		out[2*(i0+i)+1] += float32(v)
+		samples[i] = float32(0.5 * env * math.Sin(2*math.Pi*(80*t-58.33*t*t)))
 	}
+	sound, err := music.SoundOf(samples, music.SampleRate, 1)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return sound
 }

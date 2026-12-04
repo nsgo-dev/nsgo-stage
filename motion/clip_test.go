@@ -10,30 +10,41 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 // clipColors are the colors of a test clip's seconds.
 var clipColors = []core.Color{core.RGB(0xff0000), core.RGB(0x00ff00), core.RGB(0x0000ff)}
 
 // testClip encodes a three-second clip at 10 FPS, one color a second,
-// with a tone when sound is set, and opens it.
-func testClip(t *testing.T, sound bool) *Clip {
+// and opens it.
+func testClip(t *testing.T) *Clip {
+	t.Helper()
+	c, err := OpenClip(clipFile(t, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+// clipFile encodes testClip's clip, with a tone when sound is set, and
+// returns its path.
+func clipFile(t *testing.T, sound bool) string {
 	t.Helper()
 	needRenderer(t)
-	var tone *Sound
-	if sound {
-		samples := make([]float32, 3*SampleRate)
-		for i := range samples {
-			samples[i] = float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/SampleRate))
-		}
-		tone, _ = SoundOf(samples, SampleRate, 1)
-	}
 	src := Composition{
 		Width: 64, Height: 32, FPS: 10, Frames: 30,
 		Draw: func(d *core.Drawing, f Frame) {
 			d.SetFillColor(clipColors[f.Index/10]).FillRect(0, 0, 64, 32)
-			f.Audio(tone)
 		},
+	}
+	if sound {
+		samples := make([]float32, 3*music.SampleRate)
+		for i := range samples {
+			samples[i] = float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/music.SampleRate))
+		}
+		src.Sound, _ = music.SoundOf(samples, music.SampleRate, 1)
 	}
 	path := filepath.Join(t.TempDir(), "clip.mp4")
 	err := Video(context.Background(), src, path, Options{Quality: 95})
@@ -43,12 +54,7 @@ func testClip(t *testing.T, sound bool) *Clip {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := OpenClip(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.Close() })
-	return c
+	return path
 }
 
 // nearColor reports whether c is within a lossy codec's error of want.
@@ -59,12 +65,9 @@ func nearColor(c color.RGBA, want core.Color) bool {
 }
 
 func TestClipPictures(t *testing.T) {
-	clip := testClip(t, false)
+	clip := testClip(t)
 	if w, h := clip.Size(); w != 64 || h != 32 {
 		t.Fatalf("size = %dx%d", w, h)
-	}
-	if clip.Sound() != nil {
-		t.Error("a silent clip has a sound")
 	}
 	comp := Composition{
 		Width: 32, Height: 16, FPS: 10, Frames: 100,
@@ -100,34 +103,23 @@ func TestClipPictures(t *testing.T) {
 	}
 }
 
+// TestClipSound reads a clip's sound through music, as a Sheet plays it.
 func TestClipSound(t *testing.T) {
-	clip := testClip(t, true)
-	if clip.Sound() == nil {
-		t.Fatal("the clip has no sound")
+	path := clipFile(t, true)
+	sound, err := music.OpenSound(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	comp := Composition{
-		Width: 2, Height: 2, FPS: 10, Frames: 20,
-		Draw: func(d *core.Drawing, f Frame) {
-			f.Sequence(10, 0, func(f Frame) { f.Clip(d, clip, 0, 0, 2, 2) })
-		},
+	if d := sound.Duration(); d < 2900*time.Millisecond || d > 3100*time.Millisecond {
+		t.Errorf("lasts %v, want 3s", d)
 	}
-	track := comp.soundTrack(0, 20)
-	peak := func(from, to int) (p float32) {
-		for _, v := range track[2*sampleAt(from, 10) : 2*sampleAt(to, 10)] {
-			p = max(p, float32(math.Abs(float64(v))))
-		}
-		return p
-	}
-	if p := peak(0, 10); p != 0 {
-		t.Errorf("before the clip, peak %v", p)
-	}
-	if p := peak(11, 20); p < 0.4 || p > 0.6 {
-		t.Errorf("during the clip, peak %v, want 0.5", p)
+	if p := sound.Waveform(1500*time.Millisecond, 100*time.Millisecond, 1)[0]; p < 0.4 || p > 0.6 {
+		t.Errorf("peak %v, want 0.5", p)
 	}
 }
 
 func TestClipFailsTheRender(t *testing.T) {
-	clip := testClip(t, false)
+	clip := testClip(t)
 	clip.Close()
 	comp := Composition{
 		Width: 2, Height: 2, FPS: 10, Frames: 2,

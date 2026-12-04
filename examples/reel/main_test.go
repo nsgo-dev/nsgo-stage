@@ -1,15 +1,17 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
-	"github.com/oneo-me/nsgo-motion"
+	"github.com/oneo-me/nsgo-motion/motion"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 func TestReel(t *testing.T) {
-	sound, err := theme(time.Duration(reelFrames) * time.Second / reelFPS)
+	sound, err := music.Render(context.Background(), theme())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +19,7 @@ func TestReel(t *testing.T) {
 	if comp.Frames != reelFrames {
 		t.Fatalf("reel lasts %d frames, want %d", comp.Frames, reelFrames)
 	}
-	if sound.Duration() < time.Duration(reelFrames)*time.Second/reelFPS {
+	if sound.Duration() != time.Duration(reelFrames)*time.Second/reelFPS {
 		t.Fatalf("sound lasts %v, reel lasts 30s", sound.Duration())
 	}
 	img, err := motion.Still(comp, comp.Frames-1, motion.Options{})

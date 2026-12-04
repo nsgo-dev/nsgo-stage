@@ -90,7 +90,7 @@ func TestFrameTime(t *testing.T) {
 		t.Errorf("frame 15 = %v s, progress %v", f.Seconds(), f.Progress())
 	}
 	g, ok := f.Shift(10, 20)
-	if !ok || g.Index != 5 || g.Count != 20 || g.origin != 10 {
+	if !ok || g.Index != 5 || g.Count != 20 {
 		t.Errorf("Shift(10, 20) = %+v, %v", g, ok)
 	}
 	if _, ok := f.Shift(16, 0); ok {
@@ -103,7 +103,7 @@ func TestFrameTime(t *testing.T) {
 		t.Errorf("Shift to the end = %+v, %v", g, ok)
 	}
 	l := c.frame(25).Loop(10)
-	if l.Index != 5 || l.Count != 10 || l.origin != 20 {
+	if l.Index != 5 || l.Count != 10 {
 		t.Errorf("Loop(10) of 25 = %+v", l)
 	}
 	calls := 0

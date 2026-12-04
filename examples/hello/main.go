@@ -1,17 +1,18 @@
 // Command hello renders a three-second title card to dist/hello.mp4,
-// or the path given, with a tone fading in under it.
+// or the path given, with a chord swelling under it as the title rises.
 package main
 
 import (
 	"context"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion"
+	"github.com/oneo-me/nsgo-motion/motion"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 func main() {
@@ -22,11 +23,7 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		log.Fatal(err)
 	}
-	tone := make([]float32, motion.SampleRate)
-	for i := range tone {
-		tone[i] = float32(0.2 * math.Sin(2*math.Pi*330*float64(i)/motion.SampleRate))
-	}
-	sound, err := motion.SoundOf(tone, motion.SampleRate, 1)
+	sound, err := music.Render(context.Background(), chime())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -39,10 +36,26 @@ func main() {
 	}
 }
 
+// chime is the sound: a pad swelling from a third of a second in, when the
+// title starts to rise, and a bell on it.
+func chime() music.Composition {
+	pad := &music.Track{Name: "pad", Instrument: music.Pad, Reverb: 0.5}
+	bell := &music.Track{Name: "bell", Instrument: music.Bell, Volume: 0.6, Reverb: 0.6}
+	return music.Composition{
+		Tempo: 60, Bars: 1, Tracks: []*music.Track{pad, bell},
+		Duration: 3 * time.Second, FadeOut: 500 * time.Millisecond,
+		Compose: func(s *music.Sheet, b music.Bar) {
+			s.Chord(pad, 1.0/3, 3, []int{52, 59, 64, 68}, 0.5)
+			s.Note(bell, 1.0/3, 2, 76, 0.6)
+		},
+	}
+}
+
 // titleCard is the composition, playing sound under its title.
-func titleCard(sound *motion.Sound) motion.Composition {
+func titleCard(sound *music.Sound) motion.Composition {
 	return motion.Composition{
 		Width: 1280, Height: 720, FPS: 30, Frames: 90, Scale: 2,
+		Sound:      sound,
 		Background: core.RGB(0x101418),
 		MotionBlur: motion.MotionBlur{Samples: 4},
 		Draw: func(d *core.Drawing, f motion.Frame) {
@@ -59,7 +72,6 @@ func titleCard(sound *motion.Sound) motion.Composition {
 					SetTextAlign(core.TextAlignCenter).
 					SetFillColor(core.RGB(0xffffff)).
 					FillText("NSGo Motion", w/2, h/2+20-40*(1-s), core.Font{Size: 56, Weight: core.FontWeightBold})
-				f.Audio(sound, motion.AudioOptions{Volume: f.Interpolate([]float64{0, 30}, []float64{0, 1}), Loop: true})
 			})
 		},
 	}
