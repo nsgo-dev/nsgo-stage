@@ -12,8 +12,8 @@ github.com/lucasb-eyer/go-colorful v1.4.1 h1:1EO+WB73+EH8EVbzlrG3KLAfEypQWVHIBql
 github.com/lucasb-eyer/go-colorful v1.4.1/go.mod h1:R4dSotOR9KMtayYi1e77YzuveK+i7ruzyGqttikkLy0=
 github.com/makiuchi-d/gozxing v0.1.1 h1:xxqijhoedi+/lZlhINteGbywIrewVdVv2wl9r5O9S1I=
 github.com/makiuchi-d/gozxing v0.1.1/go.mod h1:eRIHbOjX7QWxLIDJoQuMLhuXg9LAuw6znsUtRkNw9DU=
-github.com/nsgo-dev/nsgo v0.4.1-nightly.20261202.0.20261203103300-8f15dc9e786e h1:BD0Piqg64qTww7H72VmG1Ecjr5+y9fmULRgqMQn4p3s=
-github.com/nsgo-dev/nsgo v0.4.1-nightly.20261202.0.20261203103300-8f15dc9e786e/go.mod h1:oD7M8PZbZGbuHbgB+J3SCBXgomcnExCf5zC+tU9UEy8=
+github.com/nsgo-dev/nsgo v0.5.1-nightly.20261204.0.20261204144201-ed41397a45fe h1:wVxmtwqbNXniJPaDIp2D8ws59MaobbT+KnWfPw4Ur7Q=
+github.com/nsgo-dev/nsgo v0.5.1-nightly.20261204.0.20261204144201-ed41397a45fe/go.mod h1:iSNnO4UtAhmyY1/Ob1GhDyVV5v8x0UqU7WrCBIYPWxM=
 github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa h1:/6qWh8/VpUHqxEFL5vu/Kgkvu5j6QNCZS0zYZRADM8g=
 github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa/go.mod h1:+7Itl+jKl8TkY1A9nxzw0qAa/45EoexMES7G7ZsfP+4=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
