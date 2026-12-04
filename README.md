@@ -142,7 +142,7 @@ From `examples`, each renders into `dist/`:
 
 - `go run ./hello`: a title card with a chord swelling under it.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
-- `go run ./launch`: NSGo Stage's launch film, [six scenes](examples/launch/scenes.go) in portrait over a [soundtrack](examples/launch/music.go) of eight instruments.
+- `go run ./launch`: NSGo Stage's launch film, [six scenes](examples/launch/scenes.go) in portrait over a [soundtrack](examples/launch/music.go) of eight instruments, one file for each language of its [NSGo catalogs](examples/launch/locales).
 
 ## Development
 

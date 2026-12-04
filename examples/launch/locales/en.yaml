@@ -1,0 +1,60 @@
+release:
+  message: First release
+  description: The pill above the icon on the cover.
+taglineLead:
+  message: "Videos and their music, "
+  description: The tagline's start, in the normal weight; the ending joins it to its tail.
+taglineTail:
+  message: written in Go.
+  description: The tagline's end, in bold.
+topicVideo: Video
+topicMusic: Music
+topicInstruments: Instruments
+topicTransitions: Transitions
+topicCaptions: Captions
+videoEyebrow: VIDEO
+videoTitle1: Every frame,
+videoTitle2: drawn from its time.
+audioEyebrow: AUDIO
+audioTitle1: Music, written
+audioTitle2: bar by bar.
+audioHeard: The music you hear is thirteen bars of Go.
+instrumentsEyebrow: INSTRUMENTS
+instrumentsTitle1: Real instruments,
+instrumentsTitle2: in pure Go.
+instrumentsSamples1: Recorded samples of every General MIDI program,
+instrumentsSamples2: with no cgo and no audio libraries.
+piano: Piano
+musicBox: Music box
+flute: Flute
+strings: Strings
+harp: Harp
+glockenspiel: Glockenspiel
+bass: Bass
+drums: Drums
+resting:
+  message: resting
+  description: Under an instrument's name while it does not play.
+playing:
+  message: playing
+  description: Under an instrument's name while it plays.
+soundFont: "Built-in SoundFont: GeneralUser GS by S. Christian Collins"
+moreEyebrow: AND MORE
+moreTitle1: Everything else,
+moreTitle2: built in.
+transitions: Transitions
+transitionsAbout: Fade, slide, wipe, zoom
+captions: Captions
+captionsAbout: SRT, WebVTT, word timings
+shapes: Shapes & paths
+shapesAbout: Morph, trim, follow
+noise: Seeded noise
+noiseAbout: 2D, 3D and 4D simplex
+motionBlur: Motion blur
+motionBlurAbout: Like a camera's shutter
+livePreview: Live preview
+livePreviewAbout: In an NSGo window
+rendersTo:
+  message: RENDERS TO
+  description: Above the file formats in the features scene.
+join: Join us on Telegram
