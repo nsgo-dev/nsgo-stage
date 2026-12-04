@@ -1,10 +1,11 @@
-module github.com/oneo-me/nsgo-motion
+module github.com/oneo-me/nsgo-motion/motion
 
 go 1.27.4
 
 require (
 	github.com/nsgo-dev/nsgo v0.4.1-nightly.20261202.0.20261203103300-8f15dc9e786e
 	github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa
+	github.com/oneo-me/nsgo-motion/music v0.0.0
 )
 
 require (
@@ -17,3 +18,5 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
+
+replace github.com/oneo-me/nsgo-motion/music => ../music

@@ -7,13 +7,13 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion"
+	"github.com/oneo-me/nsgo-motion/motion"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 func main() {
@@ -21,7 +21,7 @@ func main() {
 	if len(os.Args) > 1 {
 		path = os.Args[1]
 	}
-	sound, err := theme()
+	sound, err := music.Render(context.Background(), theme(length()))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -37,10 +37,9 @@ func main() {
 	}
 }
 
-// showcase is the composition: three scenes joined by slides and a clock
-// wipe, with the waveform of its sound drawn along the bottom.
-func showcase(sound *motion.Sound) motion.Composition {
-	series := motion.Series{
+// series is the three scenes joined by slides and a clock wipe.
+func series() motion.Series {
+	return motion.Series{
 		Scenes: []motion.Scene{titleScene(), motionScene(), outroScene()},
 		Transitions: []motion.Transition{
 			{
@@ -55,15 +54,21 @@ func showcase(sound *motion.Sound) motion.Composition {
 			},
 		},
 	}
-	frames := series.Frames()
+}
+
+// length is how long the scenes play.
+func length() time.Duration { return time.Duration(series().Frames()) * time.Second / 30 }
+
+// showcase is the composition: the scenes, with the waveform of their
+// sound drawn along the bottom.
+func showcase(sound *music.Sound) motion.Composition {
+	series := series()
 	return motion.Composition{
-		Width: 1280, Height: 720, FPS: 30, Frames: frames, Scale: 2,
+		Width: 1280, Height: 720, FPS: 30, Frames: series.Frames(), Scale: 2,
 		Background: core.RGB(0x101418),
 		MotionBlur: motion.MotionBlur{Samples: 3},
+		Sound:      sound,
 		Draw: func(d *core.Drawing, f motion.Frame) {
-			// Fade in over the first frames and out over the last.
-			volume := f.Interpolate([]float64{0, 20, float64(frames - 30), float64(frames - 1)}, []float64{0, 1, 1, 0})
-			f.Audio(sound, motion.AudioOptions{Volume: volume})
 			series.Draw(d, f)
 			waveform(d, f, sound)
 		},
@@ -129,16 +134,16 @@ func outroScene() motion.Scene {
 			SetFillColor(core.RGB(0x8a96a3)).
 			FillText("MADE IN GO", cx, h/2-62, core.Font{Size: 11, Weight: core.FontWeightBold})
 		d.SetAlpha(rise).SetFillColor(core.RGB(0xffffff)).
-			FillText("github.com/oneo-me/nsgo-motion", cx, h/2-4+14*(1-rise), core.Font{Size: 22, Family: core.FontMonospace})
+			FillText("github.com/oneo-me/nsgo-motion/motion", cx, h/2-4+14*(1-rise), core.Font{Size: 22, Family: core.FontMonospace})
 		d.SetAlpha(fade).SetFillColor(core.RGB(0x8a96a3)).
 			FillText("Composed with NSGo and nsgo-media", cx, h/2+30, core.Font{Size: 14})
 	}}
 }
 
 // waveform draws the sound's peaks around the frame as mirrored bars.
-func waveform(d *core.Drawing, f motion.Frame, sound *motion.Sound) {
+func waveform(d *core.Drawing, f motion.Frame, sound *music.Sound) {
 	const bars, height = 64, 18
-	amps := sound.Waveform(f, 80*time.Millisecond, bars)
+	amps := sound.Waveform(f.Time(), 80*time.Millisecond, bars)
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
 	step := (w - 80) / bars
 	y := h - 24
@@ -149,46 +154,22 @@ func waveform(d *core.Drawing, f motion.Frame, sound *motion.Sound) {
 	}
 }
 
-// theme returns the soundtrack: an arpeggio over a low drone, panned
-// across the ears.
-func theme() (*motion.Sound, error) {
-	const seconds = 6.0
-	n := int(seconds * motion.SampleRate)
-	samples := make([]float32, 2*n)
-	notes := []float64{220, 261.63, 329.63, 440, 523.25, 440, 329.63, 261.63}
-	for i := range 23 {
-		f := notes[i%len(notes)]
-		start, pan := float64(i)*0.25, 0.65
-		if i%2 == 1 {
-			pan = 0.35
-		}
-		for j := int(start * motion.SampleRate); j < min(int((start+0.8)*motion.SampleRate), n); j++ {
-			t := float64(j)/motion.SampleRate - start
-			env := math.Exp(-4 * t)
-			if t < 0.008 {
-				env *= t / 0.008
+// theme is the soundtrack, d long: at 120 beats a minute, an arpeggio in
+// eighths over a low drone, fading in and out with the scenes.
+func theme(d time.Duration) music.Composition {
+	pluck := &music.Track{Name: "pluck", Instrument: music.Piano, Volume: 0.8, Reverb: 0.4}
+	drone := &music.Track{Name: "drone", Instrument: music.Pad, Volume: 0.5, Reverb: 0.5}
+	notes := []int{57, 60, 64, 69, 72, 69, 64, 60}
+	return music.Composition{
+		Tempo: 120, Bars: 4, Tracks: []*music.Track{pluck, drone},
+		Duration: d, FadeIn: 660 * time.Millisecond, FadeOut: time.Second,
+		Compose: func(s *music.Sheet, b music.Bar) {
+			if b.Index == 0 {
+				s.Chord(drone, 0, 4*b.Beats, []int{45, 52}, 0.4)
 			}
-			v := 0.1 * env * (math.Sin(2*math.Pi*f*t) + 0.35*math.Sin(4*math.Pi*f*t))
-			samples[2*j] += float32(v * (1 - pan))
-			samples[2*j+1] += float32(v * pan)
-		}
+			for i, n := range notes {
+				s.Note(pluck, float64(i)/2, 0.45, n, b.Interpolate([]float64{0, 3}, []float64{0.5, 0.65}))
+			}
+		},
 	}
-	for j := range n {
-		t := float64(j) / motion.SampleRate
-		swell := 0.5 - 0.5*math.Cos(2*math.Pi*t/seconds)
-		v := 0.03*swell*math.Sin(2*math.Pi*110*t) + 0.02*swell*math.Sin(2*math.Pi*165*t)
-		samples[2*j] += float32(v)
-		samples[2*j+1] += float32(v)
-	}
-	// Leave room for the mix.
-	var peak float32
-	for _, v := range samples {
-		peak = max(peak, float32(math.Abs(float64(v))))
-	}
-	if peak > 0 {
-		for i := range samples {
-			samples[i] *= 0.5 / peak
-		}
-	}
-	return motion.SoundOf(samples, motion.SampleRate, 2)
 }

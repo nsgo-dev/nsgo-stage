@@ -131,25 +131,3 @@ func TestTimings(t *testing.T) {
 		t.Errorf("spring peaks at %v, want an overshoot", peak)
 	}
 }
-
-func TestSeriesSound(t *testing.T) {
-	sound := rampSound(t)
-	play := Scene{Frames: 20, Draw: func(_ *core.Drawing, f Frame) { f.Audio(sound) }}
-	s := Series{Scenes: []Scene{play, play}, Transitions: []Transition{{Frames: 10, Present: Wipe(FromLeft)}}}
-	// 480 samples a frame: the second scene starts at sample 4800.
-	comp := Composition{Width: 2, Height: 2, FPS: 100, Frames: s.Frames(), Draw: s.Draw}
-	track := comp.soundTrack(0, comp.Frames)
-	for _, c := range []struct {
-		sample int
-		want   float32
-	}{
-		{2400, 2400},
-		// Both scenes, each from its own start.
-		{7200, 7200 + 2400},
-		{12000, 7200},
-	} {
-		if got := track[2*c.sample]; got != c.want {
-			t.Errorf("sample %d = %v, want %v", c.sample, got, c.want)
-		}
-	}
-}
