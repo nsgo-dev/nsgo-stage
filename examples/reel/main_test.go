@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oneo-me/nsgo-motion/motion"
-	"github.com/oneo-me/nsgo-motion/music"
+	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/motion"
 )
 
 func TestReel(t *testing.T) {
-	sound, err := music.Render(context.Background(), theme())
+	sound, err := audio.Render(context.Background(), theme())
 	if err != nil {
 		t.Fatal(err)
 	}

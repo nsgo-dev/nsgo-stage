@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/nsgo-dev/nsgo-stage/audio"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion/music"
 )
 
 // Composition is a video: its size, frame rate and length, and how each
@@ -39,9 +39,9 @@ type Composition struct {
 	// from f.
 	Draw func(d *core.Drawing, f Frame)
 	// Sound is the video's sound track, from its first frame: music
-	// rendered with music.Render, effects and recordings included. Past
+	// rendered with audio.Render, effects and recordings included. Past
 	// its end the video is silent, and it is cut at the video's.
-	Sound *music.Sound
+	Sound *audio.Sound
 }
 
 // MotionBlur blurs what moves as a camera's shutter does: each frame is

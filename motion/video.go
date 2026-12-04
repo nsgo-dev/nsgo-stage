@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-media/mediafile"
-	"github.com/oneo-me/nsgo-motion/music"
+	"github.com/nsgo-dev/nsgo-stage/audio"
 )
 
 // Codec is a video's codec.
@@ -75,7 +75,7 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 	}}
 	track := comp.soundTrack(from, to)
 	if track != nil {
-		cfg.Audio = &mediafile.AudioStream{SampleRate: music.SampleRate, Channels: 2, Bitrate: opts.AudioBitrate}
+		cfg.Audio = &mediafile.AudioStream{SampleRate: audio.SampleRate, Channels: 2, Bitrate: opts.AudioBitrate}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -126,5 +126,5 @@ func (c Composition) soundTrack(from, to int) []float32 {
 
 // sampleAt returns the first sample of a frame.
 func sampleAt(frame int, fps float64) int {
-	return int(math.Round(float64(frame) * music.SampleRate / fps))
+	return int(math.Round(float64(frame) * audio.SampleRate / fps))
 }
