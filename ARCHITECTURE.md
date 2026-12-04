@@ -1,8 +1,8 @@
-# NSGo Motion architecture
+# NSGo Stage architecture
 
-NSGo Motion turns compositions written in Go into video and music, as two Go modules, with their examples in a third, joined by `go.work`. A video composition (`motion`) draws each frame into a `core.Drawing` from a `Frame` that holds the frame's time; NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them, and the same composition plays in a window through `Player`. A music composition (`music`) writes each bar into a `Sheet` from a `Bar` that holds the bar's place; a pure-Go synthesizer renders the score.
+NSGo Stage turns compositions written in Go into video and its sound, as two Go modules, with their examples in a third, joined by `go.work`. A video composition (`motion`) draws each frame into a `core.Drawing` from a `Frame` that holds the frame's time; NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them, and the same composition plays in a window through `Player`. An audio composition (`audio`) writes each bar of music into a `Sheet` from a `Bar` that holds the bar's place; a pure-Go engine renders the score, playing a SoundFont's samples and synthesized voices.
 
-All sound is `music`'s: music, effects and recordings are written on its tracks and synthesized into one `music.Sound`, which a video takes as its sound track. So `motion` imports `music`, never the other way, and a sound has one mixer, one limiter and one timeline.
+All sound is `audio`'s: music, effects and recordings are written on its tracks and rendered into one `audio.Sound`, which a video takes as its sound track. So `motion` imports `audio`, never the other way, and a sound has one mixer, one limiter and one timeline.
 
 ## Code map
 
@@ -24,19 +24,23 @@ Paths without a module are under `motion/`.
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
 | `video.go` | Video files through nsgo-media's `mediafile`, with the composition's `Sound` written beside each frame |
 | `player.go` | `Player`, the preview on an NSGo canvas driven by display frames |
-| `music/composition.go`, `music/bar.go` | The music `Composition`, its tracks and instruments, and `Bar`, the time a composition reads |
-| `music/sheet.go`, `music/accompaniment.go` | What a bar writes: notes, melodies, pedal, tempo and piano accompaniment patterns |
-| `music/sound.go` | `Sound`: made, decoded through `mediafile` or rendered, played by a `Sheet`, and the waveforms and spectra frames draw from |
-| `music/render.go` | Records every bar into a score, humanizes it and synthesizes it; WAV here, AAC and MP3 through `mediafile` |
-| `music/theory` | Notes, scales, chords, progressions and voice leading |
-| `music/internal/score` | The event IR the synthesizer plays, the beat-to-sample timeline and humanizing |
-| `music/internal/synth` | SF2 sampler, built-in voices, recorded sounds as voices, reverb, warmth filter and limiter, and the loop, timed and natural endings |
-| `examples` | Its own module, so that the libraries carry none of the examples' code: three videos and two pieces of music |
+| `audio/composition.go`, `audio/bar.go` | The audio `Composition`, its tracks and instruments, and `Bar`, the time a composition reads |
+| `audio/sheet.go`, `audio/accompaniment.go` | What a bar writes: notes, melodies, pedal, tempo and piano accompaniment patterns |
+| `audio/sound.go` | `Sound`: made, decoded through `mediafile` or rendered, played by a `Sheet`, and the waveforms and spectra frames draw from |
+| `audio/render.go` | Records every bar into a score, humanizes it and synthesizes it; WAV here, AAC and MP3 through `mediafile` |
+| `audio/theory` | Notes, scales, chords, progressions and voice leading |
+| `audio/internal/score` | The event IR the synthesizer plays, the beat-to-sample timeline and humanizing |
+| `audio/synth` | The synthesizer's public parts and its instruments' models: hammered, plucked and bowed strings, winds, choirs and struck modes |
+| `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
+| `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb, warmth filter and limiter, and the loop, timed and natural endings |
+| `examples` | Its own module, so that the libraries carry none of the examples' code: three videos, two pieces of music and an audition of the instruments |
 
 ## Boundaries
 
-- `music` never imports `motion`, and depends on nsgo-media alone, only to decode and encode audio files. `motion` requires `music` through a `replace` of `../music`, so a release tags `music` before `motion`.
-- Synthesis stays pure Go: no cgo and no audio libraries. A track is a Go program, never a script in an engine, and music has no UI; a program renders it and a person listens.
+- `audio` never imports `motion`, and depends on nsgo-media alone, only to decode and encode audio files. `motion` requires `audio` through a `replace` of `../audio`, so a release tags `audio` before `motion`.
+- Rendering stays pure Go: no cgo and no audio libraries. A track is a Go program, never a script in an engine, and music has no UI; a program renders it and a person listens.
+- Instruments sound real because they play recordings: synthesis alone, which we tried first, kept sounding electronic. So `audio` embeds one General MIDI SoundFont, about 31 MB, whose license allows any use and bundling, and parses it once, the first time a piece plays it. Its sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
+- A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
 - A bar depends only on its `Bar`, as a frame does on its `Frame`. Bars are recorded once in order today, but a composition must not rely on that, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
 - Humanizing is applied to the recorded score with `Composition.Seed`, after every bar, so a bar's own randomness comes from `Bar.Rand` and the same composition always renders the same samples.
 - Import only NSGo's public packages and nsgo-media's public packages. Never import nsgo-game or an `internal` package of either.
@@ -61,7 +65,7 @@ With motion blur, each frame records several samples at fractional times before 
 
 `Options.Progress` hears each frame once it is written, with the time since the render began; the clock read there never reaches a frame. `ProgressBar` replaces one line on a terminal and prints a complete line elsewhere, at most every 100ms.
 
-**Sound.** A video's sound is rendered before the video, as a `music.Sound`; `Video` writes each frame's share of it to the writer right after the frame, for the muxer to interleave. Frames draw waveforms and spectra from the sound's samples in memory, by their own time, never from a file.
+**Sound.** A video's sound is rendered before the video, as an `audio.Sound`; `Video` writes each frame's share of it to the writer right after the frame, for the muxer to interleave. Frames draw waveforms and spectra from the sound's samples in memory, by their own time, never from a file.
 
 **Music.** `Render` calls `Compose` for each bar, each `Sheet` offsetting beats by the bar's start, and the tracks' events form a score. A sound a `Sheet` plays becomes a voice of its track, so it goes through the track's mix, the reverb and the limiter as notes do, and the natural ending waits for it.
 
@@ -77,4 +81,4 @@ None.
 
 Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries. They skip where `nsgotest.Render` reports `nsgotest.ErrNoPlayer`. Video tests check what `Video` gives its writer with a fake one, and encode real MP4, MOV and WebM files where FFmpeg 9's libraries load (`NSGO_MEDIA_FFMPEG`, or Homebrew's on macOS), reading them back with `ffprobe` when it is installed.
 
-Music tests check lengths, endings, determinism, played sounds and the loop seam on samples, and encode AAC and MP3 where FFmpeg loads. Review a real render by eye, and music by ear, before a release.
+Audio tests check lengths, endings, determinism, played sounds and the loop seam on samples, and encode AAC and MP3 where FFmpeg loads. Review a real render by eye, and music by ear, before a release.

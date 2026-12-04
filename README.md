@@ -1,4 +1,4 @@
-<h1 align="center">NSGo Motion</h1>
+<h1 align="center">NSGo Stage</h1>
 
 <p align="center">
   <strong>English</strong> |
@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://pkg.go.dev/github.com/oneo-me/nsgo-motion/motion"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/oneo-me/nsgo-motion/motion.svg"></a>
+  <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo-stage/motion.svg"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -18,19 +18,19 @@
 </p>
 
 <p align="center">
-  Videos and music made in Go with <a href="https://github.com/nsgo-dev/nsgo">NSGo</a>: a video draws each frame from its time, and a piece of music writes each bar from its place, both rendered without a window.
+  Videos and their sound made in Go with <a href="https://github.com/nsgo-dev/nsgo">NSGo</a>: a video draws each frame from its time, and a piece of music writes each bar from its place, both rendered without a window.
 </p>
 
 ## Install
 
-The repository holds two Go modules: `motion` for video and `music` for music. Each is installed on its own.
+The repository holds two Go modules: `motion` for video and `audio` for music and sound. Each is installed on its own.
 
 ```sh
-go get github.com/oneo-me/nsgo-motion/motion
-go get github.com/oneo-me/nsgo-motion/music
+go get github.com/nsgo-dev/nsgo-stage/motion
+go get github.com/nsgo-dev/nsgo-stage/audio
 ```
 
-Rendering video needs NSGo's windowless canvas player: macOS, Windows or Linux. Video files are encoded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg libraries, which `nsgo build` ships with an app; during development, it loads FFmpeg 9 from `NSGO_MEDIA_FFMPEG` or Homebrew (`brew install ffmpeg`). Music is synthesized in pure Go and needs FFmpeg only to read audio files or write AAC or MP3.
+Rendering video needs NSGo's windowless canvas player: macOS, Windows or Linux. Video files are encoded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg libraries, which `nsgo build` ships with an app; during development, it loads FFmpeg 9 from `NSGO_MEDIA_FFMPEG` or Homebrew (`brew install ffmpeg`). Audio is rendered in pure Go and needs FFmpeg only to read audio files or write AAC or MP3.
 
 ## Video
 
@@ -44,7 +44,7 @@ import (
 	"log"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion/motion"
+	"github.com/nsgo-dev/nsgo-stage/motion"
 )
 
 func main() {
@@ -69,9 +69,9 @@ func main() {
 - `Video` writes MP4, MOV or WebM in H.264, HEVC, ProRes, ProRes 4444 or VP9. `Images` writes PNG or JPEG sequences, `Still` returns one frame and `Frames` hands each frame to your own encoder.
 - `GIF` writes a looping GIF with a palette, without FFmpeg.
 - `Options.Progress` reports each frame's `Elapsed` and estimated `Remaining` time, and `ProgressBar` draws a render's progress as a bar on a terminal or as a line at most every 100ms in a log.
-- `Composition.Sound` is the video's sound track, a `music.Sound`: all sound, music, effects and recordings alike, is written with `music`. `Sound.Waveform` and `Sound.Spectrum` at a frame's `Time` draw it.
+- `Composition.Sound` is the video's sound track, an `audio.Sound`: all sound, music, effects and recordings alike, is written with `audio`. `Sound.Waveform` and `Sound.Spectrum` at a frame's `Time` draw it.
 - `Series` plays scenes one after another, neighbors overlapping through a `Transition`: `Fade`, `Slide`, `Wipe`, `Zoom`, `ClockWipe` or your own `Presentation`, timed by `LinearTiming` or `SpringTiming`. Its `Frames` and `Draw` fill a `Composition`'s.
-- `Frame.Clip` draws a video file opened with `OpenClip` as it shows at the frame; `music.OpenSound` reads its sound for a `Sheet` to play.
+- `Frame.Clip` draws a video file opened with `OpenClip` as it shows at the frame; `audio.OpenSound` reads its sound for a `Sheet` to play.
 - Text is measured, aligned and wrapped by the platform's text engine, as in an NSGo canvas: `FillTextBox` wraps a paragraph at a width. `RegisterFont` adds a font file's families before rendering.
 - `RectPath`, `CirclePath`, `EllipsePath`, `TrianglePath`, `PolygonPath`, `StarPath` and `PiePath` make shapes with rounded corners as `core.Path`s to fill or stroke.
 - NSGo's `Path.Trim` draws a path on and `PointAt` and `TangentAt` move along it; `InterpolatePath` morphs one path into another.
@@ -83,9 +83,9 @@ func main() {
 
 Draw everything a frame shows from its `Frame`: never read `time.Now`, and load images, fonts and clips before rendering. A frame may be drawn several times, and must come out the same each time.
 
-## Music
+## Audio
 
-A music `Composition` is written as a video is: its `Tempo`, `Meter`, length in `Bars`, the `Tracks` that play it, and `Compose`, which writes one bar into a `Sheet` from a `Bar`.
+A piece of music, an audio `Composition`, is written as a video is: its `Tempo`, `Meter`, length in `Bars`, the `Tracks` that play it, and `Compose`, which writes one bar into a `Sheet` from a `Bar`.
 
 ```go
 package main
@@ -94,24 +94,24 @@ import (
 	"context"
 	"log"
 
-	"github.com/oneo-me/nsgo-motion/music"
-	"github.com/oneo-me/nsgo-motion/music/theory"
+	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/audio/theory"
 )
 
 func main() {
 	key, _ := theory.NewScale("A", theory.ScaleNaturalMinor)
-	piano := &music.Track{Instrument: music.Piano, Reverb: 0.4}
-	song := music.Composition{
+	piano := &audio.Track{Instrument: audio.Piano, Reverb: 0.4}
+	song := audio.Composition{
 		Tempo: 80, Bars: 8, Loop: true,
-		Tracks: []*music.Track{piano},
-		Compose: func(s *music.Sheet, b music.Bar) {
+		Tracks: []*audio.Track{piano},
+		Compose: func(s *audio.Sheet, b audio.Bar) {
 			chord := key.DiatonicChord([]int{0, 5, 2, 6}[b.Index%4], 3, false)
-			s.Accompany(piano, 0, b.Beats, chord, music.Pattern{Style: music.Broken, Pedal: true})
+			s.Accompany(piano, 0, b.Beats, chord, audio.Pattern{Style: audio.Broken, Pedal: true})
 			r := b.Rand(1)
-			s.Melody(piano, 0, music.Tone(1.5, key.Degree(2+r.IntN(5), 5)), music.Tone(2.5, key.Degree(r.IntN(5), 5)))
+			s.Melody(piano, 0, audio.Tone(1.5, key.Degree(2+r.IntN(5), 5)), audio.Tone(2.5, key.Degree(r.IntN(5), 5)))
 		},
 	}
-	if err := music.Audio(context.Background(), song, "dist/song.wav", music.Options{}); err != nil {
+	if err := audio.Audio(context.Background(), song, "dist/song.wav", audio.Options{}); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -120,7 +120,8 @@ func main() {
 - `Bar` holds the bar's `Index` and `Progress`; `Interpolate` shapes dynamics across bars, `Sequence`, `Shift` and `Loop` give sections their own bars, and `Rand` seeded random numbers.
 - `Sheet` writes `Note`, `Chord`, `Melody` of `Tone` and `Rest` steps, `Pedal`, `Tempo` changes and `Accompany`, which plays a chord as `Block`, `Alberti`, `Broken`, `Arpeggio` or `SustainedBass` piano.
 - `theory` names notes, scales and modes, chord symbols, Roman-numeral and preset progressions, and voice-leads chords.
-- A `Track` sets its instrument, volume, pan, reverb and `Humanize`. Built-in voices play `Piano`, `ElectricPiano`, `Pad`, `Bass` and `Bell`; `OpenSoundFont` loads an SF2 file whose presets play instead.
+- A `Track` sets its instrument, volume, pan, reverb and `Humanize`. Instruments play recorded samples from the built-in General MIDI SoundFont, [GeneralUser GS](https://www.schristiancollins.com/generaluser) by S. Christian Collins: every General MIDI program, such as `Piano`, `Strings`, `Flute` or `Harp`, and the `Drums` kit with `Kick`, `Snare` and the rest. `Composition.SoundFont` plays an SF2 file of your own loaded with `OpenSoundFont`.
+- Package `synth` synthesizes instruments instead: models of real ones to change a field of, `Stack` to layer instruments, and oscillators, envelopes, filters, noise, strings and resonators to build an `Instrument.Synth` of your own.
 - `Loop` renders a seamless loop for games, with what rings past the end wrapped over its start; `Duration` cuts an exact length for a video, and `FadeIn`, `FadeOut` and `Tail` shape the ends.
 - `Sheet.Play` plays a `Sound` on a track from a beat: an effect made with `SoundOf`, or a file or a video's sound read by `OpenSound`.
 - `Render` returns the piece as a `Sound`, which a `motion.Composition` takes as its sound track; `Audio` and `WriteSound` write WAV, or AAC or MP3 through nsgo-media.
@@ -136,19 +137,20 @@ From `examples`, each renders into `dist/`:
 - `go run ./reel`: a thirty-second reel with a waveform ring, its soundtrack written bar by bar with a kick played from samples.
 - `go run ./harbor`: a seamless piano loop for a game.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
+- `go run ./instruments`: the built-in instruments in turn, then [three synthesized ones](examples/instruments/main.go).
 
 ## Development
 
-A `go.work` joins the `motion`, `music` and `examples` modules, so from the repository root:
+A `go.work` joins the `motion`, `audio` and `examples` modules, so from the repository root:
 
 ```sh
-go build ./motion/... ./music/... ./examples/...
-go test ./motion/... ./music/... ./examples/...
-go vet ./motion/... ./music/... ./examples/...
+go build ./motion/... ./audio/... ./examples/...
+go test ./motion/... ./audio/... ./examples/...
+go vet ./motion/... ./audio/... ./examples/...
 ```
 
 Video tests render frames without a window and need macOS, Windows or Linux. Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing code and [AGENTS.md](AGENTS.md) before working with an Agent.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The built-in SoundFont is GeneralUser GS, free for any music, private or commercial, under [its own license](audio/internal/gm/LICENSE.txt).

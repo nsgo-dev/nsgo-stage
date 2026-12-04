@@ -10,8 +10,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/oneo-me/nsgo-motion/music"
-	"github.com/oneo-me/nsgo-motion/music/theory"
+	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/audio/theory"
 )
 
 func main() {
@@ -19,16 +19,16 @@ func main() {
 	if len(os.Args) > 1 {
 		path = os.Args[1]
 	}
-	if err := music.Audio(context.Background(), rain(), path, music.Options{}); err != nil {
+	if err := audio.Audio(context.Background(), rain(), path, audio.Options{}); err != nil {
 		log.Fatal(err)
 	}
 }
 
 var (
-	left = &music.Track{Name: "left", Instrument: music.Piano, Volume: 0.76, Pan: -0.14, Reverb: 0.38,
-		Humanize: music.Humanize{Timing: 0.018, Length: 0.015, Velocity: 0.04, Roll: 0.025, Accent: 0.05}}
-	right = &music.Track{Name: "right", Instrument: music.Piano, Volume: 0.94, Pan: 0.12, Reverb: 0.42,
-		Humanize: music.Humanize{Timing: 0.022, Length: 0.02, Velocity: 0.045, Roll: 0.032, Accent: 0.04}}
+	left = &audio.Track{Name: "left", Instrument: audio.Piano, Volume: 0.76, Pan: -0.14, Reverb: 0.38,
+		Humanize: audio.Humanize{Timing: 0.018, Length: 0.015, Velocity: 0.04, Roll: 0.025, Accent: 0.05}}
+	right = &audio.Track{Name: "right", Instrument: audio.Piano, Volume: 0.94, Pan: 0.12, Reverb: 0.42,
+		Humanize: audio.Humanize{Timing: 0.022, Length: 0.02, Velocity: 0.045, Roll: 0.032, Accent: 0.04}}
 )
 
 // note is a melody note: a degree of the key in octave 5, its length in
@@ -56,7 +56,7 @@ var (
 
 // rain is the composition: an eight-bar section A, a fuller section B and
 // a four-bar coda, each written as a sequence the way a video joins scenes.
-func rain() music.Composition {
+func rain() audio.Composition {
 	key, err := theory.NewScale("D", theory.ScaleMajor)
 	if err != nil {
 		log.Fatal(err)
@@ -67,10 +67,10 @@ func rain() music.Composition {
 
 	// section writes a bar of a section: its chord broken under the bar's
 	// share of a melody phrase, swelling through the section.
-	section := func(s *music.Sheet, b music.Bar, chords []theory.Chord, phrases [][]note, from, to float64) {
+	section := func(s *audio.Sheet, b audio.Bar, chords []theory.Chord, phrases [][]note, from, to float64) {
 		velocity := b.Interpolate([]float64{0, float64(b.Count - 1)}, []float64{from, to})
 		chord := chords[b.Index]
-		s.Accompany(left, 0, b.Beats, chord, music.Pattern{Style: music.Broken, Velocity: velocity, Gate: 0.92, Pedal: true, PedalGap: 0.08})
+		s.Accompany(left, 0, b.Beats, chord, audio.Pattern{Style: audio.Broken, Velocity: velocity, Gate: 0.92, Pedal: true, PedalGap: 0.08})
 		s.Pedal(right, 0, b.Beats-0.08)
 
 		r := b.Rand(1)
@@ -87,21 +87,21 @@ func rain() music.Composition {
 				pitches = append(pitches, key.Degree(degree-2, 5))
 			}
 			v := n.velocity + velocity - from + 0.06*(r.Float64()-0.5)
-			s.Melody(right, beat, music.Step{Pitches: pitches, Beats: n.beats, Velocity: v, Gate: 0.95})
+			s.Melody(right, beat, audio.Step{Pitches: pitches, Beats: n.beats, Velocity: v, Gate: 0.95})
 		}
 	}
 
-	return music.Composition{
+	return audio.Composition{
 		Tempo: 74, Bars: 20,
-		Tracks: []*music.Track{left, right},
+		Tracks: []*audio.Track{left, right},
 		FadeIn: 150 * time.Millisecond, Tail: 3500 * time.Millisecond,
-		Compose: func(s *music.Sheet, b music.Bar) {
-			b.Sequence(0, 8, func(b music.Bar) { section(s, b, chordsA, phrasesA, 0.54, 0.6) })
-			b.Sequence(8, 8, func(b music.Bar) { section(s, b, chordsB, phrasesB, 0.6, 0.68) })
-			b.Sequence(16, 4, func(b music.Bar) {
+		Compose: func(s *audio.Sheet, b audio.Bar) {
+			b.Sequence(0, 8, func(b audio.Bar) { section(s, b, chordsA, phrasesA, 0.54, 0.6) })
+			b.Sequence(8, 8, func(b audio.Bar) { section(s, b, chordsB, phrasesB, 0.6, 0.68) })
+			b.Sequence(16, 4, func(b audio.Bar) {
 				if b.Index < len(coda) {
-					s.Accompany(left, 0, b.Beats, coda[b.Index], music.Pattern{Style: music.Broken, Velocity: 0.5, Gate: 0.94, Pedal: true, PedalGap: 0.08})
-					s.Melody(right, 0, music.Tone(2, key.Degree(4-b.Index, 5)), music.Tone(2, key.Degree(2-b.Index/2, 5)))
+					s.Accompany(left, 0, b.Beats, coda[b.Index], audio.Pattern{Style: audio.Broken, Velocity: 0.5, Gate: 0.94, Pedal: true, PedalGap: 0.08})
+					s.Melody(right, 0, audio.Tone(2, key.Degree(4-b.Index, 5)), audio.Tone(2, key.Degree(2-b.Index/2, 5)))
 					return
 				}
 				// A last rolled tonic, held.

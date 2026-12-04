@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion/motion"
-	"github.com/oneo-me/nsgo-motion/music"
 )
 
 func main() {
@@ -21,7 +21,7 @@ func main() {
 	if len(os.Args) > 1 {
 		path = os.Args[1]
 	}
-	sound, err := music.Render(context.Background(), theme(length()))
+	sound, err := audio.Render(context.Background(), theme(length()))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func length() time.Duration { return time.Duration(series().Frames()) * time.Sec
 
 // showcase is the composition: the scenes, with the waveform of their
 // sound drawn along the bottom.
-func showcase(sound *music.Sound) motion.Composition {
+func showcase(sound *audio.Sound) motion.Composition {
 	series := series()
 	return motion.Composition{
 		Width: 1280, Height: 720, FPS: 30, Frames: series.Frames(), Scale: 2,
@@ -84,7 +84,7 @@ func titleScene() motion.Scene {
 		fade := float32(f.Interpolate([]float64{0, 16}, []float64{0, 1}))
 		d.SetAlpha(fade).SetTextAlign(core.TextAlignCenter).
 			SetFillColor(core.RGB(0xf0b040)).
-			FillText("NSGO MOTION", cx, h/2-62, core.Font{Size: 11, Weight: core.FontWeightBold})
+			FillText("NSGO STAGE", cx, h/2-62, core.Font{Size: 11, Weight: core.FontWeightBold})
 		d.SetAlpha(rise).SetFillColor(core.RGB(0xffffff)).
 			FillText("Frames drawn in Go", cx, h/2-4+18*(1-rise), core.Font{Size: 50, Weight: core.FontWeightBold})
 		sub := float32(f.Interpolate([]float64{12, 30}, []float64{0, 1}))
@@ -134,14 +134,14 @@ func outroScene() motion.Scene {
 			SetFillColor(core.RGB(0x8a96a3)).
 			FillText("MADE IN GO", cx, h/2-62, core.Font{Size: 11, Weight: core.FontWeightBold})
 		d.SetAlpha(rise).SetFillColor(core.RGB(0xffffff)).
-			FillText("github.com/oneo-me/nsgo-motion/motion", cx, h/2-4+14*(1-rise), core.Font{Size: 22, Family: core.FontMonospace})
+			FillText("github.com/nsgo-dev/nsgo-stage/motion", cx, h/2-4+14*(1-rise), core.Font{Size: 22, Family: core.FontMonospace})
 		d.SetAlpha(fade).SetFillColor(core.RGB(0x8a96a3)).
 			FillText("Composed with NSGo and nsgo-media", cx, h/2+30, core.Font{Size: 14})
 	}}
 }
 
 // waveform draws the sound's peaks around the frame as mirrored bars.
-func waveform(d *core.Drawing, f motion.Frame, sound *music.Sound) {
+func waveform(d *core.Drawing, f motion.Frame, sound *audio.Sound) {
 	const bars, height = 64, 18
 	amps := sound.Waveform(f.Time(), 80*time.Millisecond, bars)
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
@@ -156,14 +156,14 @@ func waveform(d *core.Drawing, f motion.Frame, sound *music.Sound) {
 
 // theme is the soundtrack, d long: at 120 beats a minute, an arpeggio in
 // eighths over a low drone, fading in and out with the scenes.
-func theme(d time.Duration) music.Composition {
-	pluck := &music.Track{Name: "pluck", Instrument: music.Piano, Volume: 0.8, Reverb: 0.4}
-	drone := &music.Track{Name: "drone", Instrument: music.Pad, Volume: 0.5, Reverb: 0.5}
+func theme(d time.Duration) audio.Composition {
+	pluck := &audio.Track{Name: "pluck", Instrument: audio.Piano, Volume: 0.8, Reverb: 0.4}
+	drone := &audio.Track{Name: "drone", Instrument: audio.Pad, Volume: 0.5, Reverb: 0.5}
 	notes := []int{57, 60, 64, 69, 72, 69, 64, 60}
-	return music.Composition{
-		Tempo: 120, Bars: 4, Tracks: []*music.Track{pluck, drone},
+	return audio.Composition{
+		Tempo: 120, Bars: 4, Tracks: []*audio.Track{pluck, drone},
 		Duration: d, FadeIn: 660 * time.Millisecond, FadeOut: time.Second,
-		Compose: func(s *music.Sheet, b music.Bar) {
+		Compose: func(s *audio.Sheet, b audio.Bar) {
 			if b.Index == 0 {
 				s.Chord(drone, 0, 4*b.Beats, []int{45, 52}, 0.4)
 			}

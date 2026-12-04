@@ -5,7 +5,7 @@ import (
 	"image"
 	"testing"
 
-	"github.com/oneo-me/nsgo-motion/motion"
+	"github.com/nsgo-dev/nsgo-stage/motion"
 )
 
 func TestTitleCentered(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-stage/audio"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion/music"
 )
 
 // clipColors are the colors of a test clip's seconds.
@@ -40,11 +40,11 @@ func clipFile(t *testing.T, sound bool) string {
 		},
 	}
 	if sound {
-		samples := make([]float32, 3*music.SampleRate)
+		samples := make([]float32, 3*audio.SampleRate)
 		for i := range samples {
-			samples[i] = float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/music.SampleRate))
+			samples[i] = float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/audio.SampleRate))
 		}
-		src.Sound, _ = music.SoundOf(samples, music.SampleRate, 1)
+		src.Sound, _ = audio.SoundOf(samples, audio.SampleRate, 1)
 	}
 	path := filepath.Join(t.TempDir(), "clip.mp4")
 	err := Video(context.Background(), src, path, Options{Quality: 95})
@@ -106,7 +106,7 @@ func TestClipPictures(t *testing.T) {
 // TestClipSound reads a clip's sound through music, as a Sheet plays it.
 func TestClipSound(t *testing.T) {
 	path := clipFile(t, true)
-	sound, err := music.OpenSound(path)
+	sound, err := audio.OpenSound(path)
 	if err != nil {
 		t.Fatal(err)
 	}
