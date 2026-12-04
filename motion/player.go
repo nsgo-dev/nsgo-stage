@@ -18,6 +18,10 @@ type Player struct {
 	// started is when frame 0 would have shown while playing.
 	started time.Time
 	stop    func()
+	// pics keep the pictures drawn lately, rasterized; draws counts the
+	// canvas's drawings for forgetting the others.
+	pics  *pictures
+	draws int
 }
 
 // NewPlayer returns a paused player of comp at its first frame.
@@ -27,6 +31,7 @@ func NewPlayer(cx *core.Scope, comp Composition) *Player {
 		comp:    comp,
 		frame:   core.NewSignal(cx, 0),
 		playing: core.NewSignal(cx, false),
+		pics:    newPictures(comp.scale(), true),
 	}
 }
 
@@ -99,8 +104,12 @@ func (p *Player) Canvas() core.Canvas {
 			d.Save().Translate(float32(x), float32(y)).Scale(float32(fit), float32(fit))
 			d.BeginPath().Rect(0, 0, float32(comp.Width), float32(comp.Height)).Clip()
 			p.comp.drawStart(d)
-			p.comp.Draw(d, p.comp.frame(float64(index)))
+			f := p.comp.frame(float64(index))
+			f.pics = p.pics
+			p.comp.Draw(d, f)
 			d.Restore()
+			p.draws++
+			p.pics.take(p.draws)
 		},
 	}
 }

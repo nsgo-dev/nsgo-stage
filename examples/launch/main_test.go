@@ -60,3 +60,43 @@ func TestLaunch(t *testing.T) {
 		t.Errorf("QR code reads %q", res.GetText())
 	}
 }
+
+// TestPicturesMatchDrawing checks frames at rest in each scene against
+// the same frames drawn directly: compositing pictures may move edges by
+// a fraction of a pixel and no more.
+func TestPicturesMatchDrawing(t *testing.T) {
+	sound, err := audio.Render(context.Background(), soundtrack(length()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp := film(sound)
+	for _, index := range []int{0, 80, 200, 320, 440, 560, 740} {
+		drawDirectly = false
+		got, err := motion.Still(comp, index, motion.Options{})
+		if errors.Is(err, motion.ErrNoRenderer) {
+			t.Skip(err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		drawDirectly = true
+		want, err := motion.Still(comp, index, motion.Options{})
+		drawDirectly = false
+		if err != nil {
+			t.Fatal(err)
+		}
+		var over, most int
+		for i := range got.Pix {
+			d := int(got.Pix[i]) - int(want.Pix[i])
+			d = max(d, -d)
+			most = max(most, d)
+			if d > 8 {
+				over++
+			}
+		}
+		t.Logf("frame %d: %d channels differ by more than 8, most by %d", index, over, most)
+		if over > len(got.Pix)/1000 {
+			t.Errorf("frame %d: %d channels differ by more than 8, most by %d", index, over, most)
+		}
+	}
+}

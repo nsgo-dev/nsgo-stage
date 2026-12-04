@@ -104,6 +104,7 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 	type job struct {
 		index    int
 		drawings []*core.Drawing
+		pics     map[uint64]*picture
 	}
 	type result struct {
 		index int
@@ -122,17 +123,26 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 	}()
 	for range workers {
 		wg.Go(func() {
+			// Each worker composites on a GPU renderer of its own, made
+			// when a frame first draws a picture.
+			var gpu *compositor
+			defer func() {
+				if gpu != nil {
+					gpu.close()
+				}
+			}()
 			for j := range jobs {
 				select {
 				case <-quit:
 					continue
 				default:
 				}
-				img, err := comp.rasterize(j.drawings)
+				img, err := comp.render(j.drawings, j.pics, &gpu)
 				results <- result{j.index, img, err}
 			}
 		})
 	}
+	pics := newPictures(comp.scale(), false)
 
 	pending := map[int]*image.RGBA{}
 	next, deliver, inflight := from, from, 0
@@ -141,11 +151,11 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 			return err
 		}
 		if next < to && inflight < limit {
-			drawings, err := comp.record(next)
+			drawings, err := comp.record(next, pics)
 			if err != nil {
 				return fmt.Errorf("motion: frame %d: %w", next, err)
 			}
-			jobs <- job{next, drawings}
+			jobs <- job{next, drawings, pics.take(next + 1)}
 			next++
 			inflight++
 			continue
@@ -201,10 +211,10 @@ func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
 // record draws frame index: one drawing, or one per motion blur sample,
 // the earliest first so that clips decode forward. Samples never fall
 // before frame 0, where no scene or sequence has begun.
-func (c Composition) record(index int) ([]*core.Drawing, error) {
+func (c Composition) record(index int, pics *pictures) ([]*core.Drawing, error) {
 	n := c.MotionBlur.Samples
 	if n < 2 {
-		d, err := c.drawFrame(c.frame(float64(index)))
+		d, err := c.drawFrame(c.frame(float64(index)), pics)
 		return []*core.Drawing{d}, err
 	}
 	shutter := c.MotionBlur.Shutter
@@ -214,7 +224,7 @@ func (c Composition) record(index int) ([]*core.Drawing, error) {
 	out := make([]*core.Drawing, n)
 	for i := range n {
 		at := max(float64(index)-shutter/360*float64(n-1-i)/float64(n), 0)
-		d, err := c.drawFrame(c.frame(at))
+		d, err := c.drawFrame(c.frame(at), pics)
 		if err != nil {
 			return nil, err
 		}
@@ -224,9 +234,9 @@ func (c Composition) record(index int) ([]*core.Drawing, error) {
 }
 
 // drawFrame records f into a new drawing over the background.
-func (c Composition) drawFrame(f Frame) (*core.Drawing, error) {
+func (c Composition) drawFrame(f Frame, pics *pictures) (*core.Drawing, error) {
 	var err error
-	f.err = &err
+	f.err, f.pics = &err, pics
 	d := newDrawing()
 	c.drawStart(d)
 	c.Draw(d, f)
@@ -252,6 +262,51 @@ func (c Composition) drawBackground(d *core.Drawing) {
 		size := c.Size()
 		d.Save().SetFillColor(bg).FillRect(0, 0, float32(size.Width), float32(size.Height)).Restore()
 	}
+}
+
+// render makes a frame's pixels from its drawings: composited on the
+// worker's GPU renderer when they draw pictures, which it makes the first
+// time, and rasterized otherwise.
+func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, gpu **compositor) (*image.RGBA, error) {
+	drawn := false
+	for _, d := range drawings {
+		drawn = drawn || hasPictures(d, pics)
+	}
+	if !drawn {
+		return c.rasterize(drawings)
+	}
+	if *gpu == nil && !noGPU.Load() {
+		_, clear := c.clearColor()
+		comp, err := newCompositor(c.Width, c.Height, len(drawings), clear)
+		switch {
+		case gpuUnsupported(err):
+			noGPU.Store(true)
+		case err != nil:
+			return nil, err
+		default:
+			*gpu = comp
+		}
+	}
+	if *gpu == nil || (*gpu).samples != len(drawings) {
+		resolved := make([]*core.Drawing, len(drawings))
+		for i, d := range drawings {
+			r, err := resolvePictures(d, pics)
+			if err != nil {
+				return nil, err
+			}
+			resolved[i] = r
+		}
+		return c.rasterize(resolved)
+	}
+	samples := make([][]step, len(drawings))
+	for i, d := range drawings {
+		steps, err := c.plan(d, pics)
+		if err != nil {
+			return nil, err
+		}
+		samples[i] = steps
+	}
+	return (*gpu).composite(samples)
 }
 
 // rasterize plays a frame's drawings and averages them.

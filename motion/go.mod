@@ -3,7 +3,7 @@ module github.com/nsgo-dev/nsgo-stage/motion
 go 1.27.4
 
 require (
-	github.com/nsgo-dev/nsgo v0.5.1-nightly.20261204.0.20261204144201-ed41397a45fe
+	github.com/nsgo-dev/nsgo v0.5.1-nightly.20261204.0.20261204164508-dec9a0932497
 	github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 )
