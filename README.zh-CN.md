@@ -1,4 +1,9 @@
-<h1 align="center">NSGo Stage</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/zh-dark.webp">
+    <img src=".github/banner/zh-light.webp" alt="NSGo Stage：用 Go 写视频，也写它的音乐" width="100%">
+  </picture>
+</h1>
 
 <p align="center">
   <a href="README.md">English</a> |

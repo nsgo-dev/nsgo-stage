@@ -1,0 +1,26 @@
+{
+  "fill": {
+    "automatic-gradient": "display-p3:0.97,0.97,0.99,1"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "01-ribbon-pink.svg",
+          "name": "01-ribbon-pink"
+        },
+        {
+          "image-name": "02-ribbon-violet.svg",
+          "name": "02-ribbon-violet"
+        },
+        {
+          "image-name": "03-ribbon-cyan.svg",
+          "name": "03-ribbon-cyan"
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

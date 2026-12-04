@@ -1,4 +1,9 @@
-<h1 align="center">NSGo Stage</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
+    <img src=".github/banner/en-light.webp" alt="NSGo Stage: videos and their music, written in Go" width="100%">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>English</strong> |
