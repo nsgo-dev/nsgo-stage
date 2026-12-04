@@ -1,20 +1,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
-	"github.com/oneo-me/nsgo-motion"
+	"github.com/oneo-me/nsgo-motion/motion"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 func TestShowcase(t *testing.T) {
-	sound, err := theme()
+	sound, err := music.Render(context.Background(), theme(length()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	comp := showcase(sound)
-	if sound.Duration() < time.Duration(comp.Frames)*time.Second/30 {
+	if sound.Duration() != time.Duration(comp.Frames)*time.Second/30 {
 		t.Fatalf("sound lasts %v, composition %v", sound.Duration(), time.Duration(comp.Frames)*time.Second/30)
 	}
 	img, err := motion.Still(comp, comp.Frames-1, motion.Options{})

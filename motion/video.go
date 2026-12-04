@@ -3,11 +3,13 @@ package motion
 import (
 	"context"
 	"image"
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-media/mediafile"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 // Codec is a video's codec.
@@ -41,9 +43,9 @@ var openVideo = func(path string, cfg mediafile.VideoConfig) (videoWriter, error
 // Video renders the composition into a video file at path: an MP4
 // (.mp4, .m4v), a QuickTime movie (.mov) or a WebM (.webm), through
 // nsgo-media. The file appears at path only once the video is whole; an
-// error or the end of ctx leaves none. The sounds the frames play are
-// mixed into its sound track, AAC or Opus in WebM; a video that plays
-// none has no sound track.
+// error or the end of ctx leaves none. The composition's Sound is its
+// sound track, AAC or Opus in WebM; a composition without one gives a
+// video without a sound track.
 func Video(ctx context.Context, comp Composition, path string, opts Options) error {
 	if err := comp.Validate(); err != nil {
 		return err
@@ -52,8 +54,6 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 	if err != nil {
 		return err
 	}
-	// The render begins with the sound pass, so its progress reports
-	// the whole video.
 	start := time.Now()
 	codec := opts.Codec
 	if codec == "" {
@@ -73,13 +73,9 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 		Quality: opts.Quality,
 		Alpha:   comp.Transparent && codec.alpha(),
 	}}
-	// Hold the fonts from the sound pass to the last frame, which both
-	// measure text.
-	fonts.RLock()
-	defer fonts.RUnlock()
 	track := comp.soundTrack(from, to)
 	if track != nil {
-		cfg.Audio = &mediafile.AudioStream{SampleRate: SampleRate, Channels: 2, Bitrate: opts.AudioBitrate}
+		cfg.Audio = &mediafile.AudioStream{SampleRate: music.SampleRate, Channels: 2, Bitrate: opts.AudioBitrate}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -112,16 +108,23 @@ func Video(ctx context.Context, comp Composition, path string, opts Options) err
 	return w.Close()
 }
 
-// soundTrack records frames from up to before to for their sounds alone
-// and mixes them.
+// soundTrack returns the composition's sound from the first sample of
+// frame from up to before frame to, silent past the sound's end, or nil
+// when it has no sound.
 func (c Composition) soundTrack(from, to int) []float32 {
-	var cues cueSheet
-	d := newDrawing()
-	for i := from; i < to; i++ {
-		f := c.frame(float64(i))
-		f.cues = &cues
-		c.Draw(d, f)
-		d.Reset()
+	if c.Sound == nil {
+		return nil
 	}
-	return cues.mix(from, to, c.fps())
+	first := sampleAt(from, c.fps())
+	out := make([]float32, 2*(sampleAt(to, c.fps())-first))
+	src := c.Sound.Samples()
+	if 2*first < len(src) {
+		copy(out, src[2*first:])
+	}
+	return out
+}
+
+// sampleAt returns the first sample of a frame.
+func sampleAt(frame int, fps float64) int {
+	return int(math.Round(float64(frame) * music.SampleRate / fps))
 }

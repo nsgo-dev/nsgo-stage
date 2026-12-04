@@ -9,6 +9,7 @@ import (
 	"math"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 // Composition is a video: its size, frame rate and length, and how each
@@ -37,6 +38,10 @@ type Composition struct {
 	// draw the same frame the same way each time, reading time only
 	// from f.
 	Draw func(d *core.Drawing, f Frame)
+	// Sound is the video's sound track, from its first frame: music
+	// rendered with music.Render, effects and recordings included. Past
+	// its end the video is silent, and it is cut at the video's.
+	Sound *music.Sound
 }
 
 // MotionBlur blurs what moves as a camera's shutter does: each frame is

@@ -84,8 +84,8 @@ func Frames(ctx context.Context, comp Composition, opts Options, fn func(index i
 	return renderFrames(ctx, comp, opts, time.Now(), fn)
 }
 
-// renderFrames renders from start, which a video sets before its sound
-// pass, so that progress reports the whole render.
+// renderFrames renders from start, the time the render began, so that
+// progress reports the whole render.
 func renderFrames(ctx context.Context, comp Composition, opts Options, start time.Time, fn func(index int, img *image.RGBA) error) error {
 	if err := comp.Validate(); err != nil {
 		return err

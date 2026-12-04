@@ -5,15 +5,11 @@ import (
 	"image"
 	"testing"
 
-	"github.com/oneo-me/nsgo-motion"
+	"github.com/oneo-me/nsgo-motion/motion"
 )
 
 func TestTitleCentered(t *testing.T) {
-	sound, err := motion.SoundOf(make([]float32, 10), motion.SampleRate, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	comp := titleCard(sound)
+	comp := titleCard(nil)
 	img, err := motion.Still(comp, comp.Frames-1, motion.Options{})
 	if errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)

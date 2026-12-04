@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-media/mediafile"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/oneo-me/nsgo-motion/music"
 )
 
 // fakeVideo records what Video gives its writer, and writes the frame
@@ -117,8 +118,8 @@ func TestVideoAborts(t *testing.T) {
 	n := 0
 	comp := opsComp(50)
 	comp.Draw = func(d *core.Drawing, f Frame) {
-		// Cancel while the frames render, after the sound pass.
-		if n++; n == 60 {
+		// Cancel while the frames render.
+		if n++; n == 10 {
 			cancel()
 		}
 	}
@@ -137,63 +138,43 @@ func TestVideoSound(t *testing.T) {
 	for i := range samples {
 		samples[i] = 0.5
 	}
-	sound, err := SoundOf(samples, 8000, 1)
+	sound, err := music.SoundOf(samples, 8000, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sound.Duration() != time.Second {
-		t.Fatalf("duration = %v", sound.Duration())
-	}
 	comp := Composition{
-		Width: 2, Height: 2, FPS: 10, Frames: 30,
-		Draw: func(d *core.Drawing, f Frame) {
-			// Heard from frame 10 for 5 frames, fading in over the first.
-			f.Sequence(10, 5, func(f Frame) {
-				f.Audio(sound, AudioOptions{Volume: f.Interpolate([]float64{0, 1}, []float64{0, 1})})
-			})
-		},
+		Width: 2, Height: 2, FPS: 10, Frames: 30, Sound: sound,
+		Draw: func(d *core.Drawing, f Frame) {},
 	}
 	if err := Video(context.Background(), comp, filepath.Join(t.TempDir(), "a.mp4"), Options{From: 5}); err != nil {
 		t.Fatal(err)
 	}
-	if a := w.cfg.Audio; a == nil || a.SampleRate != SampleRate || a.Channels != 2 {
+	if a := w.cfg.Audio; a == nil || a.SampleRate != music.SampleRate || a.Channels != 2 {
 		t.Fatalf("audio = %+v", a)
 	}
-	frame := SampleRate / 10
+	frame := music.SampleRate / 10
 	if len(w.audio) != 25 || w.audio[0] != 2*frame {
 		t.Fatalf("audio written per frame = %v, want 25 of %d", w.audio, 2*frame)
 	}
+	// From frame 5, the sound half over; silent past its end at frame 10.
 	track := comp.soundTrack(5, 30)
-	left := func(frameFrom5 int, within float64) float32 {
-		return track[2*(frameFrom5*frame+int(within*float64(frame)))]
+	if v := track[0]; v != 0.5 {
+		t.Errorf("at frame 5 = %v, want 0.5", v)
 	}
-	if v := left(4, 0.5); v != 0 {
-		t.Errorf("before the sequence = %v", v)
+	if v := track[2*(5*frame-1)]; v != 0.5 {
+		t.Errorf("at the sound's last sample = %v, want 0.5", v)
 	}
-	if v := left(5, 0.5); v < 0.24 || v > 0.26 {
-		t.Errorf("halfway into the fade = %v, want 0.25", v)
+	if v := track[2*5*frame]; v != 0 {
+		t.Errorf("past the sound = %v", v)
 	}
-	if v := left(7, 0.5); v != 0.5 {
-		t.Errorf("in the sequence = %v, want 0.5", v)
-	}
-	if v := left(10, 0.1); v != 0 {
-		t.Errorf("after the sequence = %v", v)
-	}
-}
 
-func TestSoundLoops(t *testing.T) {
-	sound, _ := SoundOf([]float32{1, 1, 2, 2}, SampleRate, 2)
-	var cues cueSheet
-	cues.add(0, cue{cueKey: newCueKey(sound, 0, AudioOptions{Loop: true}), volume: 1})
-	track := cues.mix(0, 1, SampleRate/4)
-	want := []float32{1, 1, 2, 2, 1, 1, 2, 2}
-	for i, v := range want {
-		if track[i] != v {
-			t.Fatalf("looped track = %v, want %v", track, want)
-		}
+	w = useFakeVideo(t, nil)
+	comp.Sound = nil
+	if err := Video(context.Background(), comp, filepath.Join(t.TempDir(), "b.mp4"), Options{}); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := SoundOf([]float32{1, 2, 3}, SampleRate, 2); err == nil {
-		t.Error("a partial frame passed")
+	if w.cfg.Audio != nil || len(w.audio) != 0 {
+		t.Errorf("a silent composition wrote a sound track: %+v", w.cfg.Audio)
 	}
 }
 
@@ -201,21 +182,20 @@ func TestSoundLoops(t *testing.T) {
 // libraries load, and reads them back.
 func TestVideoEncodes(t *testing.T) {
 	needRenderer(t)
-	tone := make([]float32, SampleRate)
+	tone := make([]float32, music.SampleRate)
 	for i := range tone {
-		tone[i] = float32(0.3 * math.Sin(2*math.Pi*440*float64(i)/SampleRate))
+		tone[i] = float32(0.3 * math.Sin(2*math.Pi*440*float64(i)/music.SampleRate))
 	}
-	sound, err := SoundOf(tone, SampleRate, 1)
+	sound, err := music.SoundOf(tone, music.SampleRate, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	comp := Composition{
 		Width: 320, Height: 180, FPS: 30, Frames: 45, Scale: 2,
-		Background: core.RGB(0x202830),
+		Background: core.RGB(0x202830), Sound: sound,
 		Draw: func(d *core.Drawing, f Frame) {
 			x := f.Interpolate([]float64{0, 44}, []float64{0, 140})
 			d.SetFillColor(core.RGB(0xf0b040)).FillRect(float32(x), 30, 20, 20)
-			f.Audio(sound, AudioOptions{Volume: 1, Loop: true})
 		},
 	}
 	dir := t.TempDir()
@@ -231,7 +211,7 @@ func TestVideoEncodes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		back, err := OpenSound(path)
+		back, err := music.OpenSound(path)
 		if err != nil {
 			t.Fatalf("%s: reading its sound: %v", c.name, err)
 		}

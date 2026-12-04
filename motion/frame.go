@@ -22,11 +22,6 @@ type Frame struct {
 	// Size is the composition's size in points.
 	Size core.Size
 
-	// origin is the composition's frame this frame's 0 falls on, where
-	// the sounds it plays start.
-	origin int
-	// cues collects the sounds played, nil when they are not collected.
-	cues *cueSheet
 	// err holds the first error drawing the frame, nil when drawing
 	// errors are not collected.
 	err *error
@@ -86,7 +81,6 @@ func (f Frame) Shift(from, count int) (Frame, bool) {
 	g.Exact = f.Exact - float64(from)
 	g.Index = int(math.Floor(g.Exact + 1e-9))
 	g.Count = count
-	g.origin = f.origin + from
 	return g, g.Exact >= 0 && g.Index < count
 }
 
@@ -99,7 +93,6 @@ func (f Frame) Sequence(from, count int, draw func(Frame)) {
 }
 
 // Loop returns the frame as a clip going round every n frames sees it.
-// The sounds it plays start again with each round.
 func (f Frame) Loop(n int) Frame {
 	if n <= 0 {
 		return f
@@ -109,23 +102,5 @@ func (f Frame) Loop(n int) Frame {
 	g.Exact = f.Exact - round*float64(n)
 	g.Index = min(int(math.Floor(g.Exact+1e-9)), n-1)
 	g.Count = n
-	g.origin = f.origin + int(round)*n
 	return g
-}
-
-// Audio plays s during this frame, from where it is at this frame of the
-// clip playing it: a sound played inside a Sequence starts with the
-// sequence. A composition plays a sound in each frame it is heard.
-// Without options it plays at full volume from its start to its end.
-func (f Frame) Audio(s *Sound, opts ...AudioOptions) {
-	if f.cues == nil || s == nil {
-		return
-	}
-	o := AudioOptions{Volume: 1}
-	if len(opts) > 0 {
-		o = opts[0]
-	}
-	g := f
-	g.cues, g.err = nil, nil
-	f.cues.add(f.origin+f.Index, cue{cueKey: newCueKey(s, f.origin, o), volume: o.Volume, volumeAt: o.VolumeAt, frame: g})
 }
