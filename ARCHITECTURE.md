@@ -33,7 +33,7 @@ Paths without a module are under `motion/`.
 | `audio/synth` | The synthesizer's public parts and its instruments' models: hammered, plucked and bowed strings, winds, choirs and struck modes |
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
 | `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb, warmth filter and limiter, and the loop, timed and natural endings |
-| `examples` | Its own module, so that the libraries carry none of the examples' code: three videos, two pieces of music and an audition of the instruments |
+| `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece and the launch film |
 
 ## Boundaries
 
