@@ -14,7 +14,7 @@ import (
 )
 
 // Clip is a video file a composition shows, its pictures drawn at the
-// frames' times. Its sound goes through music: music.OpenSound decodes it
+// frames' times. Its sound goes through audio: audio.OpenSound decodes it
 // for a Sheet to play. Open clips before rendering and close them after.
 type Clip struct {
 	reader *mediafile.VideoReader

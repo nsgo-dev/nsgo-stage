@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-media/mediafile"
+	"github.com/nsgo-dev/nsgo-stage/audio"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion/music"
 )
 
 // fakeVideo records what Video gives its writer, and writes the frame
@@ -138,7 +138,7 @@ func TestVideoSound(t *testing.T) {
 	for i := range samples {
 		samples[i] = 0.5
 	}
-	sound, err := music.SoundOf(samples, 8000, 1)
+	sound, err := audio.SoundOf(samples, 8000, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,10 +149,10 @@ func TestVideoSound(t *testing.T) {
 	if err := Video(context.Background(), comp, filepath.Join(t.TempDir(), "a.mp4"), Options{From: 5}); err != nil {
 		t.Fatal(err)
 	}
-	if a := w.cfg.Audio; a == nil || a.SampleRate != music.SampleRate || a.Channels != 2 {
+	if a := w.cfg.Audio; a == nil || a.SampleRate != audio.SampleRate || a.Channels != 2 {
 		t.Fatalf("audio = %+v", a)
 	}
-	frame := music.SampleRate / 10
+	frame := audio.SampleRate / 10
 	if len(w.audio) != 25 || w.audio[0] != 2*frame {
 		t.Fatalf("audio written per frame = %v, want 25 of %d", w.audio, 2*frame)
 	}
@@ -182,11 +182,11 @@ func TestVideoSound(t *testing.T) {
 // libraries load, and reads them back.
 func TestVideoEncodes(t *testing.T) {
 	needRenderer(t)
-	tone := make([]float32, music.SampleRate)
+	tone := make([]float32, audio.SampleRate)
 	for i := range tone {
-		tone[i] = float32(0.3 * math.Sin(2*math.Pi*440*float64(i)/music.SampleRate))
+		tone[i] = float32(0.3 * math.Sin(2*math.Pi*440*float64(i)/audio.SampleRate))
 	}
-	sound, err := music.SoundOf(tone, music.SampleRate, 1)
+	sound, err := audio.SoundOf(tone, audio.SampleRate, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestVideoEncodes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		back, err := music.OpenSound(path)
+		back, err := audio.OpenSound(path)
 		if err != nil {
 			t.Fatalf("%s: reading its sound: %v", c.name, err)
 		}

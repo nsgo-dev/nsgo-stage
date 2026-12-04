@@ -1,11 +1,11 @@
-module github.com/oneo-me/nsgo-motion/examples
+module github.com/nsgo-dev/nsgo-stage/examples
 
 go 1.27.4
 
 require (
 	github.com/nsgo-dev/nsgo v0.4.1-nightly.20261202.0.20261203103300-8f15dc9e786e
-	github.com/oneo-me/nsgo-motion/motion v0.0.0
-	github.com/oneo-me/nsgo-motion/music v0.0.0
+	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
+	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 )
 
 require (
@@ -21,6 +21,6 @@ require (
 )
 
 replace (
-	github.com/oneo-me/nsgo-motion/motion => ../motion
-	github.com/oneo-me/nsgo-motion/music => ../music
+	github.com/nsgo-dev/nsgo-stage/motion => ../motion
+	github.com/nsgo-dev/nsgo-stage/audio => ../audio
 )

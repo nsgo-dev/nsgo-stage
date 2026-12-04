@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/oneo-me/nsgo-motion/motion"
-	"github.com/oneo-me/nsgo-motion/music"
 )
 
 const (
@@ -43,7 +43,7 @@ func main() {
 	if len(os.Args) > 1 {
 		path = os.Args[1]
 	}
-	sound, err := music.Render(context.Background(), theme())
+	sound, err := audio.Render(context.Background(), theme())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func main() {
 
 // reel is the composition: five scenes joined by four transitions, with
 // the sound's waveform along the bottom.
-func reel(sound *music.Sound) motion.Composition {
+func reel(sound *audio.Sound) motion.Composition {
 	series := motion.Series{
 		Scenes: []motion.Scene{
 			titleScene(), motionScene(), textScene(), soundScene(sound, 3*(sceneFrames-turnFrames)), outroScene(),
@@ -110,7 +110,7 @@ func titleScene() motion.Scene {
 		fade := float32(f.Interpolate([]float64{0, 14}, []float64{0, 1}))
 		d.SetAlpha(fade).SetTextAlign(core.TextAlignCenter).
 			SetFillColor(amber).
-			FillText("NSGO MOTION", cx, 218, core.Font{Size: 11, Weight: core.FontWeightBold})
+			FillText("NSGO STAGE", cx, 218, core.Font{Size: 11, Weight: core.FontWeightBold})
 		d.SetAlpha(rise).SetFillColor(paper).
 			FillText("Thirty seconds, drawn in Go", cx, 278+16*(1-rise), core.Font{Size: 48, Weight: core.FontWeightBold})
 		sub := float32(f.Interpolate([]float64{14, 40}, []float64{0, 1}))
@@ -190,7 +190,7 @@ func textScene() motion.Scene {
 
 // soundScene turns the sound around the frame into a ring of peaks. The
 // scene starts at frame from of the reel, where the sound's time is.
-func soundScene(sound *music.Sound, from int) motion.Scene {
+func soundScene(sound *audio.Sound, from int) motion.Scene {
 	return motion.Scene{Frames: sceneFrames, Draw: func(d *core.Drawing, f motion.Frame) {
 		heading(d, f, "SOUND", "Music written bar by bar")
 		cx := float32(f.Size.Width) / 2
@@ -223,7 +223,7 @@ func outroScene() motion.Scene {
 		d.SetAlpha(fade).SetTextAlign(core.TextAlignCenter).SetFillColor(amber).
 			FillText("THANKS FOR WATCHING", cx, 232, core.Font{Size: 11, Weight: core.FontWeightBold})
 		d.SetAlpha(rise).SetFillColor(paper).
-			FillText("github.com/oneo-me/nsgo-motion/motion", cx, 288+12*(1-rise), core.Font{Size: 25, Family: core.FontMonospace})
+			FillText("github.com/nsgo-dev/nsgo-stage/motion", cx, 288+12*(1-rise), core.Font{Size: 25, Family: core.FontMonospace})
 		ease := motion.Interpolation{Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeOut}}
 		rule := float32(f.Interpolate([]float64{18, 50}, []float64{0, 1}, ease))
 		d.SetAlpha(1).SetFillColor(amber).FillRect(cx-60*rule, 312, 120*rule, 2)
@@ -255,7 +255,7 @@ func chrome(d *core.Drawing, f motion.Frame) {
 	w := float32(f.Size.Width)
 	chapter := min(f.Index/(sceneFrames-turnFrames), 4) + 1
 	d.SetAlpha(0.55).SetTextAlign(core.TextAlignStart).SetFillColor(muted).
-		FillText("NSGO MOTION", 62, 54, core.Font{Size: 9, Weight: core.FontWeightBold})
+		FillText("NSGO STAGE", 62, 54, core.Font{Size: 9, Weight: core.FontWeightBold})
 	d.SetTextAlign(core.TextAlignEnd).
 		FillText(fmt.Sprintf("%02d / 05", chapter), w-56, 54, core.Font{Size: 9, Weight: core.FontWeightBold})
 	d.SetAlpha(0.08).SetStrokeColor(paper).SetLineWidth(1).
@@ -264,7 +264,7 @@ func chrome(d *core.Drawing, f motion.Frame) {
 }
 
 // waveform draws the sound's peaks along the bottom.
-func waveform(d *core.Drawing, f motion.Frame, sound *music.Sound) {
+func waveform(d *core.Drawing, f motion.Frame, sound *audio.Sound) {
 	const bars, height = 96, 14
 	amps := sound.Waveform(f.Time(), 100*time.Millisecond, bars)
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
@@ -281,12 +281,12 @@ func waveform(d *core.Drawing, f motion.Frame, sound *music.Sound) {
 // theme is the thirty-second soundtrack: at 60 beats a minute, a chord
 // a bar over a pad and a bass, sixteenth-note arpeggios, and a kick on
 // every beat played from samples the program makes.
-func theme() music.Composition {
-	pad := &music.Track{Name: "pad", Instrument: music.Pad, Volume: 0.5, Reverb: 0.5}
-	bass := &music.Track{Name: "bass", Instrument: music.Bass, Volume: 0.8}
-	arp := &music.Track{Name: "arp", Instrument: music.ElectricPiano, Volume: 0.7, Reverb: 0.35,
-		Humanize: music.Humanize{Velocity: 0.05}}
-	drums := &music.Track{Name: "drums", Volume: 0.9}
+func theme() audio.Composition {
+	pad := &audio.Track{Name: "pad", Instrument: audio.Pad, Volume: 0.5, Reverb: 0.5}
+	bass := &audio.Track{Name: "bass", Instrument: audio.Bass, Volume: 0.8}
+	arp := &audio.Track{Name: "arp", Instrument: audio.ElectricPiano, Volume: 0.7, Reverb: 0.35,
+		Humanize: audio.Humanize{Velocity: 0.05}}
+	drums := &audio.Track{Name: "drums", Volume: 0.9}
 	kick := kickSound()
 	chords := []struct {
 		bass  int
@@ -298,12 +298,12 @@ func theme() music.Composition {
 		{43, []int{55, 59, 62, 67}}, // G
 	}
 	pattern := []int{0, 1, 2, 3, 2, 1, 0, 2, 1, 3, 2, 1, 0, 1, 2, 3}
-	return music.Composition{
+	return audio.Composition{
 		Tempo: 60, Bars: 8,
-		Tracks:   []*music.Track{pad, bass, arp, drums},
+		Tracks:   []*audio.Track{pad, bass, arp, drums},
 		Duration: time.Duration(reelFrames) * time.Second / reelFPS,
 		FadeIn:   800 * time.Millisecond, FadeOut: 1600 * time.Millisecond,
-		Compose: func(s *music.Sheet, b music.Bar) {
+		Compose: func(s *audio.Sheet, b audio.Bar) {
 			c := chords[b.Loop(len(chords)).Index]
 			s.Chord(pad, 0, b.Beats, c.notes, 0.35)
 			s.Note(bass, 0, b.Beats-0.1, c.bass, 0.6)
@@ -322,14 +322,14 @@ func theme() music.Composition {
 }
 
 // kickSound returns a short falling thump.
-func kickSound() *music.Sound {
-	samples := make([]float32, int(0.3*music.SampleRate))
+func kickSound() *audio.Sound {
+	samples := make([]float32, int(0.3*audio.SampleRate))
 	for i := range samples {
-		t := float64(i) / music.SampleRate
+		t := float64(i) / audio.SampleRate
 		env := min(t/0.002, 1) * math.Exp(-16*t)
 		samples[i] = float32(0.5 * env * math.Sin(2*math.Pi*(80*t-58.33*t*t)))
 	}
-	sound, err := music.SoundOf(samples, music.SampleRate, 1)
+	sound, err := audio.SoundOf(samples, audio.SampleRate, 1)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -1,12 +1,12 @@
-# NSGo Motion
+# NSGo Stage
 
-Go compositions rendered to video with NSGo (`motion`) and to music with a pure-Go synthesizer (`music`), two modules in one repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) before coding.
+Go compositions rendered to video with NSGo (`motion`) and to its sound in pure Go (`audio`), two modules in one repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) before coding.
 
 ## Principles
 
 - Treat [NSGo](https://github.com/nsgo-dev/nsgo) and [nsgo-media](https://github.com/nsgo-dev/nsgo-media) as platforms: follow NSGo's `AGENTS.md` for Go code, never fork either, and propose what this module needs from them in their repositories.
 - Keep every frame and bar deterministic; never add an API that lets a frame or a bar read the wall clock or load data while rendering.
-- Keep music synthesis pure Go, and all sound in `music`: `motion` takes a `music.Sound` and never mixes audio itself.
+- Keep audio rendering pure Go, and all sound in `audio`: `motion` takes an `audio.Sound` and never mixes audio itself.
 - Mark unbuilt designs as goals or open questions; never document them as existing behavior.
 
 ## Working with the user
