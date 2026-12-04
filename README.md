@@ -138,11 +138,8 @@ As a frame depends only on its `Frame`, a bar depends only on its `Bar`, so the 
 From `examples`, each renders into `dist/`:
 
 - `go run ./hello`: a title card with a chord swelling under it.
-- `go run ./showcase`: [three scenes](examples/showcase/main.go) joined by transitions, over the waveform of their music.
-- `go run ./reel`: a thirty-second reel with a waveform ring, its soundtrack written bar by bar with a kick played from samples.
-- `go run ./harbor`: a seamless piano loop for a game.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
-- `go run ./instruments`: the built-in instruments in turn, then [three synthesized ones](examples/instruments/main.go).
+- `go run ./launch`: NSGo Stage's launch film, [six scenes](examples/launch/scenes.go) in portrait over a [soundtrack](examples/launch/music.go) of eight instruments.
 
 ## Development
 

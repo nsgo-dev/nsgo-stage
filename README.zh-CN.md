@@ -138,11 +138,8 @@ func main() {
 在 `examples` 目录下，每个示例都渲染到 `dist/`：
 
 - `go run ./hello`：一张标题卡，下面有一个渐强的和弦。
-- `go run ./showcase`：用转场连起来的[三个场景](examples/showcase/main.go)，下方画着配乐的波形。
-- `go run ./reel`：一段三十秒的短片，带声波环；配乐按小节写成，底鼓用程序生成的采样播放。
-- `go run ./harbor`：一段给游戏用的无缝钢琴循环。
 - `go run ./rain`：一首分[段落](examples/rain/main.go)写成的视频钢琴配乐。
-- `go run ./instruments`：依次演奏内置乐器，最后是[三件合成乐器](examples/instruments/main.go)。
+- `go run ./launch`：NSGo Stage 的首发宣传片，竖版的[六个场景](examples/launch/scenes.go)，配上八件乐器演奏的[配乐](examples/launch/music.go)。
 
 ## 开发
 
