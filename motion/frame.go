@@ -25,6 +25,8 @@ type Frame struct {
 	// err holds the first error drawing the frame, nil when drawing
 	// errors are not collected.
 	err *error
+	// pics are the render's pictures, nil outside a render.
+	pics *pictures
 }
 
 // fail records an error drawing the frame.

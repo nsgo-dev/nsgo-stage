@@ -70,36 +70,86 @@ func mono(size float32) core.Font {
 
 // text draws s with its baseline at y, rising into place as a goes from
 // 0 to 1.
-func text(d *core.Drawing, s string, x, y float32, ft core.Font, c core.Color, align core.TextAlign, a float32) {
-	d.SetAlpha(a).SetTextAlign(align).SetFillColor(c).
-		FillText(s, x, y+14*(1-a), ft).SetAlpha(1)
+func text(d *core.Drawing, f motion.Frame, s string, x, y float32, ft core.Font, c core.Color, align core.TextAlign, a float32) {
+	d.SetAlpha(a).SetTextAlign(align).SetFillColor(c)
+	switch align {
+	case core.TextAlignCenter:
+		x -= d.MeasureText(s, ft) / 2
+	case core.TextAlignRight, core.TextAlignEnd:
+		x -= d.MeasureText(s, ft)
+	}
+	textAt(d, f, s, x, y+14*(1-a), ft, c)
+	d.SetAlpha(1)
 }
+
+// textAt draws s from x with its baseline at y as a picture in a box on
+// whole pixels, so that its glyphs land where they would drawn directly.
+// Text is drawn into a picture alone, as glyphs come out the same over
+// nothing as over what is opaque, but not over what is translucent.
+func textAt(d *core.Drawing, f motion.Frame, s string, x, y float32, ft core.Font, c core.Color) {
+	if s == "" {
+		return
+	}
+	size := float32(ft.Size)
+	bx, by := snap(x-size/2), snap(y-1.5*size)
+	picture(d, f, bx, by, d.MeasureText(s, ft)+size+1, 2.2*size+1, func(d *core.Drawing) {
+		d.SetTextAlign(core.TextAlignLeft).SetFillColor(c).FillText(s, x-bx, y-by, ft)
+	})
+}
+
+// snap returns v down to a whole pixel.
+func snap(v float32) float32 { return float32(math.Floor(float64(v*scale))) / scale }
 
 // title draws a scene's eyebrow and its two-line headline, entering one
 // after another.
 func title(d *core.Drawing, f motion.Frame, eyebrow string, accent core.Color, lines ...string) {
 	cx := float32(f.Size.Width) / 2
-	text(d, eyebrow, cx, 100, font(13, core.FontWeightBold), accent, core.TextAlignCenter, appear(f, 0))
+	text(d, f, eyebrow, cx, 100, font(13, core.FontWeightBold), accent, core.TextAlignCenter, appear(f, 0))
 	for i, l := range lines {
-		text(d, l, cx, 148+44*float32(i), font(38, core.FontWeightBold), ink, core.TextAlignCenter, appear(f, 3+3*float64(i)))
+		text(d, f, l, cx, 148+44*float32(i), font(38, core.FontWeightBold), ink, core.TextAlignCenter, appear(f, 3+3*float64(i)))
 	}
 }
 
+// drawDirectly draws what pictures hold straight into the frame, for
+// tests to compare with them.
+var drawDirectly bool
+
+// picture draws what draw draws in a w by h point box at x, y, with d's
+// transform and alpha: as a picture, rasterized once and moved, faded and
+// blurred as pixels, or drawn directly to compare.
+func picture(d *core.Drawing, f motion.Frame, x, y, w, h float32, draw func(d *core.Drawing)) {
+	if drawDirectly {
+		d.Save().Translate(x, y)
+		draw(d)
+		d.Restore()
+		return
+	}
+	d.DrawImage(f.Picture(w, h, draw), x, y)
+}
+
 // card fills a white rounded card with a soft shadow under it.
-func card(d *core.Drawing, x, y, w, h, r, a float32) {
-	d.Save().SetAlpha(a).
-		SetShadow(core.RGBA(0x2a2350, 0.09), 0, 12, 32).
-		SetFillColor(white).BeginPath().RoundRect(x, y+14*(1-a), w, h, r).Fill().
-		Restore()
+func card(d *core.Drawing, f motion.Frame, x, y, w, h, r, a float32) {
+	// m is how far the shadow reaches.
+	const m = 48
+	d.Save().SetAlpha(a)
+	picture(d, f, x-m, y-m+14*(1-a), w+2*m, h+2*m+12, func(d *core.Drawing) {
+		d.SetShadow(core.RGBA(0x2a2350, 0.09), 0, 12, 32).
+			SetFillColor(white).BeginPath().RoundRect(m, m, w, h, r).Fill()
+	})
+	d.Restore()
 }
 
 // pill draws s in a rounded capsule centered on cx, returning its width.
-func pill(d *core.Drawing, s string, cx, cy float32, ft core.Font, fill, color core.Color, a float32) float32 {
-	w := d.MeasureText(s, ft) + 2*float32(ft.Size)
+func pill(d *core.Drawing, f motion.Frame, s string, cx, cy float32, ft core.Font, fill, color core.Color, a float32) float32 {
+	m := d.TextMetrics(s, ft)
+	w := m.Width + 2*float32(ft.Size)
 	h := 2.2 * float32(ft.Size)
-	d.Save().SetAlpha(a).SetFillColor(fill).BeginPath().RoundRect(cx-w/2, cy-h/2, w, h, h/2).Fill().
-		SetTextAlign(core.TextAlignCenter).SetTextBaseline(core.BaselineMiddle).SetFillColor(color).
-		FillText(s, cx, cy, ft).Restore()
+	d.Save().SetAlpha(a)
+	picture(d, f, cx-w/2-1, cy-h/2-1, w+2, h+2, func(d *core.Drawing) {
+		d.SetFillColor(fill).BeginPath().RoundRect(1, 1, w, h, h/2).Fill()
+	})
+	textAt(d, f, s, cx-m.Width/2, cy+(m.Ascent-m.Descent)/2, ft, color)
+	d.Restore()
 	return w
 }
 
@@ -116,25 +166,28 @@ func row(d *core.Drawing, f motion.Frame, words []string, cx, cy float32, ft cor
 	x := cx - total/2
 	for i, w := range words {
 		a := appear(f, at+3*float64(i))
-		pill(d, w, x+widths[i]/2, cy+10*(1-a), ft, fill, color, a)
+		pill(d, f, w, x+widths[i]/2, cy+10*(1-a), ft, fill, color, a)
 		x += widths[i] + gap
 	}
 }
 
 // appIcon draws the icon: its ribbons on a white tile, size points wide,
 // centered on (cx, cy).
-func appIcon(d *core.Drawing, cx, cy, size, a float32) {
-	x, y := cx-size/2, cy-size/2
-	d.Save().SetAlpha(a).
-		SetShadow(core.RGBA(0x2a2350, 0.12), 0, size/10, size/4).
-		SetFillGradient(core.CanvasLinear(x, y, x, y+size,
-			core.GradientStop{Offset: 0, Color: white},
-			core.GradientStop{Offset: 1, Color: core.RGB(0xf1f0f8)})).
-		BeginPath().RoundRect(x, y, size, size, size*0.225).Fill().
-		SetShadow(core.RGBA(0, 0), 0, 0, 0)
-	for _, layer := range icon {
-		d.DrawSVGIn(layer, x, y, size, size)
-	}
+func appIcon(d *core.Drawing, f motion.Frame, cx, cy, size, a float32) {
+	// m is how far the shadow reaches.
+	m := size / 2
+	d.Save().SetAlpha(a)
+	picture(d, f, cx-size/2-m, cy-size/2-m, size+2*m, size+2*m, func(d *core.Drawing) {
+		d.SetShadow(core.RGBA(0x2a2350, 0.12), 0, size/10, size/4).
+			SetFillGradient(core.CanvasLinear(m, m, m, m+size,
+				core.GradientStop{Offset: 0, Color: white},
+				core.GradientStop{Offset: 1, Color: core.RGB(0xf1f0f8)})).
+			BeginPath().RoundRect(m, m, size, size, size*0.225).Fill().
+			SetShadow(core.RGBA(0, 0), 0, 0, 0)
+		for _, layer := range icon {
+			d.DrawSVGIn(layer, m, m, size, size)
+		}
+	})
 	d.Restore()
 }
 

@@ -17,7 +17,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-const fps = 30
+const (
+	fps = 30
+	// scale is the film's pixels per point.
+	scale = 2
+)
 
 func main() {
 	path := "dist/launch.mp4"
@@ -48,7 +52,7 @@ func length() time.Duration { return time.Duration(series(nil).Frames()) * time.
 func film(sound *audio.Sound) motion.Composition {
 	s := series(sound)
 	return motion.Composition{
-		Width: 1080, Height: 1512, FPS: fps, Frames: s.Frames(), Scale: 2,
+		Width: 1080, Height: 1512, FPS: fps, Frames: s.Frames(), Scale: scale,
 		Background: white,
 		MotionBlur: motion.MotionBlur{Samples: 2},
 		Sound:      sound,
@@ -148,21 +152,48 @@ func backdrop(d *core.Drawing, f motion.Frame) {
 	}
 	lerp := func(x, y float64) float64 { return x + (y-x)*k }
 
-	d.SetFillGradient(core.CanvasLinear(0, 0, 0, float32(h),
-		core.GradientStop{Offset: 0, Color: mix(a.top, b.top)},
-		core.GradientStop{Offset: 1, Color: mix(a.bottom, b.bottom)})).
-		FillRect(0, 0, float32(w), float32(h))
+	// The gradients: the look's, and the next one's fading in over it,
+	// which mixes their colors as one gradient of the mixed colors does.
+	gradient := func(l look) {
+		picture(d, f, 0, 0, float32(w), float32(h), func(d *core.Drawing) {
+			d.SetFillGradient(core.CanvasLinear(0, 0, 0, float32(h),
+				core.GradientStop{Offset: 0, Color: l.top},
+				core.GradientStop{Offset: 1, Color: l.bottom})).
+				FillRect(0, 0, float32(w), float32(h))
+		})
+	}
+	gradient(a)
+	if k > 0 {
+		d.Save().SetAlpha(float32(k))
+		gradient(b)
+		d.Restore()
+	}
 	t := f.Seconds()
 	for j := range 2 {
 		g, n := a.glows[j], b.glows[j]
 		x := lerp(g.x, n.x)*w + 24*noise.At2(t*0.25, float64(j))
 		y := lerp(g.y, n.y)*h + 24*noise.At2(float64(j)+5, t*0.25)
 		r := float32(lerp(g.r, n.r) * (1 + 0.04*math.Sin(t*1.3+float64(j))))
-		c := mix(g.color, n.color)
-		d.SetFillGradient(core.CanvasRadial(float32(x), float32(y), 0, float32(x), float32(y), r,
-			core.GradientStop{Offset: 0, Color: c.Faded(0.55)},
-			core.GradientStop{Offset: 0.55, Color: c.Faded(0.22)},
-			core.GradientStop{Offset: 1, Color: c.Faded(0)})).
-			FillRect(float32(x)-r, float32(y)-r, 2*r, 2*r)
+		glowAt(d, f, float32(x), float32(y), r, mix(g.color, n.color))
 	}
+}
+
+// glowR is the radius the glows are rasterized at, the largest they grow.
+const glowR = 400
+
+// glowAt draws a soft light of radius r and color c centered on (x, y):
+// a white glow tinted, so that one picture serves every color and size.
+func glowAt(d *core.Drawing, f motion.Frame, x, y, r float32, c core.Color) {
+	stops := func(c core.Color) []core.GradientStop {
+		return []core.GradientStop{{Offset: 0, Color: c.Faded(0.55)}, {Offset: 0.55, Color: c.Faded(0.22)}, {Offset: 1, Color: c.Faded(0)}}
+	}
+	if drawDirectly {
+		d.SetFillGradient(core.CanvasRadial(x, y, 0, x, y, r, stops(c)...)).FillRect(x-r, y-r, 2*r, 2*r)
+		return
+	}
+	glow := f.Picture(2*glowR, 2*glowR, func(d *core.Drawing) {
+		d.SetFillGradient(core.CanvasRadial(glowR, glowR, 0, glowR, glowR, glowR, stops(white)...)).
+			FillRect(0, 0, 2*glowR, 2*glowR)
+	})
+	d.DrawTintedImageIn(glow, c, x-r, y-r, 2*r, 2*r)
 }
