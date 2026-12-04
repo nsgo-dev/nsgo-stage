@@ -142,7 +142,7 @@ func main() {
 
 - `go run ./hello`：一张标题卡，下面有一个渐强的和弦。
 - `go run ./rain`：一首分[段落](examples/rain/main.go)写成的视频钢琴配乐。
-- `go run ./launch`：NSGo Stage 的首发宣传片，竖版的[六个场景](examples/launch/scenes.go)，配上八件乐器演奏的[配乐](examples/launch/music.go)。
+- `go run ./launch`：NSGo Stage 的首发宣传片，竖版的[六个场景](examples/launch/scenes.go)，配上八件乐器演奏的[配乐](examples/launch/music.go)，按 [NSGo 语言目录](examples/launch/locales)的每种语言各出一个文件。
 
 ## 开发
 

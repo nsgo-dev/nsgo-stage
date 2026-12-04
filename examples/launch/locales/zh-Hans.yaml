@@ -1,0 +1,48 @@
+release: 首个版本
+taglineLead: 视频和它的音乐，
+taglineTail: 都用 Go 写成。
+topicVideo: 视频
+topicMusic: 音乐
+topicInstruments: 乐器
+topicTransitions: 转场
+topicCaptions: 字幕
+videoEyebrow: 视频
+videoTitle1: 每一帧，
+videoTitle2: 都由时间画出。
+audioEyebrow: 音频
+audioTitle1: 音乐，
+audioTitle2: 一小节一小节写成。
+audioHeard: 你听到的音乐，是十三小节 Go 代码。
+instrumentsEyebrow: 乐器
+instrumentsTitle1: 真实的乐器，
+instrumentsTitle2: 纯 Go 实现。
+instrumentsSamples1: 每种 General MIDI 音色都来自录制的采样，
+instrumentsSamples2: 不用 cgo，也不用任何音频库。
+piano: 钢琴
+musicBox: 八音盒
+flute: 长笛
+strings: 弦乐
+harp: 竖琴
+glockenspiel: 钟琴
+bass: 贝斯
+drums: 鼓
+resting: 休止
+playing: 演奏中
+soundFont: 内置 SoundFont：GeneralUser GS，作者 S. Christian Collins
+moreEyebrow: 更多
+moreTitle1: 其余一切，
+moreTitle2: 全都内置。
+transitions: 转场
+transitionsAbout: 淡入、滑动、擦除、缩放
+captions: 字幕
+captionsAbout: SRT、WebVTT、逐词计时
+shapes: 形状与路径
+shapesAbout: 变形、裁剪、沿路径运动
+noise: 种子噪声
+noiseAbout: 2D、3D 和 4D 单纯形噪声
+motionBlur: 运动模糊
+motionBlurAbout: 如同相机的快门
+livePreview: 实时预览
+livePreviewAbout: 在 NSGo 窗口中播放
+rendersTo: 输出格式
+join: 加入我们的 Telegram 群组

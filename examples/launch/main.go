@@ -1,5 +1,6 @@
-// Command launch renders NSGo Stage's launch film to dist/launch.mp4, or
-// the path given: six scenes in a 1080×1512 portrait video over a
+// Command launch renders NSGo Stage's launch film in each language of
+// its catalogs (locales) to dist/launch-<language>.mp4, or into the
+// directory given: six scenes in a 1080×1512 portrait video over a
 // soundtrack written in Go, each scene two bars of it.
 package main
 
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/examples/launch/locales"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -24,33 +26,39 @@ const (
 )
 
 func main() {
-	path := "dist/launch.mp4"
+	dir := "dist"
 	if len(os.Args) > 1 {
-		path = os.Args[1]
+		dir = os.Args[1]
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Fatal(err)
 	}
 	sound, err := audio.Render(context.Background(), soundtrack(length()))
 	if err != nil {
 		log.Fatal(err)
 	}
-	err = motion.Video(context.Background(), film(sound), path, motion.Options{
-		Progress: motion.ProgressBar(os.Stdout),
-	})
-	if err != nil {
-		fmt.Println()
-		log.Fatal(err)
+	for _, lang := range locales.Catalog.Languages() {
+		path := filepath.Join(dir, "launch-"+lang+".mp4")
+		fmt.Println(path)
+		err = motion.Video(context.Background(), film(sound, locales.In(lang)), path, motion.Options{
+			Progress: motion.ProgressBar(os.Stdout),
+		})
+		if err != nil {
+			fmt.Println()
+			log.Fatal(err)
+		}
 	}
 }
 
 // length is how long the film plays: its bars of music.
-func length() time.Duration { return time.Duration(series(nil).Frames()) * time.Second / fps }
+func length() time.Duration {
+	return time.Duration(series(nil, locales.In(locales.Source)).Frames()) * time.Second / fps
+}
 
-// film is the composition: a backdrop that drifts from each scene's
-// colors to the next, under the scenes.
-func film(sound *audio.Sound) motion.Composition {
-	s := series(sound)
+// film is the composition in say's language: a backdrop that drifts
+// from each scene's colors to the next, under the scenes.
+func film(sound *audio.Sound, say locales.Messages) motion.Composition {
+	s := series(sound, say)
 	return motion.Composition{
 		Width: 1080, Height: 1512, FPS: fps, Frames: s.Frames(), Scale: scale,
 		Background: white,
@@ -76,14 +84,17 @@ var starts = []int{0, 110, 230, 350, 470, 590}
 
 // series is the six scenes, each drifting up and out as the next rises
 // in.
-func series(sound *audio.Sound) motion.Series {
+func series(sound *audio.Sound, say locales.Messages) motion.Series {
+	in := func(scene func(*core.Drawing, motion.Frame, locales.Messages)) func(*core.Drawing, motion.Frame) {
+		return func(d *core.Drawing, f motion.Frame) { scene(d, f, say) }
+	}
 	scenes := []motion.Scene{
-		{Frames: 2*bar + overlap/2, Draw: cover},
-		{Frames: 2*bar + overlap, Draw: frames},
-		{Frames: 2*bar + overlap, Draw: func(d *core.Drawing, f motion.Frame) { music(d, f, sound) }},
-		{Frames: 2*bar + overlap, Draw: instruments},
-		{Frames: 2*bar + overlap, Draw: features},
-		{Frames: 3*bar + overlap/2, Draw: ending},
+		{Frames: 2*bar + overlap/2, Draw: in(cover)},
+		{Frames: 2*bar + overlap, Draw: in(frames)},
+		{Frames: 2*bar + overlap, Draw: func(d *core.Drawing, f motion.Frame) { music(d, f, say, sound) }},
+		{Frames: 2*bar + overlap, Draw: in(instruments)},
+		{Frames: 2*bar + overlap, Draw: in(features)},
+		{Frames: 3*bar + overlap/2, Draw: in(ending)},
 	}
 	var transitions []motion.Transition
 	for range len(scenes) - 1 {
