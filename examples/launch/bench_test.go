@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/examples/launch/locales"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 )
 
@@ -21,7 +22,7 @@ func BenchmarkFilm(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	comp := film(sound)
+	comp := film(sound, locales.In(locales.Source))
 	for _, direct := range []bool{false, true} {
 		name := "pictures"
 		if direct {

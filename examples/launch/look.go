@@ -100,9 +100,9 @@ func textAt(d *core.Drawing, f motion.Frame, s string, x, y float32, ft core.Fon
 // snap returns v down to a whole pixel.
 func snap(v float32) float32 { return float32(math.Floor(float64(v*scale))) / scale }
 
-// title draws a scene's eyebrow and its two-line headline, entering one
-// after another.
-func title(d *core.Drawing, f motion.Frame, eyebrow string, accent core.Color, lines ...string) {
+// title draws a scene's eyebrow and its two-line headline, entering
+// one after another.
+func title(d *core.Drawing, f motion.Frame, accent core.Color, eyebrow string, lines ...string) {
 	cx := float32(f.Size.Width) / 2
 	text(d, f, eyebrow, cx, 100, font(13, core.FontWeightBold), accent, core.TextAlignCenter, appear(f, 0))
 	for i, l := range lines {

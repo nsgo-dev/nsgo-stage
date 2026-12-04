@@ -9,6 +9,7 @@ import (
 	"github.com/makiuchi-d/gozxing/qrcode/decoder"
 	"github.com/makiuchi-d/gozxing/qrcode/encoder"
 	"github.com/nsgo-dev/nsgo-stage/audio"
+	"github.com/nsgo-dev/nsgo-stage/examples/launch/locales"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -20,24 +21,24 @@ func beat(i int, f motion.Frame) float64 {
 
 // cover is the first scene and the film's poster: every word of it shows
 // from the first frame, and only the icon and the ribbons move.
-func cover(d *core.Drawing, f motion.Frame) {
+func cover(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	w := float32(f.Size.Width)
 	cx := w / 2
 	t := f.Seconds()
 	ribbons(d, f, 618, 1)
 
-	pill(d, f, "First release", cx, 112, font(13, core.FontWeightSemibold), white.Faded(0.85), violet, 1)
+	pill(d, f, say.Release(), cx, 112, font(13, core.FontWeightSemibold), white.Faded(0.85), violet, 1)
 	appIcon(d, f, cx, 218-4*float32(math.Sin(t*math.Pi/2)), 124, 1)
 	text(d, f, "NSGo Stage", cx, 350, font(56, core.FontWeightBold), ink, core.TextAlignCenter, 1)
 
 	// The tagline in two weights, centered as one line.
-	lead, tail := "Videos and their music, ", "written in Go."
+	lead, tail := say.TaglineLead(), say.TaglineTail()
 	ft, bold := font(20, core.FontWeightNormal), font(20, core.FontWeightSemibold)
 	x := cx - (d.MeasureText(lead, ft)+d.MeasureText(tail, bold))/2
 	text(d, f, lead, x, 392, ft, sub, core.TextAlignLeft, 1)
 	text(d, f, tail, x+d.MeasureText(lead, ft), 392, bold, ink, core.TextAlignLeft, 1)
 
-	row(d, f, []string{"Video", "Music", "Instruments", "Transitions", "Captions"}, cx, 436,
+	row(d, f, []string{say.TopicVideo(), say.TopicMusic(), say.TopicInstruments(), say.TopicTransitions(), say.TopicCaptions()}, cx, 436,
 		font(13, core.FontWeightMedium), white.Faded(0.8), sub, -100)
 }
 
@@ -65,10 +66,10 @@ var draw = [][]token{
 
 // frames shows a composition's Draw being typed, and the frame it draws
 // playing under it.
-func frames(d *core.Drawing, f motion.Frame) {
+func frames(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	w := float32(f.Size.Width)
 	cx := w / 2
-	title(d, f, "VIDEO", violet, "Every frame,", "drawn from its time.")
+	title(d, f, violet, say.VideoEyebrow(), say.VideoTitle1(), say.VideoTitle2())
 
 	// The code, typed a few characters a frame.
 	a := appear(f, 18)
@@ -156,10 +157,10 @@ var roll = func() []rolled {
 
 // music shows the soundtrack's tune scrolling past a playhead, and the
 // sound's waveform under it.
-func music(d *core.Drawing, f motion.Frame, sound *audio.Sound) {
+func music(d *core.Drawing, f motion.Frame, say locales.Messages, sound *audio.Sound) {
 	w := float32(f.Size.Width)
 	cx := w / 2
-	title(d, f, "AUDIO", pink, "Music, written", "bar by bar.")
+	title(d, f, pink, say.AudioEyebrow(), say.AudioTitle1(), say.AudioTitle2())
 
 	a := appear(f, 18)
 	card(d, f, 40, 232, w-80, 256, 22, a)
@@ -215,28 +216,28 @@ func music(d *core.Drawing, f motion.Frame, sound *audio.Sound) {
 		h := max(float32(min(v*1.8, 1))*40, 2)
 		d.BeginPath().RoundRect(64+float32(i)*gap+gap/2-2, mid-h, 4, 2*h, 2).Fill()
 	}
-	text(d, f, "The music you hear is thirteen bars of Go.", cx, 664, font(15, core.FontWeightMedium), sub, core.TextAlignCenter, appear(f, 30))
+	text(d, f, say.AudioHeard(), cx, 664, font(15, core.FontWeightMedium), sub, core.TextAlignCenter, appear(f, 30))
 }
 
 // instrument is a sound named in the instruments scene, with the bars of
 // the soundtrack it plays in.
 type instrument struct {
-	name  string
+	name  func(locales.Messages) string
 	color core.Color
 	plays func(bar int, beat float64) bool
 }
 
 var band = []instrument{
-	{"Piano", pink, func(b int, k float64) bool { return b >= 2 }},
-	{"Music box", cyan, func(b int, k float64) bool { return intro(b) || b == bars-1 && k >= 0.5 }},
-	{"Flute", mint, func(b int, k float64) bool { return build(b) }},
-	{"Strings", violet, func(b int, k float64) bool { return b >= 4 }},
-	{"Harp", violet, func(b int, k float64) bool { return intro(b) || chorus(b) || b == bars-1 }},
-	{"Glockenspiel", core.RGB(0xff9f43), func(b int, k float64) bool {
+	{locales.Messages.Piano, pink, func(b int, k float64) bool { return b >= 2 }},
+	{locales.Messages.MusicBox, cyan, func(b int, k float64) bool { return intro(b) || b == bars-1 && k >= 0.5 }},
+	{locales.Messages.Flute, mint, func(b int, k float64) bool { return build(b) }},
+	{locales.Messages.Strings, violet, func(b int, k float64) bool { return b >= 4 }},
+	{locales.Messages.Harp, violet, func(b int, k float64) bool { return intro(b) || chorus(b) || b == bars-1 }},
+	{locales.Messages.Glockenspiel, core.RGB(0xff9f43), func(b int, k float64) bool {
 		return chorus(b) || b%2 == 1 && b < bars-2 && k >= 3.25
 	}},
-	{"Bass", cyan, func(b int, k float64) bool { return b >= 2 }},
-	{"Drums", pink, func(b int, k float64) bool { return b >= 2 || b == 0 && k < 2 }},
+	{locales.Messages.Bass, cyan, func(b int, k float64) bool { return b >= 2 }},
+	{locales.Messages.Drums, pink, func(b int, k float64) bool { return b >= 2 || b == 0 && k < 2 }},
 }
 
 // level is how much an instrument sounds at beat, eased over a beat.
@@ -253,12 +254,12 @@ func (in instrument) level(beat float64) float32 {
 
 // instruments names the soundtrack's instruments, each meter moving while
 // it plays.
-func instruments(d *core.Drawing, f motion.Frame) {
+func instruments(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	w := float32(f.Size.Width)
 	cx := w / 2
-	title(d, f, "INSTRUMENTS", cyan, "Real instruments,", "in pure Go.")
-	text(d, f, "Recorded samples of every General MIDI program,", cx, 238, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
-	text(d, f, "with no cgo and no audio libraries.", cx, 258, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
+	title(d, f, cyan, say.InstrumentsEyebrow(), say.InstrumentsTitle1(), say.InstrumentsTitle2())
+	text(d, f, say.InstrumentsSamples1(), cx, 238, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
+	text(d, f, say.InstrumentsSamples2(), cx, 258, font(15, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 16))
 
 	now := beat(3, f)
 	t := f.Seconds()
@@ -277,30 +278,30 @@ func instruments(d *core.Drawing, f motion.Frame) {
 			bh := 22 * v
 			d.SetFillColor(in.color).BeginPath().RoundRect(x+28+float32(k)*6.5, y+ch/2-bh/2, 3.5, bh, 1.75).Fill()
 		}
-		text(d, f, in.name, x+72, y+ch/2-2, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
-		state := "resting"
+		text(d, f, in.name(say), x+72, y+ch/2-2, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
+		state := say.Resting()
 		if lv > 0.5 {
-			state = "playing"
+			state = say.Playing()
 		}
 		text(d, f, state, x+72, y+ch/2+16, font(12.5, core.FontWeightNormal), faint, core.TextAlignLeft, a)
 	}
-	text(d, f, "Built-in SoundFont: GeneralUser GS by S. Christian Collins", cx, 680, font(12, core.FontWeightNormal), faint, core.TextAlignCenter, appear(f, 36))
+	text(d, f, say.SoundFont(), cx, 680, font(12, core.FontWeightNormal), faint, core.TextAlignCenter, appear(f, 36))
 }
 
 // feature is a tile of the features scene: its name, a line about it and
 // its animated icon in a 44-point square.
 type feature struct {
-	name, about string
+	name, about func(locales.Messages) string
 	icon        func(d *core.Drawing, x, y float32, t float64)
 }
 
 var featureList = []feature{
-	{"Transitions", "Fade, slide, wipe, zoom", func(d *core.Drawing, x, y float32, t float64) {
+	{locales.Messages.Transitions, locales.Messages.TransitionsAbout, func(d *core.Drawing, x, y float32, t float64) {
 		s := float32(math.Sin(t * math.Pi))
 		d.SetFillColor(violetSoft).BeginPath().RoundRect(x+2, y+8, 26, 26, 7).Fill()
 		d.SetFillColor(pink).BeginPath().RoundRect(x+16+5*s, y+12, 26, 26, 7).Fill()
 	}},
-	{"Captions", "SRT, WebVTT, word timings", func(d *core.Drawing, x, y float32, t float64) {
+	{locales.Messages.Captions, locales.Messages.CaptionsAbout, func(d *core.Drawing, x, y float32, t float64) {
 		lit := int(t*2) % 3
 		for i, ww := range []float32{12, 16, 10} {
 			c := ink.Faded(0.14)
@@ -311,12 +312,12 @@ var featureList = []feature{
 			d.SetFillColor(c).BeginPath().RoundRect(x+off, y+17, ww, 10, 5).Fill()
 		}
 	}},
-	{"Shapes & paths", "Morph, trim, follow", func(d *core.Drawing, x, y float32, t float64) {
+	{locales.Messages.Shapes, locales.Messages.ShapesAbout, func(d *core.Drawing, x, y float32, t float64) {
 		k := 0.5 - 0.5*math.Cos(t*math.Pi)
 		p := motion.InterpolatePath(k, motion.StarPath(x+22, y+22, 5, 21, 9, 2), motion.CirclePath(x+22, y+22, 17))
 		d.SetFillColor(cyan).FillPath(p, core.NonZero)
 	}},
-	{"Seeded noise", "2D, 3D and 4D simplex", func(d *core.Drawing, x, y float32, t float64) {
+	{locales.Messages.Noise, locales.Messages.NoiseAbout, func(d *core.Drawing, x, y float32, t float64) {
 		d.SetStrokeColor(mint).SetLineWidth(3).SetLineCap(core.CapRound).BeginPath()
 		for i := range 23 {
 			px := x + 2*float32(i)
@@ -329,13 +330,13 @@ var featureList = []feature{
 		}
 		d.Stroke()
 	}},
-	{"Motion blur", "Like a camera's shutter", func(d *core.Drawing, x, y float32, t float64) {
+	{locales.Messages.MotionBlur, locales.Messages.MotionBlurAbout, func(d *core.Drawing, x, y float32, t float64) {
 		for i := 5; i >= 0; i-- {
 			at := 12 * float32(math.Sin((t-0.05*float64(i))*math.Pi))
 			d.SetFillColor(violet.Faded(1-0.16*float32(i))).BeginPath().Ellipse(x+22+at, y+22, 11, 11).Fill()
 		}
 	}},
-	{"Live preview", "In an NSGo window", func(d *core.Drawing, x, y float32, t float64) {
+	{locales.Messages.LivePreview, locales.Messages.LivePreviewAbout, func(d *core.Drawing, x, y float32, t float64) {
 		d.SetStrokeColor(pink).SetLineWidth(2.5).BeginPath().RoundRect(x+2, y+6, 40, 32, 8).Stroke()
 		s := 1 + 0.12*float32(math.Sin(t*2*math.Pi))
 		d.SetFillColor(pink).BeginPath().
@@ -344,10 +345,10 @@ var featureList = []feature{
 }
 
 // features shows the rest of the toolkit and the files it writes.
-func features(d *core.Drawing, f motion.Frame) {
+func features(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	w := float32(f.Size.Width)
 	cx := w / 2
-	title(d, f, "AND MORE", mint, "Everything else,", "built in.")
+	title(d, f, mint, say.MoreEyebrow(), say.MoreTitle1(), say.MoreTitle2())
 	t := f.Seconds()
 	cw, ch := (w-80-14)/2, float32(118)
 	for i, ft := range featureList {
@@ -359,10 +360,10 @@ func features(d *core.Drawing, f motion.Frame) {
 		d.Save().SetAlpha(a)
 		ft.icon(d, x+20, y+16, t)
 		d.Restore()
-		text(d, f, ft.name, x+20, y+86, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
-		text(d, f, ft.about, x+20, y+104, font(12.5, core.FontWeightNormal), sub, core.TextAlignLeft, a)
+		text(d, f, ft.name(say), x+20, y+86, font(17, core.FontWeightSemibold), ink, core.TextAlignLeft, a)
+		text(d, f, ft.about(say), x+20, y+104, font(12.5, core.FontWeightNormal), sub, core.TextAlignLeft, a)
 	}
-	text(d, f, "RENDERS TO", cx, 652, font(11, core.FontWeightBold), faint, core.TextAlignCenter, appear(f, 30))
+	text(d, f, say.RendersTo(), cx, 652, font(11, core.FontWeightBold), faint, core.TextAlignCenter, appear(f, 30))
 	row(d, f, []string{"MP4", "MOV", "WebM", "GIF", "PNG", "WAV", "AAC", "MP3"}, cx, 680,
 		font(12, core.FontWeightSemibold), white.Faded(0.9), ink, 32)
 }
@@ -387,7 +388,7 @@ var telegram = func() [][]bool {
 
 // ending is the last scene: the name, how to install it, and where the
 // community talks.
-func ending(d *core.Drawing, f motion.Frame) {
+func ending(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	w := float32(f.Size.Width)
 	cx := w / 2
 	ribbons(d, f, 712, 0.9*appear(f, 30))
@@ -395,7 +396,7 @@ func ending(d *core.Drawing, f motion.Frame) {
 	a := appear(f, 0)
 	appIcon(d, f, cx, 150+14*(1-a), 96, a)
 	text(d, f, "NSGo Stage", cx, 256, font(44, core.FontWeightBold), ink, core.TextAlignCenter, appear(f, 4))
-	text(d, f, "Videos and their music, written in Go.", cx, 288, font(17, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 8))
+	text(d, f, say.TaglineLead()+say.TaglineTail(), cx, 288, font(17, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 8))
 
 	a = appear(f, 14)
 	card(d, f, 40, 318, w-80, 54, 18, a)
@@ -424,7 +425,7 @@ func ending(d *core.Drawing, f motion.Frame) {
 		}
 	})
 	tx := float32(56) + size + 26
-	text(d, f, "Join us on Telegram", tx, y+62, font(15, core.FontWeightMedium), sub, core.TextAlignLeft, a)
+	text(d, f, say.Join(), tx, y+62, font(15, core.FontWeightMedium), sub, core.TextAlignLeft, a)
 	text(d, f, "@nsgo_dev", tx, y+100, font(30, core.FontWeightBold), violet, core.TextAlignLeft, a)
 	text(d, f, "t.me/nsgo_dev", tx, y+128, font(14, core.FontWeightNormal), faint, core.TextAlignLeft, a)
 }
