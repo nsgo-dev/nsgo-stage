@@ -108,15 +108,13 @@ func main() {
 
 ## 制作自己的视频
 
-把下面的提示词交给 Agent，把方括号换成你的主题。它总结了 [examples/launch](examples/launch) 的写法。
+把想要的视频像下面这样描述给 Agent：
 
 ```text
-参照 examples/launch，用 NSGo Stage（github.com/nsgo-dev/nsgo-stage）做一个关于[主题]的[时长、尺寸]视频。
-- 视频：一个 motion.Composition，它的 Draw 播放一个 motion.Series，场景之间用 Transition 连接。每个场景只按自己的 Frame 绘制，用 Interpolate 和 Spring 做动画，全片用同一套配色和字号。
-- 音乐：一个 audio.Composition，由几个不同乐器的 audio.Track 演奏。选好速度让每次换场景都落在小节线上，和弦与旋律写成音名交给 audio/theory 解析，在 Compose 里按段落安排力度和鼓点。
-- 合成：用 audio.Render 渲染音乐，用 Duration 和 FadeOut 裁到视频的长度，设为 Composition.Sound，再用 motion.Video 把 MP4 写到 dist/。
-- 每一帧和每一小节都要确定：不读 time.Now，噪声和随机数用固定种子，图片和字体在渲染前加载。不变的绘制用 Frame.Picture 包起来。
-- 渲染整个视频前，先用 motion.Still 检查关键帧。
+使用 github.com/nsgo-dev/nsgo-stage 制作一个 NSGo Stage 的宣传视频：5:7 竖版，30 秒左右，需要中文、英文两个版本。
+- 首页突出 NSGo Stage 是什么，中间展示视频、音乐等功能，末尾展示官方网站 github.com/nsgo-dev/nsgo-stage。
+- 配一段轻快的音乐，换场景的时机落在小节线上。
+- 渲染整个视频前，先检查几张关键帧。
 ```
 
 ## 示例
