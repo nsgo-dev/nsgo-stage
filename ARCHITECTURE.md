@@ -75,7 +75,7 @@ A picture under a clip or shadow rasterizes with what is around it, and a drawin
 
 With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
-`Options.Progress` hears each frame once it is written, with the time since the render began; the clock read there never reaches a frame. `ProgressBar` replaces one line on a terminal and prints a complete line elsewhere, at most every 100ms.
+`Options.Progress` hears each frame once it is written, with the time since the render began; the clock read there never reaches a frame.
 
 **Sound.** A video's sound is rendered before the video, as an `audio.Sound`; `Video` writes each frame's share of it to the writer right after the frame, for the muxer to interleave. Frames draw waveforms and spectra from the sound's samples in memory, by their own time, never from a file.
 
@@ -84,10 +84,6 @@ With motion blur, each frame records several samples at fractional times before 
 A loop renders exactly its bars, then synthesizes release and reverb past the end and adds them over the start, so the seam is silent of clicks. A `Duration` renders exactly that long and fades out; otherwise the sound lasts the bars, or longer when notes ring past them, plus the tail. A soft limiter keeps every mix within full scale.
 
 **Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box, its pictures rasterized as they are drawn. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
-
-## Open questions
-
-None.
 
 ## Verification
 
