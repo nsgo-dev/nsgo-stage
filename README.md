@@ -28,18 +28,16 @@
 
 ## Install
 
-The repository holds two Go modules: `motion` for video and `audio` for music and sound. Each is installed on its own.
-
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion
 go get github.com/nsgo-dev/nsgo-stage/audio
 ```
 
-Rendering video needs NSGo's windowless canvas player: macOS, Windows or Linux. Video files are encoded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg libraries, which `nsgo build` ships with an app; during development, it loads FFmpeg 9 from `NSGO_MEDIA_FFMPEG` or Homebrew (`brew install ffmpeg`). Audio is rendered in pure Go and needs FFmpeg only to read audio files or write AAC or MP3.
+`motion` renders video through NSGo's windowless canvas on macOS, Windows or Linux. It encodes video files with [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg libraries: `nsgo build` ships them, and during development they load from `NSGO_MEDIA_FFMPEG` or Homebrew (`brew install ffmpeg`). `audio` is pure Go and needs FFmpeg only to read audio files or write AAC or MP3.
 
 ## Video
 
-A `Composition` is the video: its size in pixels, `FPS`, length in `Frames`, and `Draw`, which draws one frame into a `core.Drawing`. `Scale` is pixels per point, so a 1920×1080 video at scale 2 draws in 960×540 points.
+A `motion.Composition` draws each frame from its `Frame`, then renders to a video, an image sequence, a GIF, a still or a preview window. `Scale` is pixels per point, so this 1920×1080 video draws in 960×540 points.
 
 ```go
 package main
@@ -70,28 +68,11 @@ func main() {
 }
 ```
 
-- `Frame` holds the frame's `Index`, `Time` and `Progress`. `Interpolate`, `InterpolateColor` and `Spring` animate from it, and `Sequence`, `Shift` and `Loop` give clips their own time.
-- `Video` writes MP4, MOV or WebM in H.264, HEVC, ProRes, ProRes 4444 or VP9. `Images` writes PNG or JPEG sequences, `Still` returns one frame and `Frames` hands each frame to your own encoder.
-- `GIF` writes a looping GIF with a palette, without FFmpeg.
-- `Options.Progress` reports each frame's `Elapsed` and estimated `Remaining` time, and `ProgressBar` draws a render's progress on a terminal or in a log.
-- `Composition.Sound` is the video's sound track, an `audio.Sound`: all sound, music, effects and recordings alike, is written with `audio`. `Sound.Waveform` and `Sound.Spectrum` at a frame's `Time` draw it.
-- `Series` plays scenes one after another, neighbors overlapping through a `Transition`: `Fade`, `Slide`, `Wipe`, `Zoom`, `ClockWipe` or your own `Presentation`, timed by `LinearTiming` or `SpringTiming`. Its `Frames` and `Draw` fill a `Composition`'s.
-- `Frame.Clip` draws a video file opened with `OpenClip` as it shows at the frame; `audio.OpenSound` reads its sound for a `Sheet` to play.
-- Text is measured, aligned and wrapped by the platform's text engine, as in an NSGo canvas: `FillTextBox` wraps a paragraph at a width. `RegisterFont` adds a font file's families before rendering.
-- `RectPath`, `CirclePath`, `EllipsePath`, `TrianglePath`, `PolygonPath`, `StarPath` and `PiePath` make shapes with rounded corners as `core.Path`s to fill or stroke.
-- NSGo's `Path.Trim` draws a path on and `PointAt` and `TangentAt` move along it; `InterpolatePath` morphs one path into another.
-- `NewNoise` gives 2D, 3D and 4D simplex noise from a seed, and `Random` and `Frame.Rand` seeded random numbers, so frames stay reproducible.
-- `ParseSRT` and `ParseVTT` read subtitle files into `Caption`s, and a speech-to-text tool's word timings are `Caption`s too.
-- `PagesByCount`, `PagesByDuration` and `PagesByWidth` group words into pages, and `CaptionAt`, `PageAt` and `Page.WordAt` find what shows at a frame's time, such as the word to highlight.
-- `MotionBlur` averages several samples of each frame, as a camera's shutter does.
-- `Frame.Picture` rasterizes what stays the same, such as a backdrop or a card with its shadow, once, and composites it on the GPU as it moves, scales, fades or takes a tint, so renders run many times faster.
-- `NewPlayer` previews a composition in an NSGo window.
-
-Draw everything a frame shows from its `Frame`: never read `time.Now`, and load images, fonts and clips before rendering. A frame may be drawn several times, and must come out the same each time.
+Scenes join with transitions, and frames can show video clips, captions, shapes, noise and motion blur; see the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion). Never read `time.Now` in a frame, and load images, fonts and clips before rendering: a frame may be drawn several times and must come out the same.
 
 ## Audio
 
-A piece of music, an audio `Composition`, is written as a video is: its `Tempo`, `Meter`, length in `Bars`, the `Tracks` that play it, and `Compose`, which writes one bar into a `Sheet` from a `Bar`.
+An `audio.Composition` writes each bar of music into a `Sheet` from its `Bar`, played by built-in [GeneralUser GS](https://www.schristiancollins.com/generaluser) instruments, an SF2 file or synthesizers of your own.
 
 ```go
 package main
@@ -123,18 +104,20 @@ func main() {
 }
 ```
 
-- `Bar` holds the bar's `Index` and `Progress`; `Interpolate` shapes dynamics across bars, `Sequence`, `Shift` and `Loop` give sections their own bars, and `Rand` seeded random numbers.
-- `Sheet` writes `Note`, `Chord`, `Melody` of `Tone` and `Rest` steps, `Pedal`, `Tempo` changes and `Accompany`, which plays a chord as `Block`, `Alberti`, `Broken`, `Arpeggio` or `SustainedBass` piano.
-- `theory` names notes, scales and modes, chord symbols, Roman-numeral and preset progressions, and voice-leads chords.
-- A `Track` sets its instrument, volume, pan, reverb and `Humanize`.
-- Instruments play recorded samples from the built-in General MIDI SoundFont, [GeneralUser GS](https://www.schristiancollins.com/generaluser) by S. Christian Collins: every General MIDI program, such as `Piano`, `Strings`, `Flute` or `Harp`, and the `Drums` kit with `Kick`, `Snare` and the rest.
-- `Composition.SoundFont` plays an SF2 file of your own loaded with `OpenSoundFont`.
-- Package `synth` synthesizes instruments instead: models of real ones to change a field of, `Stack` to layer instruments, and oscillators, envelopes, filters, noise, strings and resonators to build an `Instrument.Synth` of your own.
-- `Loop` renders a seamless loop for games, with what rings past the end wrapped over its start; `Duration` cuts an exact length for a video, and `FadeIn`, `FadeOut` and `Tail` shape the ends.
-- `Sheet.Play` plays a `Sound` on a track from a beat: an effect made with `SoundOf`, or a file or a video's sound read by `OpenSound`.
-- `Render` returns the piece as a `Sound`, which a `motion.Composition` takes as its sound track; `Audio` and `WriteSound` write WAV, or AAC or MP3 through nsgo-media.
+`audio.Render` returns the piece as a `Sound` that a video takes as its `Sound` track; all sound, effects and recordings included, is written with `audio`. See the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio) for music theory, sound effects, seamless loops and synthesis.
 
-As a frame depends only on its `Frame`, a bar depends only on its `Bar`, so the same composition always sounds the same.
+## Make your own video
+
+Give an Agent this prompt, with your subject in place of the brackets. It follows how [examples/launch](examples/launch) is written.
+
+```text
+Make a [length, size] video about [subject] with NSGo Stage (github.com/nsgo-dev/nsgo-stage), modeled on examples/launch.
+- Video: a motion.Composition whose Draw plays a motion.Series of scenes joined by a Transition. Each scene draws only from its Frame, animated with Interpolate and Spring, from one palette and one type scale.
+- Music: an audio.Composition with a few audio.Tracks of instruments. Pick its tempo so each scene change falls on a bar line, write chords and melody as note names read by audio/theory, and shape sections, dynamics and drums in Compose.
+- Join them: render the music with audio.Render, cut to the video's length with Duration and FadeOut, set it as Composition.Sound and write an MP4 with motion.Video to dist/.
+- Keep every frame and bar deterministic: no time.Now, seeded noise and random numbers, images and fonts loaded before rendering. Wrap unchanging drawings in Frame.Picture.
+- Check key frames with motion.Still before rendering the whole video.
+```
 
 ## Examples
 
@@ -142,7 +125,7 @@ From `examples`, each renders into `dist/`:
 
 - `go run ./hello`: a title card with a chord swelling under it.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
-- `go run ./launch`: NSGo Stage's launch film, [six scenes](examples/launch/scenes.go) in portrait over a [soundtrack](examples/launch/music.go) of eight instruments, one file for each language of its [NSGo catalogs](examples/launch/locales).
+- `go run ./launch`: NSGo Stage's launch film, [six scenes](examples/launch/scenes.go) over a [soundtrack](examples/launch/music.go) of eight instruments, in each language of its [NSGo catalogs](examples/launch/locales).
 
 ## Development
 
@@ -158,4 +141,4 @@ Video tests render frames without a window and need macOS, Windows or Linux. Rea
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The built-in SoundFont is GeneralUser GS, free for any music, private or commercial, under [its own license](audio/internal/gm/LICENSE.txt).
+MIT, see [LICENSE](LICENSE). The built-in SoundFont is GeneralUser GS by S. Christian Collins, free for any music, private or commercial, under [its own license](audio/internal/gm/LICENSE.txt).
