@@ -108,11 +108,11 @@ func main() {
 
 ## Make your own video
 
-Describe the video you want to an Agent, as in this prompt:
+Open your project's workspace and give an Agent a prompt like this one:
 
 ```text
-Use github.com/nsgo-dev/nsgo-stage to make a promotional video for NSGo Stage: 5:7 portrait, about 30 seconds, in English and Chinese.
-- Open on a cover that highlights what NSGo Stage is, show its video, music and other features in the middle, and end on its site, github.com/nsgo-dev/nsgo-stage.
+Use NSGo Stage (github.com/nsgo-dev/nsgo-stage) as the tool to make a promotional video for the project in this workspace, not for NSGo Stage: 5:7 portrait, about 30 seconds, in English and Chinese.
+- Read this project first. Open on a cover that highlights what it is, show its main features in the middle, and end on its site.
 - Write a light, upbeat soundtrack whose scene changes fall on its bar lines.
 - Check a few key frames before rendering the whole video.
 ```
