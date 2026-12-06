@@ -1,0 +1,8 @@
+### Added
+
+- Add the `audio` module to write music bar by bar and render it to WAV, AAC or MP3. (#25 by @oneo-me)
+- Add package `audio/theory` for notes, scales, chords, progressions and voice leading. (#25 by @oneo-me)
+- Play instruments from GeneralUser GS, a built-in General MIDI SoundFont, or from an SF2 file of your own. (#26 by @oneo-me)
+- Add package `audio/synth` to synthesize instruments or layer them with `Stack`. (#26 by @oneo-me)
+- Add `audio.Sound` for effects and recordings a `Sheet` plays, drawn by frames as waveforms and spectra. (#25 by @oneo-me)
+- Render seamless loops for games and exact lengths for videos. (#25 by @oneo-me)

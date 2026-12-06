@@ -73,7 +73,7 @@ func main() {
 - `Frame` 带着帧的 `Index`、`Time` 和 `Progress`。`Interpolate`、`InterpolateColor` 和 `Spring` 由它驱动动画，`Sequence`、`Shift` 和 `Loop` 让片段有自己的时间。
 - `Video` 写出 H.264、HEVC、ProRes、ProRes 4444 或 VP9 编码的 MP4、MOV 或 WebM。`Images` 写出 PNG 或 JPEG 序列，`Still` 返回单帧，`Frames` 把每一帧交给你自己的编码器。
 - `GIF` 写出带调色板、可循环的 GIF，不需要 FFmpeg。
-- `Options.Progress` 报告已耗时间和预计的剩余时间；`ProgressBar` 在终端里把渲染进度画成一行进度条，在日志里每 100 毫秒最多输出一行。
+- `Options.Progress` 报告已耗时间和预计的剩余时间；`ProgressBar` 在终端或日志里显示渲染进度。
 - `Composition.Sound` 是视频的音轨，类型为 `audio.Sound`：音乐、音效和录音等一切声音都用 `audio` 编写。`Sound.Waveform` 和 `Sound.Spectrum` 按帧的 `Time` 取出波形和频谱来绘制。
 - `Series` 把多个场景依次播放，相邻场景在 `Transition` 期间重叠：`Fade`、`Slide`、`Wipe`、`Zoom`、`ClockWipe` 或自定义的 `Presentation`，由 `LinearTiming` 或 `SpringTiming` 控制时间。它的 `Frames` 和 `Draw` 可直接填进 `Composition`。
 - `Frame.Clip` 画出 `OpenClip` 打开的视频文件在这一帧的画面；它的声音由 `audio.OpenSound` 读出，交给 `Sheet` 播放。

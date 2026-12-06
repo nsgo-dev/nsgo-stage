@@ -11,8 +11,8 @@ Go compositions rendered to video with NSGo (`motion`) and to its sound in pure 
 
 ## Working with the user
 
-- Confirm with the user before choosing an answer to an open question in [ARCHITECTURE.md](ARCHITECTURE.md#open-questions).
-- Commit or push only when the user asks.
+- Confirm with the user before settling an unsettled design question; record it under `Open questions` in [ARCHITECTURE.md](ARCHITECTURE.md) while it waits.
+- Commit or push only when the user asks. A request to publish a named version covers its release commit, tags and pushes; preparing a release or editing documents does not.
 
 ## Verification
 
@@ -24,8 +24,10 @@ Run the commands in [README Development](README.md#development) and format with 
 - Write only what code and comments cannot show: purpose, boundaries and reasons, not names, fields, defaults or step-by-step behavior.
 - Avoid secondary labels and descriptions that restate a heading or value.
 - Keep each document within its budget; check its size after editing it and trim it when it is over.
-- Record user-visible outcomes as one-clause bullets crediting each pull request's author, such as `(#12 by @alice)`, in a kebab-case fragment under `changelog.d/`, never directly in `CHANGELOG.md`.
+- Record user-visible outcomes as one-clause bullets crediting each pull request's author, such as `(#12 by @alice)`, in a kebab-case fragment under `changelog.d/` headed by its Keep a Changelog type, never directly in `CHANGELOG.md`.
+- Until the first release, fold every change into the capability bullet it shapes.
 - At release time, fold `changelog.d/` into `CHANGELOG.md`, and remove the section once its GitHub Release is live.
 - Do not keep roadmap files; track planned work in GitHub Issues.
 - Repair documents you touch instead of only appending to them.
+- Keep documentation on the code branch and reconcile it during merges.
 - Keep `README.md` and `README.zh-CN.md` equivalent; everything else, including code comments, is English.
