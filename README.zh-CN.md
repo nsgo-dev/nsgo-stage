@@ -108,11 +108,11 @@ func main() {
 
 ## 制作自己的视频
 
-把想要的视频像下面这样描述给 Agent：
+在你的项目工作区里，把这样的提示词交给 Agent：
 
 ```text
-使用 github.com/nsgo-dev/nsgo-stage 制作一个 NSGo Stage 的宣传视频：5:7 竖版，30 秒左右，需要中文、英文两个版本。
-- 首页突出 NSGo Stage 是什么，中间展示视频、音乐等功能，末尾展示官方网站 github.com/nsgo-dev/nsgo-stage。
+用 NSGo Stage（github.com/nsgo-dev/nsgo-stage）作为工具，为当前工作区的项目（不是 NSGo Stage）制作一个宣传视频：5:7 竖版，30 秒左右，需要中文、英文两个版本。
+- 先读这个项目。首页突出它是什么，中间展示它的主要功能，末尾展示它的官方网站。
 - 配一段轻快的音乐，换场景的时机落在小节线上。
 - 渲染整个视频前，先检查几张关键帧。
 ```
