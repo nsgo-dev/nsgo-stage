@@ -108,15 +108,13 @@ func main() {
 
 ## Make your own video
 
-Give an Agent this prompt, with your subject in place of the brackets. It follows how [examples/launch](examples/launch) is written.
+Describe the video you want to an Agent, as in this prompt:
 
 ```text
-Make a [length, size] video about [subject] with NSGo Stage (github.com/nsgo-dev/nsgo-stage), modeled on examples/launch.
-- Video: a motion.Composition whose Draw plays a motion.Series of scenes joined by a Transition. Each scene draws only from its Frame, animated with Interpolate and Spring, from one palette and one type scale.
-- Music: an audio.Composition with a few audio.Tracks of instruments. Pick its tempo so each scene change falls on a bar line, write chords and melody as note names read by audio/theory, and shape sections, dynamics and drums in Compose.
-- Join them: render the music with audio.Render, cut to the video's length with Duration and FadeOut, set it as Composition.Sound and write an MP4 with motion.Video to dist/.
-- Keep every frame and bar deterministic: no time.Now, seeded noise and random numbers, images and fonts loaded before rendering. Wrap unchanging drawings in Frame.Picture.
-- Check key frames with motion.Still before rendering the whole video.
+Use github.com/nsgo-dev/nsgo-stage to make a promotional video for NSGo Stage: 5:7 portrait, about 30 seconds, in English and Chinese.
+- Open on a cover that highlights what NSGo Stage is, show its video, music and other features in the middle, and end on its site, github.com/nsgo-dev/nsgo-stage.
+- Write a light, upbeat soundtrack whose scene changes fall on its bar lines.
+- Check a few key frames before rendering the whole video.
 ```
 
 ## Examples
