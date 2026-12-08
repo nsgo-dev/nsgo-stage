@@ -1,5 +1,7 @@
 // Package stage3d renders 3D scenes and models into NSGo Stage video frames
-// using Kiln's headless software-GPU renderer.
+// using Kiln's scene loader and NSGo's headless hardware GPU renderer (with
+// automatic fallback to Kiln's software renderer when no hardware GPU is
+// available).
 //
 // Open a scene (*.scene.yaml) or standalone 3D model (.glb, .gltf, .obj, .stl)
 // before rendering, call Draw or Image inside motion.Composition.Draw, and
@@ -133,20 +135,26 @@ type cacheKey struct {
 	orbit    Orbit
 }
 
+type cachedBounds struct {
+	aabb kiln.AABB
+	ok   bool
+}
+
 // Scene is a loaded 3D scene or model with a reusable headless renderer.
 // Open scenes before rendering and close them after.
 type Scene struct {
 	sc     *kiln.Scene
 	cs     *kiln.Cutscene
-	sess   *kiln.Session
+	rend   renderer
 	width  int
 	height int
 	loop   bool
 
-	mu       sync.Mutex
-	hasCache bool
-	lastKey  cacheKey
-	lastImg  core.ImageSource
+	mu          sync.Mutex
+	hasCache    bool
+	lastKey     cacheKey
+	lastImg     core.ImageSource
+	boundsCache map[string]cachedBounds
 }
 
 var imageVersion atomic.Uint64
@@ -207,14 +215,23 @@ func OpenModelFS(fsys fs.FS, modelPath string, opts Options) (*Scene, error) {
 }
 
 // New wraps an already-loaded kiln.Scene and optional kiln.Cutscene in a
-// reusable rendering session.
+// reusable rendering session. It uses NSGo's hardware GPU renderer when
+// available and falls back to Kiln's software renderer otherwise.
 func New(sc *kiln.Scene, cs *kiln.Cutscene, opts kiln.SessionOptions, loop ...bool) (*Scene, error) {
 	if sc == nil {
 		return nil, errors.New("stage3d: nil scene")
 	}
-	sess, err := kiln.NewSession(sc, opts)
-	if err != nil {
-		return nil, fmt.Errorf("stage3d: %w", err)
+	var rend renderer
+	if hw, err := newHardwareSession(sc, opts); err == nil {
+		rend = hw
+	} else if errors.Is(err, errHardwareUnsupported) {
+		sess, err := kiln.NewSession(sc, opts)
+		if err != nil {
+			return nil, fmt.Errorf("stage3d: %w", err)
+		}
+		rend = &kilnRenderer{sess: sess}
+	} else {
+		return nil, err
 	}
 	var doLoop bool
 	if len(loop) > 0 {
@@ -225,7 +242,7 @@ func New(sc *kiln.Scene, cs *kiln.Cutscene, opts kiln.SessionOptions, loop ...bo
 	return &Scene{
 		sc:     sc,
 		cs:     cs,
-		sess:   sess,
+		rend:   rend,
 		width:  opts.Width,
 		height: opts.Height,
 		loop:   doLoop,
@@ -239,11 +256,11 @@ func (s *Scene) Close() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sess == nil {
+	if s.rend == nil {
 		return nil
 	}
-	err := s.sess.Close()
-	s.sess = nil
+	err := s.rend.Close()
+	s.rend = nil
 	return err
 }
 
@@ -301,7 +318,7 @@ func (s *Scene) Image(f motion.Frame, opts ...DrawOptions) (core.ImageSource, er
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sess == nil {
+	if s.rend == nil {
 		return core.ImageSource{}, errors.New("stage3d: scene is closed")
 	}
 
@@ -332,8 +349,8 @@ func (s *Scene) Image(f motion.Frame, opts ...DrawOptions) (core.ImageSource, er
 		return core.ImageSource{}, err
 	}
 
-	rgba, _, err := s.sess.Render(cam)
-	if err != nil && (!kiln.IsEmptyRender(err) || rgba == nil) {
+	rgba, err := s.rend.Render(cam)
+	if err != nil {
 		return core.ImageSource{}, fmt.Errorf("stage3d: render: %w", err)
 	}
 
@@ -386,7 +403,7 @@ func (s *Scene) resolveCamera(poseTime time.Duration, o DrawOptions) (*kiln.Came
 	}
 	aspect := float32(s.width) / float32(s.height)
 	if o.Orbit != nil {
-		bounds, ok, err := s.sc.Bounds(o.Orbit.Target)
+		bounds, ok, err := s.targetBoundsLocked(o.Orbit.Target)
 		if err != nil {
 			return nil, fmt.Errorf("stage3d: bounds %q: %w", o.Orbit.Target, err)
 		}
@@ -404,11 +421,30 @@ func (s *Scene) resolveCamera(poseTime time.Duration, o DrawOptions) (*kiln.Came
 			return cam, nil
 		}
 	}
-	cam, ok := s.sess.Camera()
+	cam, ok := s.rend.Camera()
 	if !ok {
 		return nil, errors.New("stage3d: scene has no active camera")
 	}
 	return cam, nil
+}
+
+func (s *Scene) targetBoundsLocked(target string) (kiln.AABB, bool, error) {
+	if s.cs == nil {
+		if cb, hit := s.boundsCache[target]; hit {
+			return cb.aabb, cb.ok, nil
+		}
+	}
+	bounds, ok, err := s.sc.Bounds(target)
+	if err != nil {
+		return kiln.AABB{}, false, err
+	}
+	if s.cs == nil {
+		if s.boundsCache == nil {
+			s.boundsCache = make(map[string]cachedBounds)
+		}
+		s.boundsCache[target] = cachedBounds{aabb: bounds, ok: ok}
+	}
+	return bounds, ok, nil
 }
 
 func (o Options) sceneOptions() kiln.SceneOptions {
