@@ -82,8 +82,7 @@ const (
 // starts are the frames the scenes start on.
 var starts = []int{0, 110, 230, 350, 470, 590}
 
-// series is the six scenes, each drifting up and out as the next rises
-// in.
+// series is the six scenes joined by GPU-composited transitions.
 func series(sound *audio.Sound, say locales.Messages) motion.Series {
 	in := func(scene func(*core.Drawing, motion.Frame, locales.Messages)) func(*core.Drawing, motion.Frame) {
 		return func(d *core.Drawing, f motion.Frame) { scene(d, f, say) }
@@ -96,29 +95,20 @@ func series(sound *audio.Sound, say locales.Messages) motion.Series {
 		{Frames: 2*bar + overlap, Draw: in(features)},
 		{Frames: 3*bar + overlap/2, Draw: in(ending)},
 	}
-	var transitions []motion.Transition
-	for range len(scenes) - 1 {
-		transitions = append(transitions, motion.Transition{
-			Frames: overlap, Timing: motion.LinearTiming(easeInOut), Present: drift(),
-		})
+	presents := []motion.Presentation{
+		motion.BlurFade(18),
+		motion.Cube(motion.FromRight),
+		motion.SoftWipe(motion.FromBottom, 0.2),
+		motion.Flip(motion.FromLeft),
+		motion.Iris(0.12),
+	}
+	transitions := make([]motion.Transition, len(presents))
+	for i, present := range presents {
+		transitions[i] = motion.Transition{
+			Frames: overlap, Timing: motion.LinearTiming(easeInOut), Present: present,
+		}
 	}
 	return motion.Series{Scenes: scenes, Transitions: transitions}
-}
-
-// drift is the transition: the leaving scene fades as it drifts up, and
-// the entering one rises in once it has gone, its parts after it one by
-// one, so that neither covers the frame and their words never mix.
-func drift() motion.Presentation {
-	return func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer) {
-		out := motion.Interpolate(p, []float64{0, 0.45}, []float64{1, 0})
-		in := motion.Interpolate(p, []float64{0.3, 0.6}, []float64{0, 1})
-		d.Save().Translate(0, -36*float32(p))
-		leaving(d, out)
-		d.Restore()
-		d.Save().Translate(0, 36*float32(1-p))
-		entering(d, in)
-		d.Restore()
-	}
 }
 
 // look is a scene's backdrop: a vertical gradient and two soft glows.

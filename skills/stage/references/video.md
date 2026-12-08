@@ -59,14 +59,14 @@ s := motion.Series{
 ```
 
 Built-in presentations:
-- `motion.Fade()`
-- `motion.Slide(edge)` / `motion.Wipe(edge)` with `motion.FromLeft`, `motion.FromRight`, `motion.FromTop`, `motion.FromBottom`
-- `motion.Zoom()`
-- `motion.ClockWipe()`
-- Custom `motion.Presentation`: `func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer)`.
+- **Basic & color:** `motion.Fade()` (offscreen whole-scene cross-fade), `motion.DipTo(color)`
+- **Wipes & geometry:** `motion.Slide(edge)`, `motion.Wipe(edge)`, `motion.SoftWipe(edge, feather)`, `motion.Iris(feather)`, `motion.Blinds(edge, count)`, `motion.Zoom()`, `motion.ClockWipe()` (`motion.FromLeft`, `motion.FromRight`, `motion.FromTop`, `motion.FromBottom`)
+- **Motion & blur:** `motion.BlurFade(radius)`, `motion.WhipPan(edge)`, `motion.ZoomBlur()`
+- **3D:** `motion.Flip(edge)`, `motion.Cube(edge)`, `motion.Doorway()`
+- **Stylized:** `motion.Dissolve(scale)`, `motion.Ripple()`, `motion.Swirl()`, `motion.Glitch()`, `motion.Pixelate(maxBlock)`
+- **Custom WGSL shader:** `motion.ShaderTransition(body, params...)` defining `fn transition(uv: vec2<f32>, p: f32) -> vec4<f32>` with `sampleFrom(uv)`, `sampleTo(uv)`, `u.size`, `u.params0`, `u.params1`
+- **Custom 2D:** `motion.Presentation` (`func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer)`)
 - A `Transition` with `Frames: 0` (or missing) hard-cuts.
-
-**Caveat:** `Fade` multiplies each shape's alpha inside the scene rather than compositing into an offscreen group, so overlapping shapes inside a fading scene show through each other. Wrap cards with shadows in `f.Picture` so they fade as a single unit, or write a custom `Presentation` that separates leaving/entering timing.
 
 ## Shapes and Path Morphing
 

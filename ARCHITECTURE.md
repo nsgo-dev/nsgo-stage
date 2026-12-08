@@ -14,7 +14,7 @@ Paths without a module are under `motion/`.
 | --- | --- |
 | `composition.go` | `Composition`, its validation and its size in points |
 | `frame.go`, `interpolate.go`, `spring.go` | `Frame` and the time helpers a composition reads: interpolation, springs, sequences, loops |
-| `transition.go` | `Series` of scenes, the transitions between them and their timings |
+| `transition.go`, `transition_shaders.go` | `Series` of scenes, their timings, 2D/3D and WGSL transitions |
 | `shapes.go`, `paths.go` | Shapes as `core.Path`s, and morphing between paths; NSGo measures and trims them |
 | `noise.go` | Seeded noise and random numbers |
 | `captions.go` | Captions from SRT, WebVTT or word timings, grouped into pages, and what shows at a time |
@@ -62,7 +62,7 @@ Paths without a module are under `motion/`.
 - Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
-- A transition fades a scene by multiplying the alphas the scene records, since `core.Drawing` has no layers to fade as one: overlapping shapes of a fading scene show through each other.
+- Built-in GPU transitions (including `Fade`, blur, 3D and WGSL transitions) composite each scene into its own transparent offscreen target before blending, so overlapping shapes within a scene fade as one; custom 2D `Layer` calls still multiply alphas recorded in `core.Drawing`.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
 - A video, GIF or audio file appears only when it is whole. Each is written under a temporary name and renamed once done; what `mediafile` encodes it writes so itself, and the writer is aborted on an error or a canceled context.
 - GIF and WAV are encoded in Go because they need no codec; AAC and MP3 go through `mediafile`. Each output picks its format from the path's extension, so a program chooses one by naming the file.
@@ -71,7 +71,7 @@ Paths without a module are under `motion/`.
 
 **Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Frames and the preview draw text with geometric precision rather than snapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump and slip off their outlines. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order.
 
-A frame that draws pictures or effects is composited instead. A worker splits each sample's drawing at the pictures a transform, alpha and tint alone place, and at each backdrop blur, Liquid Glass surface or 3D-transformed image. What is drawn between them rasterizes only in the box it covers, joining the next run where either misses the pictures between. The worker's GPU renderer (falling back to `gpu.SoftwareRenderer` when a frame uses effects without a hardware GPU) layers pictures, runs separable blur, Liquid Glass and perspective-correct 3D passes in order, averages the samples and reads the frame back.
+A frame that draws pictures, effects or GPU transitions is composited instead. A worker splits each sample's drawing at the pictures a transform, alpha and tint alone place, and at each backdrop blur, Liquid Glass surface, 3D-transformed image or offscreen scene transition. What is drawn between them rasterizes only in the box it covers, joining the next run where either misses the pictures between. The worker's GPU renderer (falling back to `gpu.SoftwareRenderer` when a frame uses effects without a hardware GPU) layers pictures, renders offscreen transition scenes, runs separable blur, Liquid Glass, 3D and WGSL transition passes in order, averages the samples and reads the frame back.
 
 A picture under a clip or shadow rasterizes with what is around it, and a drawing that clears or blends otherwise rasterizes whole. Each picture rasterizes once, on the first worker to need it, and is forgotten once no frame has drawn it for a while.
 
