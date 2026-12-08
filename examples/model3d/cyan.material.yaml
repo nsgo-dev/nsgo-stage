@@ -1,0 +1,6 @@
+type: material
+version: 1
+name: Cyan
+baseColor: '#58b8ff'
+metallic: 0.72
+roughness: 0.18

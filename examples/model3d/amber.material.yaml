@@ -1,0 +1,6 @@
+type: material
+version: 1
+name: Amber
+baseColor: '#ff9e5e'
+metallic: 0.22
+roughness: 0.16

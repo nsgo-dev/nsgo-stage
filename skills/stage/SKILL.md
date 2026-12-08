@@ -9,6 +9,7 @@ NSGo Stage turns Go compositions into video (`motion`) and its sound (`audio`), 
 
 - `motion` draws each frame into an NSGo `core.Drawing` from a `motion.Frame`, then renders to MP4/MOV/WebM, PNG/JPEG sequences, GIF, a single `*image.RGBA` still, or an NSGo `Player` preview.
 - `audio` writes each bar of music into an `audio.Sheet` from an `audio.Bar`, rendered in pure Go using the built-in GeneralUser GS SoundFont, a custom SF2 file, or `audio/synth` instruments, to WAV/AAC/MP3 or an in-memory `*audio.Sound`.
+- `stage3d` (optional module, `github.com/nsgo-dev/nsgo-stage/stage3d`) wraps Kiln (`github.com/nsgo-dev/kiln-app/apps/kiln/pkg/kiln`) to load `*.scene.yaml`, standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations before rendering and draw deterministic, transparent-background 3D frames into `motion.Composition.Draw` (with programmatic `Orbit` or `kiln.Camera` control).
 
 ## Install and inspect source
 

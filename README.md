@@ -31,6 +31,7 @@
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion
 go get github.com/nsgo-dev/nsgo-stage/audio
+go get github.com/nsgo-dev/nsgo-stage/stage3d # optional: headless 3D models & scenes via Kiln
 ```
 
 `motion` renders video through NSGo's windowless canvas on macOS, Windows or Linux. It encodes video files with [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg libraries: `nsgo build` ships them, and during development they load from `NSGO_MEDIA_FFMPEG` or Homebrew (`brew install ffmpeg`). `audio` is pure Go and needs FFmpeg only to read audio files or write AAC or MP3.
@@ -123,16 +124,17 @@ From `examples`, each renders into `dist/`:
 
 - `go run ./hello`: a title card with a chord swelling under it.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
+- `go run ./model3d`: a headless 3D scene rendered via `stage3d` and [Kiln](https://github.com/nsgo-dev/kiln-app), composited with a transparent background over a gradient and Liquid Glass card.
 - `go run ./launch`: NSGo Stage's launch film, [six scenes](examples/launch/scenes.go) over a [soundtrack](examples/launch/music.go) of eight instruments, in each language of its [NSGo catalogs](examples/launch/locales).
 
 ## Development
 
-A `go.work` joins the `motion`, `audio` and `examples` modules, so from the repository root:
+A `go.work` joins the `motion`, `audio`, `stage3d` and `examples` modules, so from the repository root:
 
 ```sh
-go build ./motion/... ./audio/... ./examples/...
-go test ./motion/... ./audio/... ./examples/...
-go vet ./motion/... ./audio/... ./examples/...
+go build ./motion/... ./audio/... ./stage3d/... ./examples/...
+go test ./motion/... ./audio/... ./stage3d/... ./examples/...
+go vet ./motion/... ./audio/... ./stage3d/... ./examples/...
 ```
 
 Video tests render frames without a window and need macOS, Windows or Linux. Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing code and [AGENTS.md](AGENTS.md) before working with an Agent.

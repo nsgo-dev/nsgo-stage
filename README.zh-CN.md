@@ -31,6 +31,7 @@
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion
 go get github.com/nsgo-dev/nsgo-stage/audio
+go get github.com/nsgo-dev/nsgo-stage/stage3d # 可选：通过 Kiln 无窗口渲染 3D 模型与场景
 ```
 
 `motion` 通过 NSGo 的无窗口画布渲染视频，支持 macOS、Windows 和 Linux。它用 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 的 FFmpeg 库编码视频文件：`nsgo build` 会随应用附带这些库，开发时从 `NSGO_MEDIA_FFMPEG` 或 Homebrew（`brew install ffmpeg`）加载。`audio` 是纯 Go 实现，只有读取音频文件或写出 AAC、MP3 时才需要 FFmpeg。
@@ -123,16 +124,17 @@ func main() {
 
 - `go run ./hello`：一张标题卡，下面有一个渐强的和弦。
 - `go run ./rain`：一首分[段落](examples/rain/main.go)写成的视频钢琴配乐。
+- `go run ./model3d`：用 `stage3d` 和 [Kiln](https://github.com/nsgo-dev/kiln-app) 无窗口渲染的 3D 场景，以透明背景叠加在渐变和液态玻璃卡片之上。
 - `go run ./launch`：NSGo Stage 的首发宣传片，[六个场景](examples/launch/scenes.go)配上八件乐器演奏的[配乐](examples/launch/music.go)，按 [NSGo 语言目录](examples/launch/locales)的每种语言各出一个文件。
 
 ## 开发
 
-`go.work` 把 `motion`、`audio` 和 `examples` 三个模块连在一起，所以在存储库根目录：
+`go.work` 把 `motion`、`audio`、`stage3d` 和 `examples` 四个模块连在一起，所以在存储库根目录：
 
 ```sh
-go build ./motion/... ./audio/... ./examples/...
-go test ./motion/... ./audio/... ./examples/...
-go vet ./motion/... ./audio/... ./examples/...
+go build ./motion/... ./audio/... ./stage3d/... ./examples/...
+go test ./motion/... ./audio/... ./stage3d/... ./examples/...
+go vet ./motion/... ./audio/... ./stage3d/... ./examples/...
 ```
 
 视频测试不开窗口渲染帧，需要 macOS、Windows 或 Linux。改代码前读 [ARCHITECTURE.md](ARCHITECTURE.md)，和 Agent 协作前读 [AGENTS.md](AGENTS.md)。
