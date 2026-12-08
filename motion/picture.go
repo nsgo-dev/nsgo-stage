@@ -34,7 +34,7 @@ func (f Frame) Picture(w, h float32, draw func(d *core.Drawing)) core.ImageSourc
 	}
 	src, err := pics.add(w, h, draw)
 	if err != nil {
-		f.fail(fmt.Errorf("motion: picture at %v: %w", f.Time(), err))
+		f.Fail(fmt.Errorf("motion: picture at %v: %w", f.Time(), err))
 	}
 	return src
 }

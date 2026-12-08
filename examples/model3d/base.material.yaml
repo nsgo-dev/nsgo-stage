@@ -1,0 +1,6 @@
+type: material
+version: 1
+name: Base
+baseColor: '#2a3852'
+metallic: 0.35
+roughness: 0.28

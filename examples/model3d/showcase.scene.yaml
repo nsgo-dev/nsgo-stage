@@ -1,0 +1,53 @@
+version: 4
+name: Stage3DShowcase
+environment:
+  sky:
+    kind: gradient
+  ambientIntensity: 0.45
+layers:
+  - name: main
+    objects:
+      - id: cam
+        y: 0.8
+        posZ: 3.8
+        camera:
+          fov: 38
+          current: true
+      - id: key_light
+        rotX: -0.75
+        rotY: 0.55
+        light:
+          kind: directional
+          intensity: 3.0
+      - id: pedestal
+        y: 0.1
+        scaleX: 1.4
+        scaleY: 0.2
+        scaleZ: 1.4
+        mesh: cylinder
+        material: base.material.yaml
+      - id: frame_a
+        y: 0.95
+        rotX: 0.45
+        rotZ: 0.35
+        scaleX: 1.0
+        scaleY: 0.22
+        scaleZ: 1.0
+        mesh: box
+        material: cyan.material.yaml
+      - id: frame_b
+        y: 0.95
+        rotX: -0.45
+        rotZ: -0.35
+        scaleX: 0.22
+        scaleY: 1.05
+        scaleZ: 0.22
+        mesh: capsule
+        material: cyan.material.yaml
+      - id: core_gem
+        y: 0.95
+        scaleX: 0.56
+        scaleY: 0.56
+        scaleZ: 0.56
+        mesh: sphere
+        material: amber.material.yaml

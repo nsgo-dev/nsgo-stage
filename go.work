@@ -4,4 +4,5 @@ use (
 	./examples
 	./motion
 	./audio
+	./stage3d
 )

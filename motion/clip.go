@@ -105,7 +105,7 @@ func (f Frame) Clip(d *core.Drawing, c *Clip, x, y, w, h float32, opts ...ClipOp
 	}
 	img, err := c.picture(c.at(seconds(f.Seconds()), o))
 	if err != nil {
-		f.fail(fmt.Errorf("motion: clip at %v: %w", f.Time(), err))
+		f.Fail(fmt.Errorf("motion: clip at %v: %w", f.Time(), err))
 		return
 	}
 	d.DrawImageIn(img, x, y, w, h)

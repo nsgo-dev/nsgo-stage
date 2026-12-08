@@ -1,6 +1,6 @@
 # NSGo Stage architecture
 
-NSGo Stage turns compositions written in Go into video and its sound, as two Go modules, with their examples in a third, joined by `go.work`.
+NSGo Stage turns compositions written in Go into video, its sound, and optional headless 3D renders, as three Go modules (`motion`, `audio`, `stage3d`), with their examples in a fourth, joined by `go.work`.
 
 A video composition (`motion`) draws each frame into a `core.Drawing` from a `Frame` that holds the frame's time; NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them, and the same composition plays in a window through `Player`. An audio composition (`audio`) writes each bar of music into a `Sheet` from a `Bar` that holds the bar's place; a pure-Go engine renders the score, playing a SoundFont's samples and synthesized voices.
 
@@ -38,7 +38,8 @@ Paths without a module are under `motion/`.
 | `audio/synth` | The synthesizer's public parts and its instruments' models: hammered, plucked and bowed strings, winds, choirs and struck modes |
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
 | `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb, warmth filter and limiter, and the loop, timed and natural endings |
-| `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece and the launch film |
+| `stage3d` | Optional module wrapping [Kiln](https://github.com/nsgo-dev/kiln-app)'s public Go API (`pkg/kiln`) to render `*.scene.yaml`, standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations into `motion` frames with transparent backgrounds and programmatic camera orbits |
+| `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece, a 3D showcase and the launch film |
 | `skills/stage` | Agent skill and references for creating videos and music with NSGo Stage |
 
 ## Boundaries
@@ -50,7 +51,7 @@ Paths without a module are under `motion/`.
 - A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
 - A bar depends only on its `Bar`, as a frame does on its `Frame`. Bars are recorded once in order today, but a composition must not rely on that, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
 - Humanizing is applied to the recorded score with `Composition.Seed`, after every bar, so a bar's own randomness comes from `Bar.Rand` and the same composition always renders the same samples.
-- Import only NSGo's public packages and nsgo-media's public packages. Never import nsgo-game or an `internal` package of either.
+- Import only NSGo's public packages and nsgo-media's public packages in `motion` and `audio`. Never import nsgo-game or an `internal` package of either there; headless 3D rendering lives in the separate `stage3d` module, which imports Kiln's public `pkg/kiln` API and `motion`.
 - Never bind FFmpeg here. Encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
 - A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything.

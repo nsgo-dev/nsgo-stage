@@ -31,9 +31,11 @@ type Frame struct {
 	effects *effects
 }
 
-// fail records an error drawing the frame.
-func (f Frame) fail(err error) {
-	if f.err != nil && *f.err == nil {
+// Fail records an error drawing the frame, stopping the render with it.
+// External frame sources such as 3D renderers call Fail when a frame cannot
+// be produced.
+func (f Frame) Fail(err error) {
+	if err != nil && f.err != nil && *f.err == nil {
 		*f.err = err
 	}
 }
