@@ -404,6 +404,131 @@ func (v *sf2Voice) renderSample() (float64, float64) {
 	return out * v.gainL, out * v.gainR
 }
 
+// renderBlock accumulates up to n samples of v into dryL/dryR (and wetL/wetR
+// when revSend > 0) with track gain (trGainL, trGainR), avoiding per-sample
+// interface dispatch and bounds/modulo overhead on the interior of the sample.
+func (v *sf2Voice) renderBlock(n int, dryL, dryR, wetL, wetR []float64, trGainL, trGainR, revSend float64) {
+	if v.finished || !v.env.Active() {
+		v.finished = true
+		return
+	}
+	data := v.data
+	start := v.start
+	end := v.end
+	startLoop := v.startLoop
+	endLoop := v.endLoop
+	loopLen := float64(endLoop - startLoop)
+	endLoopF := float64(endLoop)
+	looping := v.loopingNow()
+	limit := end
+	if looping {
+		limit = endLoop
+	}
+	safeLo := start + 1
+	safeHi := limit - 2
+
+	gL := v.gainL * trGainL
+	gR := v.gainR * trGainR
+	wL := gL * revSend
+	wR := gR * revSend
+	hasWet := revSend > 0
+
+	pos := v.pos
+	phaseInc := v.phaseInc
+	lfoGain := v.lfoGain
+	wrapped := v.wrapped
+	modulated := v.modulated
+
+	fltEnabled := v.filter.enabled
+	b0, b1, b2 := v.filter.b0, v.filter.b1, v.filter.b2
+	a1, a2 := v.filter.a1, v.filter.a2
+	x1, x2 := v.filter.x1, v.filter.x2
+	y1, y2 := v.filter.y1, v.filter.y2
+
+	for i := range n {
+		if modulated {
+			v.modEnvLevel = v.modEnv.Next()
+			if v.tick%sf2ModBlock == 0 {
+				v.filter.x1, v.filter.x2, v.filter.y1, v.filter.y2 = x1, x2, y1, y2
+				v.modulate()
+				phaseInc = v.phaseInc
+				lfoGain = v.lfoGain
+				if fltEnabled {
+					b0, b1, b2 = v.filter.b0, v.filter.b1, v.filter.b2
+					a1, a2 = v.filter.a1, v.filter.a2
+				}
+			}
+			v.tick++
+		}
+		if looping && pos >= endLoopF {
+			pos -= loopLen
+			if pos >= endLoopF {
+				pos = float64(startLoop) + math.Mod(pos-float64(startLoop), loopLen)
+			}
+			wrapped = true
+		}
+		i0 := int(pos)
+		if i0 >= end {
+			v.finished = true
+			break
+		}
+		frac := pos - float64(i0)
+		var sy0, sy1, sy2, sy3 float64
+		if i0 >= safeLo && i0 < safeHi {
+			sy0 = float64(data[i0-1])
+			sy1 = float64(data[i0])
+			sy2 = float64(data[i0+1])
+			sy3 = float64(data[i0+2])
+		} else {
+			v.wrapped = wrapped
+			sy0 = v.sampleAt(i0-1, looping)
+			sy1 = v.sampleAt(i0, looping)
+			sy2 = v.sampleAt(i0+1, looping)
+			sy3 = v.sampleAt(i0+2, looping)
+		}
+
+		c0 := sy1
+		c1 := 0.5 * (sy2 - sy0)
+		c2 := sy0 - 2.5*sy1 + 2.0*sy2 - 0.5*sy3
+		c3 := 0.5*(sy3-sy0) + 1.5*(sy1-sy2)
+		s := ((c3*frac+c2)*frac+c1)*frac + c0
+
+		if fltEnabled {
+			y := b0*s + b1*x1 + b2*x2 - a1*y1 - a2*y2
+			x2, x1 = x1, s
+			y2, y1 = y1, y
+			s = y
+		}
+
+		envVal := v.env.Next()
+		out := s * envVal * lfoGain
+		dryL[i] += out * gL
+		dryR[i] += out * gR
+		if hasWet {
+			wetL[i] += out * wL
+			wetR[i] += out * wR
+		}
+
+		pos += phaseInc
+		if looping && pos >= endLoopF {
+			pos -= loopLen
+			if pos >= endLoopF {
+				pos = float64(startLoop) + math.Mod(pos-float64(startLoop), loopLen)
+			}
+			wrapped = true
+		}
+
+		if !v.env.Active() {
+			v.finished = true
+			break
+		}
+	}
+
+	v.pos = pos
+	v.wrapped = wrapped
+	v.filter.x1, v.filter.x2, v.filter.y1, v.filter.y2 = x1, x2, y1, y2
+}
+
 // sf2Gain makes up the 4 dB a channel's resting volume of 100 takes off
 // every SoundFont note, so that samples play about as loud as the
 // synthesized instruments a piece was mixed for.

@@ -416,3 +416,61 @@ func TestPlayerWithEffects(t *testing.T) {
 		t.Fatal("player preview with effects did not composite into an image")
 	}
 }
+
+func TestGlassAndBackdropBlurInsideTransition(t *testing.T) {
+	needRenderer(t)
+	s := Series{
+		Scenes: []Scene{
+			{
+				Frames: 10,
+				Draw: func(d *core.Drawing, f Frame) {
+					f.Glass(d, 20, 20, 60, 40, Glass{
+						Effect:       core.GlassRegular,
+						CornerRadius: 12,
+						Tint:         core.RGBA(0xffffff, 0.3),
+					})
+					f.BackdropBlur(d, 100, 20, 60, 40, BackdropBlur{
+						Radius:       8,
+						CornerRadius: 12,
+					})
+				},
+			},
+			{
+				Frames: 10,
+				Draw:   func(d *core.Drawing, f Frame) {},
+			},
+		},
+		Transitions: []Transition{
+			{Frames: 6, Timing: LinearTiming(), Present: BlurFade(6)},
+		},
+	}
+	comp := Composition{
+		Width: 180, Height: 80, Frames: s.Frames(),
+		Background: core.RGB(0xf8f0ff),
+		Draw: func(d *core.Drawing, f Frame) {
+			d.SetFillColor(core.RGB(0xf8f0ff)).FillRect(0, 0, 180, 80)
+			s.Draw(d, f)
+		},
+	}
+	// Frame 2 is before the transition; frame 5 is near the start of the transition.
+	before, err := Still(comp, 2, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	during, err := Still(comp, 5, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Glass pill center (50, 40) must remain bright during the transition rather
+	// than sampling transparent black from the offscreen transition target.
+	bg := before.RGBAAt(50, 40)
+	dg := during.RGBAAt(50, 40)
+	if dg.R < 220 || dg.G < 220 || dg.B < 220 {
+		t.Fatalf("glass during transition = %v (before = %v), want bright glass without darkening", dg, bg)
+	}
+	// BackdropBlur center (130, 40) must likewise sample the bright parent backdrop.
+	db := during.RGBAAt(130, 40)
+	if db.R < 220 || db.G < 220 || db.B < 220 {
+		t.Fatalf("backdrop blur during transition = %v, want bright parent backdrop", db)
+	}
+}
