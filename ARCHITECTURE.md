@@ -38,6 +38,7 @@ Paths without a module are under `motion/`.
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
 | `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb, warmth filter and limiter, and the loop, timed and natural endings |
 | `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece and the launch film |
+| `skills/stage` | Agent skill and references for creating videos and music with NSGo Stage |
 
 ## Boundaries
 
