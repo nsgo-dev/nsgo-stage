@@ -108,7 +108,7 @@ func main() {
 
 ## Make your own video
 
-Open your project's workspace and give an Agent a prompt like this one:
+Coding agents learn NSGo Stage from its skill, `bunx skills add nsgo-dev/nsgo-stage`. Open your project's workspace and give an Agent a prompt like this one:
 
 ```text
 Use NSGo Stage (github.com/nsgo-dev/nsgo-stage) as the tool to make a promotional video for the project in this workspace, not for NSGo Stage: 5:7 portrait, about 30 seconds, in English and Chinese.

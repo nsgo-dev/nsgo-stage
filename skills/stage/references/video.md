@@ -1,0 +1,150 @@
+# Video Reference (`motion`)
+
+Import `"github.com/nsgo-dev/nsgo-stage/motion"` and `"github.com/nsgo-dev/nsgo/core"`.
+
+## Composition
+
+```go
+comp := motion.Composition{
+    Width:       1920,              // Output pixels
+    Height:      1080,              // Output pixels
+    FPS:         30,                // 0 defaults to 30; 23.976, 29.97, 59.94 map to NTSC rates
+    Frames:      300,               // Total frame count
+    Scale:       2,                 // Pixels per point (0 => 1); Draw sees Width/Scale × Height/Scale
+    Background:  core.RGB(0x101418),// Filled before Draw (black when unset unless Transparent)
+    Transparent: false,             // Keep unpainted alpha in PNG, ProRes4444, VP9
+    MotionBlur:  motion.MotionBlur{Samples: 2, Shutter: 180}, // Off when Samples < 2; Shutter 0 => 180°
+    Sound:       sound,             // *audio.Sound from audio.Render or audio.OpenSound
+    Draw:        func(d *core.Drawing, f motion.Frame) { ... },
+}
+```
+
+- `comp.Size()` returns `core.Size` in points.
+- `comp.Validate()` checks dimensions, FPS, Frames, and Draw (`motion.ErrInvalidComposition`).
+
+## Frame and Time Helpers
+
+`Frame` holds `Index int`, `Exact float64` (fractional frame during motion blur), `Count int`, `FPS float64`, `Size core.Size`.
+
+- `f.Seconds() float64`, `f.Time() time.Duration`, `f.Progress() float64` (`0` to `1` across `Count`).
+- `f.Interpolate(in, out []float64, opts ...motion.Interpolation) float64`: piecewise mapping using `f.Exact`.
+  - `motion.Interpolation{Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeOut}, Left: motion.Clamp, Right: motion.Clamp}`.
+  - `Extrapolate` values: `motion.Clamp` (default), `motion.Extend`, `motion.Identity`.
+  - Package-level `motion.Interpolate(x, in, out, opts...)` maps any `x`.
+- `f.InterpolateColor(in []float64, out []core.Color, opts ...motion.Interpolation) core.Color` (and `motion.InterpolateColor`).
+- `f.Spring(c core.SpringConfig) float64` (and `motion.Spring(t, c)`): physics spring from `0` toward `1` starting at frame `0` of `f`.
+- `f.Sequence(from, count int, draw func(motion.Frame))`: runs `draw` only while `f` is inside `[from, from+count)` (`count == 0` runs to the end), passing a shifted `Frame` whose `Index` starts at `0`.
+- `f.Shift(from, count int) (motion.Frame, bool)`: same shift without a callback.
+- `f.Loop(n int) motion.Frame`: wraps `f` into a repeating cycle of `n` frames.
+- `f.Rand(seed uint64) *rand.Rand`: deterministic PRNG per frame/seed.
+- `motion.Random(seed uint64) float64` and `motion.NewNoise(seed uint64)` (`At2`, `At3`, `At4` returning `[-1, 1]`): deterministic simplex noise for organic motion.
+
+## Scenes and Transitions (`Series`)
+
+Join scenes with overlapping transitions:
+
+```go
+s := motion.Series{
+    Scenes: []motion.Scene{
+        {Frames: 130, Draw: drawCover},
+        {Frames: 140, Draw: drawFeatures},
+        {Frames: 190, Draw: drawEnding},
+    },
+    Transitions: []motion.Transition{
+        {Frames: 20, Timing: motion.LinearTiming(easeInOut), Present: motion.Fade()},
+        {Frames: 20, Timing: motion.SpringTiming(core.SpringConfig{Damping: 14}), Present: motion.Slide(motion.FromRight)},
+    },
+}
+// Use s.Frames() for Composition.Frames, and call s.Draw(d, f) inside Composition.Draw.
+```
+
+Built-in presentations:
+- `motion.Fade()`
+- `motion.Slide(edge)` / `motion.Wipe(edge)` with `motion.FromLeft`, `motion.FromRight`, `motion.FromTop`, `motion.FromBottom`
+- `motion.Zoom()`
+- `motion.ClockWipe()`
+- Custom `motion.Presentation`: `func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer)`.
+- A `Transition` with `Frames: 0` (or missing) hard-cuts.
+
+**Caveat:** `Fade` multiplies each shape's alpha inside the scene rather than compositing into an offscreen group, so overlapping shapes inside a fading scene show through each other. Wrap cards with shadows in `f.Picture` so they fade as a single unit, or write a custom `Presentation` that separates leaving/entering timing.
+
+## Shapes and Path Morphing
+
+All return `*core.Path` ready for `d.FillPath` / `d.StrokePath` (and NSGo path trimming/measurement):
+- `motion.RectPath(x, y, w, h, corner float32)`
+- `motion.CirclePath(cx, cy, r float32)`
+- `motion.EllipsePath(cx, cy, rx, ry float32)`
+- `motion.PolygonPath(cx, cy float32, sides int, radius, corner float32)`
+- `motion.StarPath(cx, cy float32, points int, outer, inner, corner float32)`
+- `motion.TrianglePath(cx, cy, side float32, dir motion.Direction, corner float32)` (`PointUp`, `PointRight`, `PointDown`, `PointLeft`)
+- `motion.PiePath(cx, cy, radius, from, to, corner float32)`
+- `motion.InterpolatePath(t float64, from, to *core.Path) *core.Path`: morph between any two paths.
+
+## Caching and GPU Compositing (`Frame.Picture`)
+
+```go
+img := f.Picture(w, h, func(d *core.Drawing) {
+    // Draw in [0, w] × [0, h] points; must depend only on what this closure draws.
+})
+d.DrawImage(img, x, y)
+```
+
+- Pictures are keyed by the recorded drawing ops, rasterized once per worker, and composited on the GPU when placed with transform, alpha, and tint alone.
+- A picture fades as one layer (alpha multiplies its pixels), preventing a translucent card from revealing its own drop shadow.
+- Leave margin around shadowed shapes inside the `w × h` picture box so shadows are not clipped.
+- A picture drawn inside a clip or outer shadow falls back to CPU rasterization with its surroundings.
+
+## Text and Fonts
+
+- Frames use NSGo's `PlatformTextEngine` with geometric glyph precision (no pixel snapping jitter during motion).
+- Measure text inside `Draw` with `d.MeasureText(s, font)` and `d.TextMetrics(s, font)` (`Width`, `Ascent`, `Descent`).
+- Load custom TTF/OTF fonts **before** rendering with `motion.RegisterFont(fontBytes)`. Calling it during a render returns `motion.ErrRendering`.
+
+## Video Clips (`Clip`)
+
+```go
+clip, err := motion.OpenClip("footage.mp4") // Open before rendering
+defer clip.Close()
+
+// Inside Draw:
+f.Clip(d, clip, x, y, w, h, motion.ClipOptions{
+    Start: 2 * time.Second,
+    Loop:  true,
+})
+```
+
+- `clip.Duration()`, `clip.Size() (width, height int)`.
+- A clip's audio is not played automatically; decode it with `audio.OpenSound("footage.mp4")` and place it on a `Sheet` with `s.Play`.
+
+## Captions and Subtitles
+
+```go
+cues, err := motion.ParseSRT(srtBytes) // or motion.ParseVTT(vttBytes)
+// Or construct []motion.Caption{{Text: " Hello", Start: ..., End: ...}} from word timings.
+
+pages := motion.PagesByWidth(cues, maxWidth, font) // Also PagesByCount(words, n), PagesByDuration(words, d)
+// Inside Draw:
+if idx := motion.PageAt(pages, f.Time()); idx >= 0 {
+    page := pages[idx]
+    activeWord := page.WordAt(f.Time())
+    // Render page.Text() or highlight page.Words[activeWord]
+}
+```
+
+- Parse and page captions **before** rendering. `PagesByWidth` uses the same text engine and registered fonts as frames.
+- `motion.CaptionAt(captions, f.Time())` finds the active cue directly.
+
+## Outputs and Preview
+
+All file writers write atomically (temporary file renamed on completion).
+
+- **Video:** `motion.Video(ctx, comp, "dist/out.mp4", opts)` — format picked by extension (`.mp4`, `.mov`, `.webm`).
+  - `opts.Codec`: `motion.H264` (default for MP4/MOV), `motion.HEVC`, `motion.ProRes`, `motion.ProRes4444` (alpha), `motion.VP9` (default for WebM, supports alpha).
+  - `opts.Bitrate` or `opts.Quality` (1–100), `opts.AudioBitrate`.
+- **Single key frame:** `img, err := motion.Still(comp, frameIndex, opts)` returns `*image.RGBA`.
+- **Image sequence:** `motion.Images(ctx, comp, "frames/%04d.png", opts)` (`.png`, `.jpg`/`.jpeg` with `opts.Quality`).
+- **Animated GIF:** `motion.GIF(ctx, comp, "dist/out.gif", opts)` (`opts.Palette`, `opts.Plays`).
+- **Custom consumer:** `motion.Frames(ctx, comp, opts, func(index int, img *image.RGBA) error { ... })`.
+- **Partial range:** `opts.From`, `opts.To` (exclusive; `0` = end), `opts.Workers` (`0` = CPU count).
+- **Progress bar:** `opts.Progress = motion.ProgressBar(os.Stdout)`.
+- **Window preview (NSGo app):** `player := motion.NewPlayer(cx, comp)` with `player.Canvas()`, `player.Play()`, `player.Pause()`, `player.Seek(i)`, `player.Frame()`, `player.Playing()`.

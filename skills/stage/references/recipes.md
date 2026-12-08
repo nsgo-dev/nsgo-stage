@@ -1,0 +1,120 @@
+# Recipes & Pitfalls
+
+Battle-tested patterns from `examples/launch`, `examples/rain`, and `examples/hello`.
+
+## 1. Inspect key frames with `motion.Still` before full video renders
+
+Full video rendering takes much longer than checking single frames. Add a `-stills` flag (or helper test) that renders 4–8 representative frames to PNG and inspect them visually before running `motion.Video`:
+
+```go
+func saveStill(comp motion.Composition, frame int, path string) error {
+	img, err := motion.Still(comp, frame, motion.Options{})
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, img)
+}
+```
+
+Check:
+- Frame `0`: does the opening cover look complete as a thumbnail/poster?
+- Mid-scene frames: are titles, cards, code blocks, and captions well-margined with no overflow or clipping?
+- Mid-transition frames: do leaving and entering text blocks avoid colliding?
+- Final frame: does the CTA / URL / QR code read cleanly?
+
+## 2. Align scene transitions to musical bar lines
+
+Pick a tempo where one bar is an exact integer number of frames:
+- 120 BPM in 4/4 = 2.0 s/bar = 60 frames/bar at 30 FPS (120 frames at 60 FPS).
+- 90 BPM in 4/4 = 2.667 s/bar = 80 frames/bar at 30 FPS.
+- 150 BPM in 4/4 = 1.6 s/bar = 48 frames/bar at 30 FPS.
+
+With `motion.Series`, transitions overlap adjacent scenes by `overlap` frames. To place the **midpoint** of every transition right on a bar line:
+- First scene: `N*bar + overlap/2` frames
+- Middle scenes: `N*bar + overlap` frames
+- Last scene: `N*bar + overlap/2` frames
+
+Total frames = `(sum of N) * bar`, matching the soundtrack's exact bar duration:
+```go
+length := time.Duration(series.Frames()) * time.Second / fps
+// Pass length to audio.Composition{Duration: length, FadeOut: ...}
+```
+
+## 3. Clean transitions without colliding text
+
+`motion.Fade()` fades both scenes simultaneously over the full overlap, so words from the leaving and entering scenes overlap at 50% opacity. Prefer a staggered custom `Presentation`:
+
+```go
+func drift() motion.Presentation {
+	return func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer) {
+		out := motion.Interpolate(p, []float64{0, 0.45}, []float64{1, 0})
+		in := motion.Interpolate(p, []float64{0.3, 0.6}, []float64{0, 1})
+		d.Save().Translate(0, -36*float32(p))
+		leaving(d, out)
+		d.Restore()
+		d.Save().Translate(0, 36*float32(1-p))
+		entering(d, in)
+		d.Restore()
+	}
+}
+```
+
+And stagger each scene's inner elements starting near `overlap/2` so they enter right as the bar line hits.
+
+## 4. Use `Frame.Picture` for cards, shadows, and crisp text
+
+- **Shadows on fading cards:** Drawing a shadowed rounded rect directly with `d.SetAlpha(a)` lets the shadow bleed through the translucent card fill. Draw the card + shadow into `f.Picture` with generous padding (`m = 48` points for blur 32) and draw the picture at `d.SetAlpha(a)`:
+  ```go
+  const m = 48
+  d.Save().SetAlpha(a)
+  d.DrawImage(f.Picture(w+2*m, h+2*m+12, func(d *core.Drawing) {
+      d.SetShadow(core.RGBA(0x2a2350, 0.09), 0, 12, 32).
+          SetFillColor(core.RGB(0xffffff)).
+          BeginPath().RoundRect(m, m, w, h, r).Fill()
+  }), x-m, y-m+14*(1-a))
+  d.Restore()
+  ```
+- **Static text blocks:** Draw unchanging text into its own `f.Picture` (without background) snapped to whole pixels (`math.Floor(v*scale)/scale`), so glyphs rasterize once and composite fast during fades and slides.
+- **Keep `f.Picture` pure:** Never vary what is drawn inside `f.Picture` on every frame (e.g., animated progress bars or waveforms), or every frame creates a new cache entry. Cache the static container and draw the moving part directly on top.
+
+## 5. Typography, CJK text, and centered pills
+
+- System fonts work out of the box, including CJK on macOS/Windows/Linux desktop installations. For brand fonts or portable builds, embed `.ttf`/`.otf` with `//go:embed` and call `motion.RegisterFont(data)` once in `main()` before rendering.
+- Center a pill vertically using `d.TextMetrics(s, ft)`:
+  ```go
+  m := d.TextMetrics(s, ft)
+  w := m.Width + 2*float32(ft.Size)
+  h := 2.2 * float32(ft.Size)
+  // Fill RoundRect(cx-w/2, cy-h/2, w, h, h/2), then draw text baseline at:
+  baselineY := cy + (m.Ascent-m.Descent)/2
+  ```
+- Measure multi-weight inline lines by summing `d.MeasureText(part, font)` for each segment so mixed bold/regular taglines stay centered in any language.
+
+## 6. Musical arrangement tips that sound natural
+
+- **Always voice-lead chord progressions** with `theory.VoiceLeadProgression(chords, theory.Note("D3"), theory.Note("A4"))` before `Render`; unvoiced root-position triads sound blocky.
+- **Keep `Humanize` subtle:** `Timing: 0.006–0.02`, `Velocity: 0.04–0.06`, `Roll: 0.02–0.03` on piano chords, `Accent: 0.05–0.08` on rhythm tracks.
+- **Give each track its own pan and reverb:** keep bass and kick centered with low reverb (`0.1–0.16`), spread accompaniment slightly left/right (`Pan: -0.2` to `+0.25`), and give melody/bells more reverb (`0.35–0.5`).
+- **Mark scene changes aurally:** trigger a subtle `audio.BellTree` or high `audio.Glockenspiel` note on the bar line where a new scene enters.
+- **Split left and right hands on piano** into two tracks (slightly panned left/right, different volumes and `Humanize`) for a richer solo piano sound (see `examples/rain/main.go`).
+- **Use `s.Pedal` with a small gap** (`b.Beats - 0.08`) before chord changes so harmonies do not blur together.
+
+## 7. Multi-language videos
+
+Render the soundtrack once, then loop over languages (using NSGo's `locales` catalogs or a struct of localized strings) and render one MP4 per language:
+- Check text widths in every language (especially English vs. Chinese/Japanese/German) with `motion.Still` so headlines and pills never clip.
+- Keep `sound` shared across all language renders; `audio.Render` only needs to run once.
+
+## 8. Common mistakes to avoid
+
+- Reading `time.Now()` or global `rand` inside `Draw` or `Compose` -> causes flicker across motion-blur samples and non-deterministic output.
+- Calling `motion.RegisterFont` inside `Draw` -> fails with `motion.ErrRendering`.
+- Drawing in pixel coordinates when `Scale: 2` -> everything appears twice as large and clipped off the bottom-right. Always use `f.Size.Width` and `f.Size.Height`.
+- Forgetting `os.MkdirAll(filepath.Dir(outPath), 0o755)` before `motion.Video` or `audio.Audio`.
+- Setting `Duration` on a looping audio composition (`Loop: true`) -> `Loop` ignores `Duration` and renders exactly `Bars`.
+- Putting large `MotionBlur.Samples` (e.g., 16) everywhere -> `Samples: 2` or `4` is usually smooth and much faster.

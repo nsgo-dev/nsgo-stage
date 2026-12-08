@@ -108,7 +108,7 @@ func main() {
 
 ## 制作自己的视频
 
-在你的项目工作区里，把这样的提示词交给 Agent：
+编码 Agent 可以通过技能学习 NSGo Stage：`bunx skills add nsgo-dev/nsgo-stage`。在你的项目工作区里，把这样的提示词交给 Agent：
 
 ```text
 用 NSGo Stage（github.com/nsgo-dev/nsgo-stage）作为工具，为当前工作区的项目（不是 NSGo Stage）制作一个宣传视频：5:7 竖版，30 秒左右，需要中文、英文两个版本。
