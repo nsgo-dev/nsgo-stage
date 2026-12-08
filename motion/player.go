@@ -124,7 +124,9 @@ func (p *Player) Canvas() core.Canvas {
 			fx := newEffects()
 			f.pics = p.pics
 			f.effects = fx
+			bindEffects(d, fx)
 			p.comp.Draw(d, f)
+			unbindEffects(d)
 			if len(fx.drawn) > 0 {
 				// Re-render through the GPU compositor so backdrop blur, Liquid Glass
 				// and 3D transforms appear in the preview window.
