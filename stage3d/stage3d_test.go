@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/nsgo-dev/kiln-app/apps/kiln/pkg/kiln"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo-stage/stage3d"
 	"github.com/nsgo-dev/nsgo/core"
@@ -257,6 +258,132 @@ func TestClosedSceneFailsMotionRender(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("expected error when drawing closed scene, got nil")
+	}
+}
+
+func TestHardwareParityWithSoftware(t *testing.T) {
+	fsys := fstest.MapFS{
+		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},
+	}
+	cases := []struct {
+		name string
+		opts stage3d.Options
+		sess kiln.SessionOptions
+	}{
+		{
+			name: "transparent_msaa1",
+			opts: stage3d.Options{Width: 64, Height: 64, MSAA: 1, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, MSAA: 1},
+		},
+		{
+			name: "transparent_msaa4",
+			opts: stage3d.Options{Width: 64, Height: 64, MSAA: 4, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, MSAA: 4},
+		},
+		{
+			name: "opaque_msaa1",
+			opts: stage3d.Options{Width: 64, Height: 64, Opaque: true, MSAA: 1, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: false, MSAA: 1},
+		},
+		{
+			name: "opaque_ss2",
+			opts: stage3d.Options{Width: 48, Height: 48, Opaque: true, MSAA: 1, SS: 2, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 48, Height: 48, Transparent: false, MSAA: 1, SS: 2},
+		},
+		{
+			name: "clay",
+			opts: stage3d.Options{Width: 64, Height: 64, Shading: kiln.ShadingClay, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, Shading: kiln.ShadingClay},
+		},
+	}
+
+	f := motion.Frame{Index: 0, Exact: 0, Count: 30, FPS: 30}
+	orbit := stage3d.DrawOptions{Orbit: &stage3d.Orbit{AzimuthDeg: 35, ElevationDeg: 22}}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, err := stage3d.OpenFS(fsys, "box.scene.yaml", tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sc.Close()
+
+			hwImg, err := sc.Image(f, orbit)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Render the exact same scene via Kiln's software renderer.
+			ksc, _, err := kiln.LoadSceneFS(fsys, "box.scene.yaml", kiln.SceneOptions{StudioLighting: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ksess, err := kiln.NewSession(ksc, tc.sess)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ksess.Close()
+
+			bounds, ok, err := ksc.Bounds("")
+			if err != nil || !ok {
+				t.Fatalf("bounds: ok=%v err=%v", ok, err)
+			}
+			cam := kiln.OrbitCamera(bounds, 35, 22, 0, 40, float32(tc.opts.Width)/float32(tc.opts.Height))
+			swImg, _, err := ksess.Render(cam)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if hwImg.Pixels.Bounds() != swImg.Bounds() {
+				t.Fatalf("bounds mismatch: hw=%v sw=%v", hwImg.Pixels.Bounds(), swImg.Bounds())
+			}
+
+			var sumDiff, total int64
+			var bigDiff int
+			b := swImg.Bounds()
+			for y := b.Min.Y; y < b.Max.Y; y++ {
+				for x := b.Min.X; x < b.Max.X; x++ {
+					d := diffRGBA(hwImg.Pixels.RGBAAt(x, y), swImg.RGBAAt(x, y))
+					sumDiff += int64(d)
+					total++
+					if d > 16 {
+						bigDiff++
+					}
+				}
+			}
+			meanDiff := float64(sumDiff) / float64(total)
+			// Hardware and software rasterizers can differ slightly along silhouette edges.
+			if meanDiff > 3.0 {
+				t.Errorf("mean pixel channel diff = %.2f (bigDiff=%d/%d), want <= 3.0", meanDiff, bigDiff, total)
+			}
+			if float64(bigDiff)/float64(total) > 0.05 {
+				t.Errorf("too many divergent pixels: %d/%d (%.1f%%)", bigDiff, total, 100*float64(bigDiff)/float64(total))
+			}
+		})
+	}
+}
+
+func TestFallbackLookdevShading(t *testing.T) {
+	fsys := fstest.MapFS{
+		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},
+	}
+	sc, err := stage3d.OpenFS(fsys, "box.scene.yaml", stage3d.Options{
+		Width:   48,
+		Height:  48,
+		Shading: kiln.ShadingMatcap,
+		Matcap:  kiln.MatcapClay,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+
+	img, err := sc.Image(motion.Frame{Index: 0, Count: 1, FPS: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Pixels == nil || img.Pixels.Bounds().Dx() != 48 || img.Pixels.Bounds().Dy() != 48 {
+		t.Fatalf("unexpected image bounds: %v", img.Pixels)
 	}
 }
 
