@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -147,16 +148,46 @@ const (
 	effectBackdropBlur effectKind = iota + 1
 	effectGlass
 	effect3D
+	effectTransition
 )
 
 type effectEntry struct {
-	id    uint64
-	kind  effectKind
-	w, h  float32
-	blur  BackdropBlur
-	glass Glass
-	img   core.ImageSource
-	tr3d  Draw3DOptions
+	id         uint64
+	kind       effectKind
+	w, h       float32
+	blur       BackdropBlur
+	glass      Glass
+	img        core.ImageSource
+	tr3d       Draw3DOptions
+	transition *transitionEffect
+}
+
+// drawingEffects associates an active frame's Drawing with its effects collector
+// during Series transitions, so Presentation functions can register GPU-composited
+// transitions without changing the Presentation signature.
+var drawingEffects sync.Map // map[*core.Drawing]*effects
+
+func bindEffects(d *core.Drawing, fx *effects) {
+	if d != nil && fx != nil {
+		drawingEffects.Store(d, fx)
+	}
+}
+
+func unbindEffects(d *core.Drawing) {
+	if d != nil {
+		drawingEffects.Delete(d)
+	}
+}
+
+func effectsOf(d *core.Drawing) *effects {
+	if d == nil {
+		return nil
+	}
+	v, ok := drawingEffects.Load(d)
+	if !ok {
+		return nil
+	}
+	return v.(*effects)
 }
 
 type effects struct {

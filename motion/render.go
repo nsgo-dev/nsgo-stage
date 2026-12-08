@@ -240,6 +240,8 @@ func (c Composition) drawFrame(f Frame, pics *pictures, fx *effects) (*core.Draw
 	var err error
 	f.err, f.pics, f.effects = &err, pics, fx
 	d := newDrawing()
+	bindEffects(d, fx)
+	defer unbindEffects(d)
 	c.drawStart(d)
 	c.Draw(d, f)
 	return d, err
