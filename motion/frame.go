@@ -27,6 +27,8 @@ type Frame struct {
 	err *error
 	// pics are the render's pictures, nil outside a render.
 	pics *pictures
+	// effects are the frame's GPU effects (backdrop blur, glass, 3D), nil outside a render.
+	effects *effects
 }
 
 // fail records an error drawing the frame.

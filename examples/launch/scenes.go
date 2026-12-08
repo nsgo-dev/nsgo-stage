@@ -68,7 +68,6 @@ var draw = [][]token{
 // playing under it.
 func frames(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	w := float32(f.Size.Width)
-	cx := w / 2
 	title(d, f, violet, say.VideoEyebrow(), say.VideoTitle1(), say.VideoTitle2())
 
 	// The code, typed a few characters a frame.
@@ -94,22 +93,33 @@ func frames(d *core.Drawing, f motion.Frame, say locales.Messages) {
 		}
 	}
 
-	// The preview: the title springing up every bar, on its own clock.
+	// The preview: the title springing up every bar, tilted in 3D perspective.
 	a = appear(f, 24)
 	x, y, pw, ph := float32(40), float32(404), w-80, float32(224)
-	d.Save().SetAlpha(a).Translate(0, 14*(1-a))
+	loop := f.Loop(bar / 2)
+	s := float32(loop.Spring(core.SpringConfig{Damping: 11, Stiffness: 140}))
 	const m = 64 // how far the shadow reaches
-	picture(d, f, x-m, y-m, pw+2*m, ph+2*m+16, func(d *core.Drawing) {
-		d.SetShadow(core.RGBA(0x7b61ff, 0.22), 0, 16, 36).
+	preview := f.Picture(pw+2*m, ph+2*m+16, func(d *core.Drawing) {
+		d.SetShadow(core.RGBA(0x7b61ff, 0.24), 0, 16, 36).
 			SetFillGradient(core.CanvasLinear(m, m, m+pw, m+ph,
 				core.GradientStop{Offset: 0, Color: core.RGB(0x9d8cff)},
 				core.GradientStop{Offset: 1, Color: core.RGB(0xff8fbf)})).
-			BeginPath().RoundRect(m, m, pw, ph, 24).Fill()
+			BeginPath().RoundRect(m, m, pw, ph, 24).Fill().
+			SetShadow(core.RGBA(0, 0), 0, 0, 0)
+		d.Save().BeginPath().RoundRect(m, m, pw, ph, 24).Clip().
+			SetAlpha(min(s*1.4, 1)).SetTextAlign(core.TextAlignCenter).SetFillColor(white).
+			FillText("Stage", m+pw/2, m+ph/2+20+60*(1-s), font(58, core.FontWeightBold)).
+			Restore()
 	})
-	loop := f.Loop(bar / 2)
-	s := float32(loop.Spring(core.SpringConfig{Damping: 11, Stiffness: 140}))
-	d.SetAlpha(a*min(s*1.4, 1)).SetTextAlign(core.TextAlignCenter).SetFillColor(white).
-		FillText("Stage", cx, y+ph/2+20+60*(1-s), font(58, core.FontWeightBold))
+	t := f.Seconds()
+	d.Save().SetAlpha(a).Translate(0, 14*(1-a))
+	f.Draw3D(d, preview, x-m, y-m, pw+2*m, ph+2*m+16, motion.Draw3DOptions{
+		Transform: core.Transform{
+			Perspective: 900,
+			RotateX:     float32(18*(1-float64(a)) + 5*math.Cos(t*1.3)),
+			RotateY:     float32(-16*(1-float64(a)) + 11*math.Sin(t*1.1)),
+		},
+	})
 	d.Restore()
 
 	// Its timeline: a play button, the time played and the frame drawn.
@@ -399,7 +409,7 @@ func ending(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	text(d, f, say.TaglineLead()+say.TaglineTail(), cx, 288, font(17, core.FontWeightNormal), sub, core.TextAlignCenter, appear(f, 8))
 
 	a = appear(f, 14)
-	card(d, f, 40, 318, w-80, 54, 18, a)
+	glassCard(d, f, 40, 318, w-80, 54, 18, a, white.Faded(0.35))
 	ft := mono(13)
 	cmd := "go get github.com/nsgo-dev/nsgo-stage/motion"
 	x := cx - (d.MeasureText("$ ", ft)+d.MeasureText(cmd, ft))/2

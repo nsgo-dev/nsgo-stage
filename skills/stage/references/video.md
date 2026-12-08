@@ -94,6 +94,39 @@ d.DrawImage(img, x, y)
 - Leave margin around shadowed shapes inside the `w × h` picture box so shadows are not clipped.
 - A picture drawn inside a clip or outer shadow falls back to CPU rasterization with its surroundings.
 
+## Backdrop Blur, Liquid Glass, and 3D Transforms
+
+Composited on the GPU in draw order (falling back to `gpu.SoftwareRenderer` when no hardware GPU is available); all follow `d`'s current transform, alpha, transitions and `MotionBlur`:
+
+```go
+// Frosted backdrop blur (Gaussian sigma in points, rounded corners, optional color filters & tint)
+f.BackdropBlur(d, x, y, w, h, motion.BackdropBlur{
+    Radius:       16,
+    CornerRadius: 20,
+    Tint:         core.RGBA(0xffffff, 0.18),
+    Filters:      []core.Filter{core.Saturate(1.6)},
+})
+
+// Liquid Glass (matching NSGo's macOS NSGlassEffectView material)
+f.Glass(d, x, y, w, h, motion.Glass{
+    Effect:       core.GlassRegular, // or core.GlassClear
+    Dark:         true,
+    CornerRadius: 24,
+    Tint:         core.RGBA(0xffffff, 0.08),
+})
+
+// 3D perspective transform of a Frame.Picture or any core.ImageSource
+card := f.Picture(320, 200, func(d *core.Drawing) { ... })
+f.Draw3D(d, card, x, y, 320, 200, motion.Draw3DOptions{
+    Transform: core.Transform{
+        Perspective: 800,
+        RotateX:     12,
+        RotateY:     -24,
+    },
+    BackfaceHidden: true,
+})
+```
+
 ## Text and Fonts
 
 - Frames use NSGo's `PlatformTextEngine` with geometric glyph precision (no pixel snapping jitter during motion).

@@ -105,6 +105,7 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 		index    int
 		drawings []*core.Drawing
 		pics     map[uint64]*picture
+		fx       map[uint64]*effectEntry
 	}
 	type result struct {
 		index int
@@ -137,12 +138,13 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 					continue
 				default:
 				}
-				img, err := comp.render(j.drawings, j.pics, &gpu)
+				img, err := comp.render(j.drawings, j.pics, j.fx, &gpu)
 				results <- result{j.index, img, err}
 			}
 		})
 	}
 	pics := newPictures(comp.scale(), false)
+	fx := newEffects()
 
 	pending := map[int]*image.RGBA{}
 	next, deliver, inflight := from, from, 0
@@ -151,11 +153,11 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 			return err
 		}
 		if next < to && inflight < limit {
-			drawings, err := comp.record(next, pics)
+			drawings, err := comp.record(next, pics, fx)
 			if err != nil {
 				return fmt.Errorf("motion: frame %d: %w", next, err)
 			}
-			jobs <- job{next, drawings, pics.take(next + 1)}
+			jobs <- job{next, drawings, pics.take(next + 1), fx.take()}
 			next++
 			inflight++
 			continue
@@ -211,10 +213,10 @@ func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
 // record draws frame index: one drawing, or one per motion blur sample,
 // the earliest first so that clips decode forward. Samples never fall
 // before frame 0, where no scene or sequence has begun.
-func (c Composition) record(index int, pics *pictures) ([]*core.Drawing, error) {
+func (c Composition) record(index int, pics *pictures, fx *effects) ([]*core.Drawing, error) {
 	n := c.MotionBlur.Samples
 	if n < 2 {
-		d, err := c.drawFrame(c.frame(float64(index)), pics)
+		d, err := c.drawFrame(c.frame(float64(index)), pics, fx)
 		return []*core.Drawing{d}, err
 	}
 	shutter := c.MotionBlur.Shutter
@@ -224,7 +226,7 @@ func (c Composition) record(index int, pics *pictures) ([]*core.Drawing, error) 
 	out := make([]*core.Drawing, n)
 	for i := range n {
 		at := max(float64(index)-shutter/360*float64(n-1-i)/float64(n), 0)
-		d, err := c.drawFrame(c.frame(at), pics)
+		d, err := c.drawFrame(c.frame(at), pics, fx)
 		if err != nil {
 			return nil, err
 		}
@@ -234,9 +236,9 @@ func (c Composition) record(index int, pics *pictures) ([]*core.Drawing, error) 
 }
 
 // drawFrame records f into a new drawing over the background.
-func (c Composition) drawFrame(f Frame, pics *pictures) (*core.Drawing, error) {
+func (c Composition) drawFrame(f Frame, pics *pictures, fx *effects) (*core.Drawing, error) {
 	var err error
-	f.err, f.pics = &err, pics
+	f.err, f.pics, f.effects = &err, pics, fx
 	d := newDrawing()
 	c.drawStart(d)
 	c.Draw(d, f)
@@ -265,19 +267,20 @@ func (c Composition) drawBackground(d *core.Drawing) {
 }
 
 // render makes a frame's pixels from its drawings: composited on the
-// worker's GPU renderer when they draw pictures, which it makes the first
-// time, and rasterized otherwise.
-func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, gpu **compositor) (*image.RGBA, error) {
-	drawn := false
+// worker's GPU renderer when they draw pictures or effects, which it makes the
+// first time, and rasterized otherwise.
+func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpu **compositor) (*image.RGBA, error) {
+	drawnPics, drawnFX := false, false
 	for _, d := range drawings {
-		drawn = drawn || hasPictures(d, pics)
+		drawnPics = drawnPics || hasPictures(d, pics)
+		drawnFX = drawnFX || hasEffects(d, fx)
 	}
-	if !drawn {
+	if !drawnPics && !drawnFX {
 		return c.rasterize(drawings)
 	}
 	if *gpu == nil && !noGPU.Load() {
 		_, clear := c.clearColor()
-		comp, err := newCompositor(c.Width, c.Height, len(drawings), clear)
+		comp, err := newCompositor(c.Width, c.Height, len(drawings), clear, false)
 		switch {
 		case gpuUnsupported(err):
 			noGPU.Store(true)
@@ -287,20 +290,41 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 			*gpu = comp
 		}
 	}
+	if *gpu == nil && drawnFX {
+		_, clear := c.clearColor()
+		comp, err := newCompositor(c.Width, c.Height, len(drawings), clear, true)
+		if err != nil {
+			return nil, err
+		}
+		*gpu = comp
+	}
 	if *gpu == nil || (*gpu).samples != len(drawings) {
-		resolved := make([]*core.Drawing, len(drawings))
-		for i, d := range drawings {
-			r, err := resolvePictures(d, pics)
+		if drawnFX {
+			// Sample count changed (e.g. a reused compositor with different motion blur samples).
+			_, clear := c.clearColor()
+			comp, err := newCompositor(c.Width, c.Height, len(drawings), clear, noGPU.Load())
 			if err != nil {
 				return nil, err
 			}
-			resolved[i] = r
+			if *gpu != nil {
+				(*gpu).close()
+			}
+			*gpu = comp
+		} else {
+			resolved := make([]*core.Drawing, len(drawings))
+			for i, d := range drawings {
+				r, err := resolvePictures(d, pics)
+				if err != nil {
+					return nil, err
+				}
+				resolved[i] = r
+			}
+			return c.rasterize(resolved)
 		}
-		return c.rasterize(resolved)
 	}
 	samples := make([][]step, len(drawings))
 	for i, d := range drawings {
-		steps, err := c.plan(d, pics)
+		steps, err := c.plan(d, pics, fx)
 		if err != nil {
 			return nil, err
 		}

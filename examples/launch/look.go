@@ -127,26 +127,57 @@ func picture(d *core.Drawing, f motion.Frame, x, y, w, h float32, draw func(d *c
 	d.DrawImage(f.Picture(w, h, draw), x, y)
 }
 
-// card fills a white rounded card with a soft shadow under it.
+// card fills a frosted backdrop-blur rounded card with a soft shadow and crisp
+// glass edge under it.
 func card(d *core.Drawing, f motion.Frame, x, y, w, h, r, a float32) {
 	// m is how far the shadow reaches.
 	const m = 48
+	dy := 14 * (1 - a)
 	d.Save().SetAlpha(a)
-	picture(d, f, x-m, y-m+14*(1-a), w+2*m, h+2*m+12, func(d *core.Drawing) {
-		d.SetShadow(core.RGBA(0x2a2350, 0.09), 0, 12, 32).
-			SetFillColor(white).BeginPath().RoundRect(m, m, w, h, r).Fill()
+	picture(d, f, x-m, y-m+dy, w+2*m, h+2*m+12, func(d *core.Drawing) {
+		d.SetShadow(core.RGBA(0x2a2350, 0.10), 0, 12, 32).
+			SetFillColor(white.Faded(0.01)).BeginPath().RoundRect(m, m, w, h, r).Fill()
+	})
+	f.BackdropBlur(d, x, y+dy, w, h, motion.BackdropBlur{
+		Radius:       18,
+		CornerRadius: r,
+		Tint:         white.Faded(0.68),
+		Filters:      []core.Filter{core.Saturate(1.35)},
+	})
+	picture(d, f, x-1, y-1+dy, w+2, h+2, func(d *core.Drawing) {
+		d.SetStrokeColor(white.Faded(0.75)).SetLineWidth(1).
+			BeginPath().RoundRect(1, 1, w, h, r).Stroke()
 	})
 	d.Restore()
 }
 
-// pill draws s in a rounded capsule centered on cx, returning its width.
+// glassCard draws a Liquid Glass rounded card with a soft shadow under it.
+func glassCard(d *core.Drawing, f motion.Frame, x, y, w, h, r, a float32, tint core.Color) {
+	const m = 48
+	dy := 14 * (1 - a)
+	d.Save().SetAlpha(a)
+	picture(d, f, x-m, y-m+dy, w+2*m, h+2*m+12, func(d *core.Drawing) {
+		d.SetShadow(core.RGBA(0x2a2350, 0.10), 0, 12, 32).
+			SetFillColor(white.Faded(0.01)).BeginPath().RoundRect(m, m, w, h, r).Fill()
+	})
+	f.Glass(d, x, y+dy, w, h, motion.Glass{
+		Effect:       core.GlassRegular,
+		CornerRadius: r,
+		Tint:         tint,
+	})
+	d.Restore()
+}
+
+// pill draws s in a Liquid Glass rounded capsule centered on cx, returning its width.
 func pill(d *core.Drawing, f motion.Frame, s string, cx, cy float32, ft core.Font, fill, color core.Color, a float32) float32 {
 	m := d.TextMetrics(s, ft)
 	w := m.Width + 2*float32(ft.Size)
 	h := 2.2 * float32(ft.Size)
 	d.Save().SetAlpha(a)
-	picture(d, f, cx-w/2-1, cy-h/2-1, w+2, h+2, func(d *core.Drawing) {
-		d.SetFillColor(fill).BeginPath().RoundRect(1, 1, w, h, h/2).Fill()
+	f.Glass(d, cx-w/2, cy-h/2, w, h, motion.Glass{
+		Effect:       core.GlassRegular,
+		CornerRadius: h / 2,
+		Tint:         fill.Faded(0.32),
 	})
 	textAt(d, f, s, cx-m.Width/2, cy+(m.Ascent-m.Descent)/2, ft, color)
 	d.Restore()
@@ -172,13 +203,13 @@ func row(d *core.Drawing, f motion.Frame, words []string, cx, cy float32, ft cor
 }
 
 // appIcon draws the icon: its ribbons on a white tile, size points wide,
-// centered on (cx, cy).
+// centered on (cx, cy), tilted gently in 3D.
 func appIcon(d *core.Drawing, f motion.Frame, cx, cy, size, a float32) {
 	// m is how far the shadow reaches.
 	m := size / 2
-	d.Save().SetAlpha(a)
-	picture(d, f, cx-size/2-m, cy-size/2-m, size+2*m, size+2*m, func(d *core.Drawing) {
-		d.SetShadow(core.RGBA(0x2a2350, 0.12), 0, size/10, size/4).
+	t := f.Seconds()
+	tile := f.Picture(size+2*m, size+2*m, func(d *core.Drawing) {
+		d.SetShadow(core.RGBA(0x2a2350, 0.14), 0, size/10, size/4).
 			SetFillGradient(core.CanvasLinear(m, m, m, m+size,
 				core.GradientStop{Offset: 0, Color: white},
 				core.GradientStop{Offset: 1, Color: core.RGB(0xf1f0f8)})).
@@ -187,6 +218,14 @@ func appIcon(d *core.Drawing, f motion.Frame, cx, cy, size, a float32) {
 		for _, layer := range icon {
 			d.DrawSVGIn(layer, m, m, size, size)
 		}
+	})
+	d.Save().SetAlpha(a)
+	f.Draw3D(d, tile, cx-size/2-m, cy-size/2-m, size+2*m, size+2*m, motion.Draw3DOptions{
+		Transform: core.Transform{
+			Perspective: 650,
+			RotateX:     float32(7 * math.Cos(t*1.1)),
+			RotateY:     float32(15 * math.Sin(t*1.4)),
+		},
 	})
 	d.Restore()
 }

@@ -68,7 +68,7 @@ func main() {
 }
 ```
 
-场景之间可以加转场，帧里可以显示视频片段、字幕、图形、噪声和运动模糊，详见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion)。帧里不要读 `time.Now`，图片、字体和视频片段要在渲染前加载：一帧可能被绘制多次，每次都必须一样。
+场景之间可以加转场，帧里可以显示视频片段、字幕、图形、噪声、运动模糊、背景模糊、液态玻璃和 3D 变换，详见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion)。帧里不要读 `time.Now`，图片、字体和视频片段要在渲染前加载：一帧可能被绘制多次，每次都必须一样。
 
 ## 音频
 
