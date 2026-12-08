@@ -68,7 +68,7 @@ func main() {
 }
 ```
 
-Scenes join with transitions, and frames can show video clips, captions, shapes, noise and motion blur; see the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion). Never read `time.Now` in a frame, and load images, fonts and clips before rendering: a frame may be drawn several times and must come out the same.
+Scenes join with transitions, and frames can show video clips, captions, shapes, noise, motion blur, backdrop blur, Liquid Glass and 3D transforms; see the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion). Never read `time.Now` in a frame, and load images, fonts and clips before rendering: a frame may be drawn several times and must come out the same.
 
 ## Audio
 

@@ -20,7 +20,8 @@ Paths without a module are under `motion/`.
 | `captions.go` | Captions from SRT, WebVTT or word timings, grouped into pages, and what shows at a time |
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes or composites them on several goroutines, with motion blur and the background |
 | `picture.go` | `Frame.Picture`: drawings rasterized once, found again by their content |
-| `composite.go` | A frame's pictures composited on a worker's GPU, with what is drawn around them rasterized in the boxes it covers |
+| `effects.go` | `Frame.BackdropBlur`, `Frame.Glass` and `Frame.Draw3D`: backdrop blur, Liquid Glass and 3D transforms |
+| `composite.go` | A frame's pictures and effects composited on a worker's GPU, with what is drawn around them rasterized in the boxes it covers |
 | `progress.go` | The progress bar a render draws on a terminal or a log |
 | `images.go` | Image sequences in PNG or JPEG, and writing a file whole or not at all |
 | `gif.go` | Animated GIFs through Go's `image/gif`, dithered to a palette |
@@ -70,7 +71,7 @@ Paths without a module are under `motion/`.
 
 **Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Frames and the preview draw text with geometric precision rather than snapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump and slip off their outlines. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order.
 
-A frame that draws pictures is composited instead. A worker splits each sample's drawing at the pictures a transform, alpha and tint alone place. What is drawn between them rasterizes only in the box it covers, joining the next run where either misses the pictures between. The worker's GPU renderer layers pictures and runs in order, averages the samples and reads the frame back.
+A frame that draws pictures or effects is composited instead. A worker splits each sample's drawing at the pictures a transform, alpha and tint alone place, and at each backdrop blur, Liquid Glass surface or 3D-transformed image. What is drawn between them rasterizes only in the box it covers, joining the next run where either misses the pictures between. The worker's GPU renderer (falling back to `gpu.SoftwareRenderer` when a frame uses effects without a hardware GPU) layers pictures, runs separable blur, Liquid Glass and perspective-correct 3D passes in order, averages the samples and reads the frame back.
 
 A picture under a clip or shadow rasterizes with what is around it, and a drawing that clears or blends otherwise rasterizes whole. Each picture rasterizes once, on the first worker to need it, and is forgotten once no frame has drawn it for a while.
 
