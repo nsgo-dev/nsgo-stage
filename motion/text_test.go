@@ -116,12 +116,12 @@ func TestTextDeterministic(t *testing.T) {
 			FillText("Same", float32(f.Size.Width)/2, 40, core.Font{Size: 24}).
 			FillTextBox("The same frame measures the same each time it is drawn.", 20, 80, 160, core.Font{Size: 14})
 	})
-	first, err := comp.record(0, nil)
+	first, err := comp.record(0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
-		again, err := comp.record(0, nil)
+		again, err := comp.record(0, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

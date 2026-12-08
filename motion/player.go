@@ -22,17 +22,31 @@ type Player struct {
 	// canvas's drawings for forgetting the others.
 	pics  *pictures
 	draws int
+	// gpu composites frames that use BackdropBlur, Glass or Draw3D.
+	gpu    *compositor
+	fxPics *pictures
+	fxVer  uint64
 }
 
 // NewPlayer returns a paused player of comp at its first frame.
 func NewPlayer(cx *core.Scope, comp Composition) *Player {
-	return &Player{
+	p := &Player{
 		cx:      cx,
 		comp:    comp,
 		frame:   core.NewSignal(cx, 0),
 		playing: core.NewSignal(cx, false),
 		pics:    newPictures(comp.scale(), true),
+		fxPics:  newPictures(comp.scale(), false),
 	}
+	if cx != nil {
+		cx.Cleanup(func() {
+			if p.gpu != nil {
+				p.gpu.close()
+				p.gpu = nil
+			}
+		})
+	}
+	return p
 }
 
 // Frame returns the frame shown, following it in a reactive function.
@@ -103,10 +117,29 @@ func (p *Player) Canvas() core.Canvas {
 			y := (float64(size.Height) - float64(comp.Height)*fit) / 2
 			d.Save().Translate(float32(x), float32(y)).Scale(float32(fit), float32(fit))
 			d.BeginPath().Rect(0, 0, float32(comp.Width), float32(comp.Height)).Clip()
+			opsBefore := len(d.Ops)
+			imgsBefore := len(d.Images)
 			p.comp.drawStart(d)
 			f := p.comp.frame(float64(index))
+			fx := newEffects()
 			f.pics = p.pics
+			f.effects = fx
 			p.comp.Draw(d, f)
+			if len(fx.drawn) > 0 {
+				// Re-render through the GPU compositor so backdrop blur, Liquid Glass
+				// and 3D transforms appear in the preview window.
+				d.Ops = d.Ops[:opsBefore]
+				d.Images = d.Images[:imgsBefore]
+				fx2 := newEffects()
+				rec, err := p.comp.drawFrame(p.comp.frame(float64(index)), p.fxPics, fx2)
+				if err == nil {
+					img, err := p.comp.render([]*core.Drawing{rec}, p.fxPics.take(p.draws+1), fx2.take(), &p.gpu)
+					if err == nil && img != nil {
+						p.fxVer++
+						d.DrawImageIn(core.ImageSource{Pixels: img, Version: p.fxVer, Size: comp}, 0, 0, float32(comp.Width), float32(comp.Height))
+					}
+				}
+			}
 			d.Restore()
 			p.draws++
 			p.pics.take(p.draws)

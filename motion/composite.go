@@ -12,19 +12,45 @@ import (
 	"github.com/nsgo-dev/nsgo/gpu"
 )
 
+type stepKind uint8
+
+const (
+	stepLayer stepKind = iota
+	step3D
+	stepBackdropBlur
+	stepGlass
+)
+
 // step is one layer of a sample, composited over the steps before it:
-// a picture placed by a transform, or pixels rasterized from what the
-// drawing draws between pictures, at a place in the frame.
+// a picture placed by a transform, pixels rasterized from what the
+// drawing draws between pictures, a 3D-transformed image, a backdrop
+// blur, or a Liquid Glass surface.
 type step struct {
-	pic *picture
-	img *image.RGBA
+	kind stepKind
+	pic  *picture
+	img  *image.RGBA
 	// m maps the unit square of the picture's pixels, border included,
-	// or of img, to the frame's pixels.
+	// or of img, to the frame's pixels (for stepLayer).
 	m       matrix
 	tint    [4]float32
 	nearest bool
 	// box bounds the pixels the step covers.
 	box box
+
+	// 3D quad homogeneous clip-space vertices (TL, TR, BR, BL) for step3D.
+	clip [4][4]float32
+
+	// Backdrop blur / Glass parameters.
+	blurRadius    float32
+	boxSize       [2]float32
+	radii         [4]float32
+	alpha         float32
+	hasColor      bool
+	colorMat      colorMatrix5
+	glassP0       [4]float32
+	glassP2       [4]float32
+	glassP3       [4]float32
+	localToScreen matrix
 }
 
 // matrix is a canvas transform: (x, y) maps to (a*x + c*y + e,
@@ -99,19 +125,21 @@ type run struct {
 }
 
 // plan splits a sample's drawing into the steps that composite it: each
-// picture drawn where a transform, alpha and tint alone place it, and
-// what is drawn around them rasterized as small as it covers. What is
-// drawn between pictures goes with what is drawn after the next picture
-// when either misses that picture, so that few rasterize. A picture under
-// a clip, a shadow or another composite operator is rasterized with what
-// is around it, and a drawing that clears or composites otherwise is
-// rasterized whole.
-func (c Composition) plan(d *core.Drawing, pics map[uint64]*picture) ([]step, error) {
+// picture drawn where a transform, alpha and tint alone place it, each
+// effect (backdrop blur, Liquid Glass, 3D transform), and what is drawn
+// around them rasterized as small as it covers. What is drawn between
+// pictures goes with what is drawn after the next picture when either
+// misses that picture, so that few rasterize. A picture under a clip, a
+// shadow or another composite operator is rasterized with what is around
+// it, and a drawing without effects that clears or composites otherwise
+// is rasterized whole.
+func (c Composition) plan(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry) ([]step, error) {
+	hasFX := hasEffects(d, fx)
 	whole := func() ([]step, error) {
 		img, err := c.rasterResolved(d, pics)
 		return []step{{img: img, m: matrix{float64(c.Width), 0, 0, float64(c.Height), 0, 0}, nearest: true}}, err
 	}
-	if len(d.Slots) > 0 || len(d.ViewPaints) > 0 {
+	if !hasFX && (len(d.Slots) > 0 || len(d.ViewPaints) > 0) {
 		return whole()
 	}
 	scale := c.scale()
@@ -125,16 +153,17 @@ func (c Composition) plan(d *core.Drawing, pics map[uint64]*picture) ([]step, er
 	cur := &run{box: nothing}
 	// The background, when the compositor clears to it, is not drawn.
 	skip, _ := c.clearColor()
-	// flush ends the segment under way, before a picture.
+	// flush ends the segment under way, before a picture or effect.
 	flush := func() {
 		if len(cur.ops) == 0 {
 			return
 		}
 		// Join the last segment if one of the two misses the pictures
-		// after it.
+		// after it. Never merge across effects (which read the backdrop
+		// or project in 3D).
 		last := -1
 		for i := len(steps) - 1; i >= 0; i-- {
-			if steps[i].pic == nil {
+			if steps[i].kind == stepLayer && steps[i].pic == nil {
 				last = i
 				break
 			}
@@ -143,6 +172,10 @@ func (c Composition) plan(d *core.Drawing, pics map[uint64]*picture) ([]step, er
 			prev := segs[last]
 			downOK, upOK := true, true
 			for _, s := range steps[last+1:] {
+				if s.kind != stepLayer {
+					downOK, upOK = false, false
+					break
+				}
 				downOK = downOK && !cur.box.overlaps(s.box)
 				upOK = upOK && !prev.box.overlaps(s.box)
 			}
@@ -221,10 +254,22 @@ func (c Composition) plan(d *core.Drawing, pics map[uint64]*picture) ([]step, er
 		if !k.Paints() || i < skip {
 			continue
 		}
-		if k == core.DrawClear || st.composite != core.CompositeSourceOver {
+		if !hasFX && (k == core.DrawClear || st.composite != core.CompositeSourceOver) {
 			return whole()
 		}
 		if k == core.DrawImage {
+			if e := effectOf(d, op, fx); e != nil {
+				flush()
+				s, ok, err := c.planEffect(e, op, st, px, pics)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					steps = append(steps, s)
+					segs = append(segs, nil)
+				}
+				continue
+			}
 			if p := pictureOf(d, op, pics); p != nil && !st.clipped && st.shadow.Color&0xff == 0 &&
 				op.Shader == (core.ShaderPaint{}) && op.X2 == 0 && op.Y2 == 0 {
 				flush()
@@ -286,6 +331,99 @@ func (c Composition) plan(d *core.Drawing, pics map[uint64]*picture) ([]step, er
 		steps[i].img, steps[i].m, steps[i].nearest = img, m, true
 	}
 	return steps, nil
+}
+
+// planEffect builds the compositor step for an effect op.
+func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px matrix, pics map[uint64]*picture) (step, bool, error) {
+	scale := c.scale()
+	a := min(max(st.alpha, 0), 1)
+	if a <= 0 {
+		return step{}, false, nil
+	}
+	switch e.kind {
+	case effectBackdropBlur:
+		cm, filterBlur, hasColor := filtersMatrix(e.blur.Filters)
+		radius := e.blur.Radius
+		if radius <= 0 {
+			radius = filterBlur
+		}
+		radiiPt := fitCorners(e.blur.Corners, e.blur.CornerRadius, e.w, e.h)
+		sc := float32(scale)
+		bw, bh := float64(e.w)*scale, float64(e.h)*scale
+		l2s := px.mul(st.m).mul(matrix{1 / scale, 0, 0, 1 / scale, float64(op.X), float64(op.Y)})
+		return step{
+			kind:          stepBackdropBlur,
+			blurRadius:    max(radius, 0) * sc,
+			boxSize:       [2]float32{float32(bw), float32(bh)},
+			radii:         [4]float32{radiiPt[0] * sc, radiiPt[1] * sc, radiiPt[2] * sc, radiiPt[3] * sc},
+			alpha:         a,
+			tint:          colorComponents(e.blur.Tint),
+			hasColor:      hasColor,
+			colorMat:      cm,
+			localToScreen: l2s,
+			box:           rect(l2s, 0, 0, bw, bh),
+		}, true, nil
+
+	case effectGlass:
+		radii, p0, p1, p2, p3, blurPt := computeGlassUniforms(e.glass, e.w, e.h, scale)
+		bw, bh := float64(e.w)*scale, float64(e.h)*scale
+		l2s := px.mul(st.m).mul(matrix{1 / scale, 0, 0, 1 / scale, float64(op.X), float64(op.Y)})
+		return step{
+			kind:          stepGlass,
+			blurRadius:    max(blurPt, 0) * float32(scale),
+			boxSize:       [2]float32{float32(bw), float32(bh)},
+			radii:         radii,
+			alpha:         a,
+			tint:          p1,
+			glassP0:       p0,
+			glassP2:       p2,
+			glassP3:       p3,
+			localToScreen: l2s,
+			box:           rect(l2s, 0, 0, bw, bh),
+		}, true, nil
+
+	case effect3D:
+		var p *picture
+		var img *image.RGBA
+		var bw, bh float64
+		if e.img.URI == pictureURI && pics != nil {
+			p = pics[e.img.Version]
+		}
+		if p != nil {
+			bw, bh = float64(e.w)/float64(p.width), float64(e.h)/float64(p.height)
+		} else {
+			var err error
+			img, err = c.resolveEffectImage(e.img, e.w, e.h)
+			if err != nil {
+				return step{}, false, err
+			}
+			b := img.Bounds()
+			bw = float64(e.w) / float64(max(b.Dx()-2, 1))
+			bh = float64(e.h) / float64(max(b.Dy()-2, 1))
+		}
+		clip, bounds, visible := project3DQuad(
+			float64(op.X), float64(op.Y), float64(e.w), float64(e.h), bw, bh,
+			e.tr3d, st.m, scale, float64(c.Width), float64(c.Height),
+		)
+		if !visible {
+			return step{}, false, nil
+		}
+		tint := [4]float32{a, a, a, a}
+		if e.tr3d.Tint != 0 {
+			tc := colorComponents(e.tr3d.Tint)
+			tint = [4]float32{tc[0] * tc[3] * a, tc[1] * tc[3] * a, tc[2] * tc[3] * a, tc[3] * a}
+		}
+		return step{
+			kind:    step3D,
+			pic:     p,
+			img:     img,
+			clip:    clip,
+			tint:    tint,
+			nearest: op.Sampling == core.ImageSamplingNearest,
+			box:     bounds,
+		}, true, nil
+	}
+	return step{}, false, nil
 }
 
 // placed returns the step drawing picture p as op draws it in state st,
@@ -390,13 +528,21 @@ func (c Composition) rasterResolved(d *core.Drawing, pics map[uint64]*picture) (
 	return c.pixels(d, c.Size(), c.scale())
 }
 
-// noGPU is set once a renderer found no GPU, so that later renders
-// rasterize pictures without trying again.
+// noGPU is set once a renderer found no hardware GPU, so that later renders
+// rasterize pictures without trying again (and use SoftwareRenderer for effects).
 var noGPU atomic.Bool
+
+// gpuRenderer is implemented by both gpu.HardwareRenderer and gpu.SoftwareRenderer.
+type gpuRenderer interface {
+	Device() *gpu.Device
+	WaitIdle()
+	LastError() error
+	Close()
+}
 
 // compositor composites a worker's frames on its own GPU renderer.
 type compositor struct {
-	r       *gpu.HardwareRenderer
+	r       gpuRenderer
 	dev     *gpu.Device
 	width   int
 	height  int
@@ -412,13 +558,28 @@ type compositor struct {
 	average *gpu.Pipeline
 	avgLay  *gpu.BindGroupLayout
 	avgBind *gpu.BindGroup
-	// verts holds each sample's quads, grown as needed.
+	// verts holds each sample's layer/3D quads, grown as needed.
 	verts []*gpu.Buffer
 	// runs are textures for what is rasterized between pictures, by
 	// sample, reused frame after frame.
 	runs     [][]*texture
 	textures map[*picture]*texture
 	frame    int
+
+	// Lazy-initialized effect pipelines and ping-pong blur targets.
+	fxReady      bool
+	blurA        *gpu.RenderTarget
+	blurB        *gpu.RenderTarget
+	blurLayout   *gpu.BindGroupLayout
+	blurPipe     *gpu.Pipeline
+	backdropLay  *gpu.BindGroupLayout
+	backdropPipe *gpu.Pipeline
+	glassLay     *gpu.BindGroupLayout
+	glassPipe    *gpu.Pipeline
+	fxVerts      []*gpu.Buffer
+	blurBufs     []*gpu.Buffer
+	backdropBufs []*gpu.Buffer
+	glassBufs    []*gpu.Buffer
 }
 
 // texture is a texture on the GPU and how a layer binds it.
@@ -429,8 +590,9 @@ type texture struct {
 	used    int
 }
 
-// layerWGSL draws a texture on a quad, its premultiplied pixels times a
-// tint that carries the alpha.
+// layerWGSL draws a texture on a quad with 4D homogeneous clip coordinates
+// (enabling perspective-correct texture mapping for 3D transforms) and a
+// premultiplied tint carrying alpha.
 const layerWGSL = `
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -442,9 +604,9 @@ struct VertexOut {
 }
 
 @vertex
-fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) tint: vec4<f32>) -> VertexOut {
+fn vs_main(@location(0) pos: vec4<f32>, @location(1) uv: vec2<f32>, @location(2) tint: vec4<f32>) -> VertexOut {
 	var out: VertexOut;
-	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.pos = pos;
 	out.uv = uv;
 	out.tint = tint;
 	return out;
@@ -453,6 +615,284 @@ fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2)
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 	return textureSample(tex, samp, in.uv) * in.tint;
+}
+`
+
+// blurWGSL performs a 1D separable Gaussian blur pass using linear-filtered
+// paired taps. When sigma <= 0.1 it copies the source texture unchanged.
+const blurWGSL = `
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+
+struct BlurParams {
+	// dir.x, dir.y = step per pixel in UV; sigma = Gaussian sigma in pixels; pairs = number of bilinear tap pairs.
+	params: vec4<f32>,
+}
+@group(0) @binding(2) var<uniform> u: BlurParams;
+
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> VertexOut {
+	let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+	var out: VertexOut;
+	out.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+	out.uv = vec2<f32>(p.x, 1.0 - p.y);
+	return out;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+	let sigma = u.params.z;
+	let pairs = i32(u.params.w);
+	if (sigma <= 0.1 || pairs <= 0) {
+		return textureSample(tex, samp, in.uv);
+	}
+	let dir = u.params.xy;
+	let inv2s2 = -0.5 / (sigma * sigma);
+	var sum = textureSample(tex, samp, in.uv);
+	var wsum = 1.0;
+	for (var i: i32 = 1; i <= pairs; i = i + 1) {
+		let f1 = f32(2 * i - 1);
+		let f2 = f32(2 * i);
+		let w1 = exp(f1 * f1 * inv2s2);
+		let w2 = exp(f2 * f2 * inv2s2);
+		let w = w1 + w2;
+		let off = (f1 * w1 + f2 * w2) / max(w, 1e-6);
+		let d = dir * off;
+		sum = sum + (textureSample(tex, samp, in.uv + d) + textureSample(tex, samp, in.uv - d)) * w;
+		wsum = wsum + 2.0 * w;
+	}
+	return sum / wsum;
+}
+`
+
+// backdropWGSL composites a blurred backdrop inside a rounded rectangle with
+// optional CSS color-filter matrix, straight-RGBA tint and anti-aliased edges.
+const backdropWGSL = `
+@group(0) @binding(0) var blurred: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+
+struct BackdropParams {
+	size: vec4<f32>,  // bw, bh, alpha, hasColor
+	radii: vec4<f32>, // tl, tr, br, bl in pixels
+	tint: vec4<f32>,  // straight RGBA
+	m0: vec4<f32>,
+	m1: vec4<f32>,
+	m2: vec4<f32>,
+	m3: vec4<f32>,
+	bias: vec4<f32>,
+}
+@group(0) @binding(2) var<uniform> u: BackdropParams;
+
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) local: vec2<f32>,
+	@location(1) screenUV: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) local: vec2<f32>, @location(2) screenUV: vec2<f32>) -> VertexOut {
+	var out: VertexOut;
+	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.local = local;
+	out.screenUV = screenUV;
+	return out;
+}
+
+fn sdRoundRect(p: vec2<f32>, sz: vec2<f32>, radii: vec4<f32>) -> f32 {
+	let h = sz * 0.5;
+	let q = p - h;
+	var r = radii.z;
+	if (q.x < 0.0) {
+		if (q.y < 0.0) {
+			r = radii.x;
+		} else {
+			r = radii.w;
+		}
+	} else if (q.y < 0.0) {
+		r = radii.y;
+	}
+	let a = abs(q) - h + vec2<f32>(r, r);
+	return length(max(a, vec2<f32>(0.0, 0.0))) + min(max(a.x, a.y), 0.0) - r;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+	let sd = sdRoundRect(in.local, u.size.xy, u.radii);
+	let cov = clamp(0.5 - sd, 0.0, 1.0);
+	if (cov <= 0.0) {
+		return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+	}
+	var pm = textureSample(blurred, samp, clamp(in.screenUV, vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0)));
+	if (u.size.w > 0.5) {
+		var c = vec4<f32>(0.0, 0.0, 0.0, pm.a);
+		if (pm.a > 1e-5) {
+			c = vec4<f32>(pm.rgb / pm.a, pm.a);
+		}
+		let r = dot(u.m0, c) + u.bias.x;
+		let g = dot(u.m1, c) + u.bias.y;
+		let b = dot(u.m2, c) + u.bias.z;
+		let a = dot(u.m3, c) + u.bias.w;
+		let ca = clamp(a, 0.0, 1.0);
+		pm = vec4<f32>(clamp(vec3<f32>(r, g, b), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)) * ca, ca);
+	}
+	if (u.tint.a > 0.0) {
+		let ta = u.tint.a;
+		pm = vec4<f32>(u.tint.rgb * ta, ta) + pm * (1.0 - ta);
+	}
+	return pm * (cov * u.size.z);
+}
+`
+
+// glassWGSL renders Liquid Glass matching NSGo's glass shader (macOS NSGlassEffectView):
+// edge lens refraction, luminance tone curve, tint, specular rim and anti-aliased
+// rounded rectangle mask.
+const glassWGSL = `
+@group(0) @binding(0) var blurred: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+
+struct GlassParams {
+	size: vec4<f32>,   // bw, bh, alpha, 0
+	radii: vec4<f32>,  // tl, tr, br, bl in pixels
+	p0: vec4<f32>,     // bezel, refraction, rim, rimWidth
+	p1: vec4<f32>,     // straight RGBA tint
+	p2: vec4<f32>,     // low, high, curve, saturation
+	p3: vec4<f32>,     // light direction (x, y, 0, 0)
+	uvMat0: vec4<f32>, // local pixel -> screen UV.x (a/W, c/W, e/W, 0)
+	uvMat1: vec4<f32>, // local pixel -> screen UV.y (b/H, d/H, f/H, 0)
+}
+@group(0) @binding(2) var<uniform> u: GlassParams;
+
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) local: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) local: vec2<f32>, @location(2) _unused: vec2<f32>) -> VertexOut {
+	var out: VertexOut;
+	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.local = local;
+	return out;
+}
+
+fn sdRoundRect(p: vec2<f32>, sz: vec2<f32>, radii: vec4<f32>) -> f32 {
+	let h = sz * 0.5;
+	let q = p - h;
+	var r = radii.z;
+	if (q.x < 0.0) {
+		if (q.y < 0.0) {
+			r = radii.x;
+		} else {
+			r = radii.w;
+		}
+	} else if (q.y < 0.0) {
+		r = radii.y;
+	}
+	let a = abs(q) - h + vec2<f32>(r, r);
+	return length(max(a, vec2<f32>(0.0, 0.0))) + min(max(a.x, a.y), 0.0) - r;
+}
+
+fn glassLens(t: f32, bezel: f32) -> f32 {
+	if (bezel <= 0.0 || t >= bezel) {
+		return 0.0;
+	}
+	let uu = 1.0 - max(t, 0.0) / bezel;
+	let u2 = uu * uu;
+	let v = max(1.0 - u2 * u2, 0.0);
+	let a = sqrt(v * sqrt(v));
+	let b = u2 * uu;
+	let n = max(sqrt(a * a + b * b), 1e-6);
+	let s = b / n;
+	let c = a / n;
+	let st = s / 1.5;
+	let ct = sqrt(max(1.0 - st * st, 0.0));
+	return (s * ct - c * st) / max(c * ct + s * st, 1e-6) / 1.1180340;
+}
+
+fn glassNormal(p: vec2<f32>, sz: vec2<f32>, radii: vec4<f32>) -> vec2<f32> {
+	let h = sz * 0.5;
+	let q = p - h;
+	var r = radii.z;
+	if (q.x < 0.0) {
+		if (q.y < 0.0) {
+			r = radii.x;
+		} else {
+			r = radii.w;
+		}
+	} else if (q.y < 0.0) {
+		r = radii.y;
+	}
+	r = min(r * 1.5, min(h.x, h.y));
+	let a = abs(q) - (h - vec2<f32>(r, r));
+	var sx = 1.0;
+	if (q.x < 0.0) {
+		sx = -1.0;
+	}
+	var sy = 1.0;
+	if (q.y < 0.0) {
+		sy = -1.0;
+	}
+	let sq = vec2<f32>(sx, sy);
+	if (a.x > 0.0 || a.y > 0.0) {
+		let m = max(a, vec2<f32>(0.0, 0.0));
+		return sq * m / max(sqrt(m.x * m.x + m.y * m.y), 1e-6);
+	}
+	if (a.x > a.y) {
+		return vec2<f32>(sx, 0.0);
+	}
+	return vec2<f32>(0.0, sy);
+}
+
+fn glassTone(c: vec3<f32>, p2: vec4<f32>) -> vec3<f32> {
+	let l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+	let t = p2.x + (p2.y - p2.x) * (1.0 - pow(max(1.0 - l, 1e-6), p2.z));
+	let k = (p2.y - p2.x) * p2.w;
+	return clamp(vec3<f32>(t, t, t) + (c - vec3<f32>(l, l, l)) * k, vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0));
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+	let p = in.local;
+	let sd = sdRoundRect(p, u.size.xy, u.radii);
+	let cov = clamp(0.5 - sd, 0.0, 1.0);
+	if (cov <= 0.0) {
+		return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+	}
+	let t = max(-sd, 0.0);
+	let bezel = u.p0.x;
+	let rimWidth = u.p0.w;
+	var n = vec2<f32>(0.0, 0.0);
+	if (t < bezel || t < 3.0 * rimWidth) {
+		n = glassNormal(p, u.size.xy, u.radii);
+	}
+	var q = p;
+	if (t < bezel) {
+		q = q - n * (u.p0.y * glassLens(t, bezel));
+	}
+	let uv = vec2<f32>(
+		u.uvMat0.x * q.x + u.uvMat0.y * q.y + u.uvMat0.z,
+		u.uvMat1.x * q.x + u.uvMat1.y * q.y + u.uvMat1.z,
+	);
+	let pm = textureSample(blurred, samp, clamp(uv, vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0)));
+	var bg = vec3<f32>(0.0, 0.0, 0.0);
+	if (pm.a > 1e-5) {
+		bg = pm.rgb / pm.a;
+	}
+	var c = glassTone(bg, u.p2);
+	c = c + (u.p1.rgb - c) * u.p1.a;
+	if (u.p0.z > 0.0 && t < 3.0 * rimWidth) {
+		let r = t / max(rimWidth, 1e-4);
+		let a = u.p0.z * exp(-r * r);
+		let l = abs(n.x * u.p3.x + n.y * u.p3.y);
+		c = c + (vec3<f32>(l, l, l) - c) * a;
+	}
+	let outA = cov * u.size.z;
+	return vec4<f32>(c * outA, outA);
 }
 `
 
@@ -482,12 +922,19 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 // newCompositor makes a compositor of frames width by height pixels
-// averaging samples samples over clear, or returns an error wrapping
-// gpu.ErrUnsupported where there is no GPU.
-func newCompositor(width, height, samples int, clear core.Color) (*compositor, error) {
-	r, err := gpu.NewHardwareRenderer(1, 1, gpu.FormatUndefined)
-	if err != nil {
-		return nil, err
+// averaging samples samples over clear. When software is true it uses
+// gpu.NewSoftwareRenderer; otherwise it tries gpu.NewHardwareRenderer and
+// returns an error wrapping gpu.ErrUnsupported where there is no GPU.
+func newCompositor(width, height, samples int, clear core.Color, software bool) (*compositor, error) {
+	var r gpuRenderer
+	if software {
+		r = gpu.NewSoftwareRenderer(1, 1, gpu.FormatUndefined)
+	} else {
+		hr, err := gpu.NewHardwareRenderer(1, 1, gpu.FormatUndefined)
+		if err != nil {
+			return nil, err
+		}
+		r = hr
 	}
 	c := &compositor{r: r, dev: r.Device(), width: width, height: height, samples: max(samples, 1), clear: clear, textures: map[*picture]*texture{}}
 	if err := c.init(); err != nil {
@@ -515,11 +962,11 @@ func (c *compositor) init() error {
 		Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
 		Layouts:  []*gpu.BindGroupLayout{c.layout},
 		VertexBuffers: []gpu.VertexBufferLayout{{
-			Stride: 8 * 4,
+			Stride: 10 * 4,
 			Attributes: []gpu.VertexAttribute{
-				{Location: 0, Format: gpu.VertexFloat32x2, Offset: 0},
-				{Location: 1, Format: gpu.VertexFloat32x2, Offset: 2 * 4},
-				{Location: 2, Format: gpu.VertexFloat32x4, Offset: 4 * 4},
+				{Location: 0, Format: gpu.VertexFloat32x4, Offset: 0},
+				{Location: 1, Format: gpu.VertexFloat32x2, Offset: 4 * 4},
+				{Location: 2, Format: gpu.VertexFloat32x4, Offset: 6 * 4},
 			},
 		}},
 		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendPremultipliedAlpha()}},
@@ -574,6 +1021,85 @@ func (c *compositor) init() error {
 	}
 	c.avgBind, err = dev.CreateBindGroup(nil, c.avgLay, binds)
 	return err
+}
+
+// initEffects lazily creates the blur ping-pong targets and backdrop/glass pipelines.
+func (c *compositor) initEffects() error {
+	if c.fxReady {
+		return nil
+	}
+	dev := c.dev
+	var err error
+	desc := gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: gpu.FormatRGBA8Unorm}
+	if c.blurA, err = dev.CreateRenderTarget(nil, desc); err != nil {
+		return err
+	}
+	if c.blurB, err = dev.CreateRenderTarget(nil, desc); err != nil {
+		return err
+	}
+	fxEntries := []gpu.BindGroupLayoutEntry{
+		{Binding: 0, Visibility: gpu.StageFragment, Type: gpu.BindingTexture},
+		{Binding: 1, Visibility: gpu.StageFragment, Type: gpu.BindingSampler},
+		{Binding: 2, Visibility: gpu.StageFragment, Type: gpu.BindingUniform},
+	}
+	if c.blurLayout, err = dev.CreateBindGroupLayout(nil, fxEntries); err != nil {
+		return err
+	}
+	blurMod, err := gpu.CompileWGSL(blurWGSL)
+	if err != nil {
+		return err
+	}
+	if c.blurPipe, err = dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Vertex:   gpu.ShaderStage{Module: blurMod, EntryPoint: "vs_main"},
+		Fragment: gpu.ShaderStage{Module: blurMod, EntryPoint: "fs_main"},
+		Layouts:  []*gpu.BindGroupLayout{c.blurLayout},
+		Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+	}); err != nil {
+		return err
+	}
+	fxVertLayout := []gpu.VertexBufferLayout{{
+		Stride: 6 * 4,
+		Attributes: []gpu.VertexAttribute{
+			{Location: 0, Format: gpu.VertexFloat32x2, Offset: 0},
+			{Location: 1, Format: gpu.VertexFloat32x2, Offset: 2 * 4},
+			{Location: 2, Format: gpu.VertexFloat32x2, Offset: 4 * 4},
+		},
+	}}
+	if c.backdropLay, err = dev.CreateBindGroupLayout(nil, fxEntries); err != nil {
+		return err
+	}
+	bdMod, err := gpu.CompileWGSL(backdropWGSL)
+	if err != nil {
+		return err
+	}
+	if c.backdropPipe, err = dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Vertex:        gpu.ShaderStage{Module: bdMod, EntryPoint: "vs_main"},
+		Fragment:      gpu.ShaderStage{Module: bdMod, EntryPoint: "fs_main"},
+		Layouts:       []*gpu.BindGroupLayout{c.backdropLay},
+		VertexBuffers: fxVertLayout,
+		Targets:       []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendPremultipliedAlpha()}},
+	}); err != nil {
+		return err
+	}
+	if c.glassLay, err = dev.CreateBindGroupLayout(nil, fxEntries); err != nil {
+		return err
+	}
+	glMod, err := gpu.CompileWGSL(glassWGSL)
+	if err != nil {
+		return err
+	}
+	if c.glassPipe, err = dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Vertex:        gpu.ShaderStage{Module: glMod, EntryPoint: "vs_main"},
+		Fragment:      gpu.ShaderStage{Module: glMod, EntryPoint: "fs_main"},
+		Layouts:       []*gpu.BindGroupLayout{c.glassLay},
+		VertexBuffers: fxVertLayout,
+		Targets:       []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendPremultipliedAlpha()}},
+	}); err != nil {
+		return err
+	}
+	c.fxVerts = make([]*gpu.Buffer, c.samples)
+	c.fxReady = true
+	return nil
 }
 
 // close releases the GPU renderer and all made on it.
@@ -637,51 +1163,291 @@ func (c *compositor) run(sample, i int, img *image.RGBA) (*texture, error) {
 	return runs[i], nil
 }
 
+// uniformBuf returns the idx-th uniform buffer from pool of at least size bytes,
+// writing data into it.
+func (c *compositor) uniformBuf(pool *[]*gpu.Buffer, idx int, floats []float32) (*gpu.Buffer, error) {
+	data := packFloat32s(floats)
+	for len(*pool) <= idx {
+		buf, err := c.dev.CreateBuffer(nil, gpu.BufferDesc{
+			Size:  uint64(len(data)),
+			Usage: gpu.UsageUniform | gpu.UsageCopyDst,
+		})
+		if err != nil {
+			return nil, err
+		}
+		*pool = append(*pool, buf)
+	}
+	buf := (*pool)[idx]
+	c.dev.WriteBuffer(buf, 0, data)
+	return buf, nil
+}
+
 // composite composites a frame's samples, each a list of steps, and
 // reads back their average.
 func (c *compositor) composite(samples [][]step) (*image.RGBA, error) {
 	c.frame++
 	enc := c.dev.BeginEncoder()
+	var tempBinds []*gpu.BindGroup
+	var tempTex []*texture
+	defer func() {
+		for _, bg := range tempBinds {
+			bg.Close()
+		}
+		for _, t := range tempTex {
+			t.linear.Close()
+			t.nearest.Close()
+			t.tex.Close()
+		}
+	}()
+	blurIdx, bdIdx, glIdx := 0, 0, 0
+
 	for s, steps := range samples {
-		verts := make([]float32, 0, 6*8*len(steps))
-		binds := make([]*gpu.BindGroup, 0, len(steps))
+		layerVerts := make([]float32, 0, 6*10*len(steps))
+		fxVerts := make([]float32, 0)
+		type drawItem struct {
+			kind      stepKind
+			step      step
+			bind      *gpu.BindGroup
+			vertStart uint32
+		}
+		items := make([]drawItem, 0, len(steps))
 		runs := 0
+		needFX := false
 		for _, st := range steps {
-			var t *texture
-			var err error
-			uv := [2]float64{1, 1}
-			if st.pic != nil {
-				t, err = c.picture(st.pic)
-			} else {
-				t, err = c.run(s, runs, st.img)
-				runs++
-				b := st.img.Bounds()
-				uv = [2]float64{float64(b.Dx()) / float64(c.width), float64(b.Dy()) / float64(c.height)}
-				st.tint = [4]float32{1, 1, 1, 1}
+			switch st.kind {
+			case stepLayer, step3D:
+				var t *texture
+				var err error
+				uv := [2]float64{1, 1}
+				if st.pic != nil {
+					t, err = c.picture(st.pic)
+				} else if st.kind == step3D {
+					t, err = c.upload(st.img)
+					if err == nil {
+						tempTex = append(tempTex, t)
+					}
+				} else {
+					t, err = c.run(s, runs, st.img)
+					runs++
+					b := st.img.Bounds()
+					uv = [2]float64{float64(b.Dx()) / float64(c.width), float64(b.Dy()) / float64(c.height)}
+					st.tint = [4]float32{1, 1, 1, 1}
+				}
+				if err != nil {
+					return nil, err
+				}
+				bg := t.linear
+				if st.nearest {
+					bg = t.nearest
+				}
+				start := uint32(len(layerVerts) / 10)
+				if st.kind == step3D {
+					layerVerts = c.quad3D(layerVerts, st.clip, uv, st.tint)
+				} else {
+					layerVerts = c.quad(layerVerts, st.m, uv, st.tint)
+				}
+				items = append(items, drawItem{kind: st.kind, step: st, bind: bg, vertStart: start})
+
+			case stepBackdropBlur, stepGlass:
+				needFX = true
+				start := uint32(len(fxVerts) / 6)
+				fxVerts = c.fxQuad(fxVerts, st.localToScreen, float64(st.boxSize[0]), float64(st.boxSize[1]))
+				items = append(items, drawItem{kind: st.kind, step: st, vertStart: start})
 			}
-			if err != nil {
+		}
+		if needFX {
+			if err := c.initEffects(); err != nil {
 				return nil, err
 			}
-			if st.nearest {
-				binds = append(binds, t.nearest)
-			} else {
-				binds = append(binds, t.linear)
+			if err := c.writeVerts(&c.fxVerts[s], fxVerts, 6); err != nil {
+				return nil, err
 			}
-			verts = c.quad(verts, st.m, uv, st.tint)
 		}
-		if err := c.vertices(s, verts); err != nil {
+		if err := c.writeVerts(&c.verts[s], layerVerts, 10); err != nil {
 			return nil, err
 		}
-		p := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{
-			Texture: c.targets[s].Color, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore, ClearColor: c.clear,
-		}}})
-		p.SetPipeline(c.pipe)
-		p.SetVertexBuffer(0, c.verts[s], 0)
-		for i, g := range binds {
-			p.SetBindGroup(0, g)
-			p.Draw(6, uint32(6*i))
+
+		// Record passes for sample s. First pass clears targets[s]; subsequent
+		// passes after a blur/glass effect load targets[s].
+		cleared := false
+		var curPass *gpu.RenderPass
+		ensureTargetPass := func() {
+			if curPass != nil {
+				return
+			}
+			load := gpu.LoadLoad
+			if !cleared {
+				load = gpu.LoadClear
+				cleared = true
+			}
+			curPass = enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{
+				Texture: c.targets[s].Color, LoadOp: load, StoreOp: gpu.StoreStore, ClearColor: c.clear,
+			}}})
 		}
-		p.End()
+		endTargetPass := func() {
+			if curPass != nil {
+				curPass.End()
+				curPass = nil
+			}
+		}
+
+		if len(items) == 0 {
+			ensureTargetPass()
+			endTargetPass()
+			continue
+		}
+
+		for _, it := range items {
+			switch it.kind {
+			case stepLayer, step3D:
+				ensureTargetPass()
+				curPass.SetPipeline(c.pipe)
+				curPass.SetVertexBuffer(0, c.verts[s], 0)
+				curPass.SetBindGroup(0, it.bind)
+				curPass.Draw(6, it.vertStart)
+
+			case stepBackdropBlur, stepGlass:
+				if !cleared {
+					ensureTargetPass()
+				}
+				endTargetPass()
+
+				// Separable Gaussian blur: targets[s] -> blurA -> blurB.
+				// For large sigmas (> 16px), split into multiple passes where
+				// sigma_total^2 = passes * subSigma^2.
+				sigma := float64(it.step.blurRadius)
+				passes := 1
+				subSigma := sigma
+				if sigma > 16 {
+					passes = min(int(math.Ceil((sigma/16)*(sigma/16))), 4)
+					subSigma = sigma / math.Sqrt(float64(passes))
+				}
+				pairs := 0
+				if subSigma > 0.1 {
+					pairs = min(max(int(math.Ceil(3*subSigma/2)), 1), 24)
+				}
+				invW := float32(1.0 / float64(c.width))
+				invH := float32(1.0 / float64(c.height))
+				srcTex := c.targets[s].Color
+				for range passes {
+					// Horizontal pass: srcTex -> blurA.
+					hBuf, err := c.uniformBuf(&c.blurBufs, blurIdx, []float32{invW, 0, float32(subSigma), float32(pairs)})
+					if err != nil {
+						return nil, err
+					}
+					blurIdx++
+					hBG, err := c.dev.CreateBindGroup(nil, c.blurLayout, []gpu.BindGroupEntry{
+						{Binding: 0, Texture: srcTex},
+						{Binding: 1, Sampler: c.linear},
+						{Binding: 2, Buffer: hBuf},
+					})
+					if err != nil {
+						return nil, err
+					}
+					tempBinds = append(tempBinds, hBG)
+					bp := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{
+						Texture: c.blurA.Color, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore,
+					}}})
+					bp.SetPipeline(c.blurPipe)
+					bp.SetBindGroup(0, hBG)
+					bp.Draw(3, 0)
+					bp.End()
+
+					// Vertical pass: blurA -> blurB.
+					vBuf, err := c.uniformBuf(&c.blurBufs, blurIdx, []float32{0, invH, float32(subSigma), float32(pairs)})
+					if err != nil {
+						return nil, err
+					}
+					blurIdx++
+					vBG, err := c.dev.CreateBindGroup(nil, c.blurLayout, []gpu.BindGroupEntry{
+						{Binding: 0, Texture: c.blurA.Color},
+						{Binding: 1, Sampler: c.linear},
+						{Binding: 2, Buffer: vBuf},
+					})
+					if err != nil {
+						return nil, err
+					}
+					tempBinds = append(tempBinds, vBG)
+					bp = enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{
+						Texture: c.blurB.Color, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore,
+					}}})
+					bp.SetPipeline(c.blurPipe)
+					bp.SetBindGroup(0, vBG)
+					bp.Draw(3, 0)
+					bp.End()
+
+					srcTex = c.blurB.Color
+				}
+
+				// Composite blurred result back onto targets[s] with LoadLoad.
+				ensureTargetPass()
+				if it.kind == stepBackdropBlur {
+					hasColor := float32(0)
+					if it.step.hasColor {
+						hasColor = 1
+					}
+					cm := it.step.colorMat
+					uBuf, err := c.uniformBuf(&c.backdropBufs, bdIdx, []float32{
+						it.step.boxSize[0], it.step.boxSize[1], it.step.alpha, hasColor,
+						it.step.radii[0], it.step.radii[1], it.step.radii[2], it.step.radii[3],
+						it.step.tint[0], it.step.tint[1], it.step.tint[2], it.step.tint[3],
+						cm.m[0], cm.m[1], cm.m[2], cm.m[3],
+						cm.m[4], cm.m[5], cm.m[6], cm.m[7],
+						cm.m[8], cm.m[9], cm.m[10], cm.m[11],
+						cm.m[12], cm.m[13], cm.m[14], cm.m[15],
+						cm.bias[0], cm.bias[1], cm.bias[2], cm.bias[3],
+					})
+					if err != nil {
+						return nil, err
+					}
+					bdIdx++
+					bg, err := c.dev.CreateBindGroup(nil, c.backdropLay, []gpu.BindGroupEntry{
+						{Binding: 0, Texture: c.blurB.Color},
+						{Binding: 1, Sampler: c.linear},
+						{Binding: 2, Buffer: uBuf},
+					})
+					if err != nil {
+						return nil, err
+					}
+					tempBinds = append(tempBinds, bg)
+					curPass.SetPipeline(c.backdropPipe)
+					curPass.SetVertexBuffer(0, c.fxVerts[s], 0)
+					curPass.SetBindGroup(0, bg)
+					curPass.Draw(6, it.vertStart)
+				} else {
+					l2s := it.step.localToScreen
+					w, h := float64(c.width), float64(c.height)
+					uBuf, err := c.uniformBuf(&c.glassBufs, glIdx, []float32{
+						it.step.boxSize[0], it.step.boxSize[1], it.step.alpha, 0,
+						it.step.radii[0], it.step.radii[1], it.step.radii[2], it.step.radii[3],
+						it.step.glassP0[0], it.step.glassP0[1], it.step.glassP0[2], it.step.glassP0[3],
+						it.step.tint[0], it.step.tint[1], it.step.tint[2], it.step.tint[3],
+						it.step.glassP2[0], it.step.glassP2[1], it.step.glassP2[2], it.step.glassP2[3],
+						it.step.glassP3[0], it.step.glassP3[1], it.step.glassP3[2], it.step.glassP3[3],
+						float32(l2s[0] / w), float32(l2s[2] / w), float32(l2s[4] / w), 0,
+						float32(l2s[1] / h), float32(l2s[3] / h), float32(l2s[5] / h), 0,
+					})
+					if err != nil {
+						return nil, err
+					}
+					glIdx++
+					bg, err := c.dev.CreateBindGroup(nil, c.glassLay, []gpu.BindGroupEntry{
+						{Binding: 0, Texture: c.blurB.Color},
+						{Binding: 1, Sampler: c.linear},
+						{Binding: 2, Buffer: uBuf},
+					})
+					if err != nil {
+						return nil, err
+					}
+					tempBinds = append(tempBinds, bg)
+					curPass.SetPipeline(c.glassPipe)
+					curPass.SetVertexBuffer(0, c.fxVerts[s], 0)
+					curPass.SetBindGroup(0, bg)
+					curPass.Draw(6, it.vertStart)
+				}
+			}
+		}
+		endTargetPass()
 	}
 	result := c.targets[0]
 	if len(samples) > 1 {
@@ -721,23 +1487,68 @@ func (c *compositor) quad(verts []float32, m matrix, uv [2]float64, tint [4]floa
 	w, h := float64(c.width), float64(c.height)
 	for _, p := range [6][2]float64{{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}} {
 		x, y := m.apply(p[0], p[1])
-		verts = append(verts, float32(x/w*2-1), float32(1-y/h*2), float32(p[0]*uv[0]), float32(p[1]*uv[1]),
-			tint[0], tint[1], tint[2], tint[3])
+		verts = append(verts,
+			float32(x/w*2-1), float32(1-y/h*2), 0, 1,
+			float32(p[0]*uv[0]), float32(p[1]*uv[1]),
+			tint[0], tint[1], tint[2], tint[3],
+		)
 	}
 	return verts
 }
 
-// vertices puts sample's quads in its vertex buffer.
-func (c *compositor) vertices(sample int, verts []float32) error {
-	if len(verts) == 0 {
-		verts = make([]float32, 8)
+// quad3D appends the two triangles of a 3D-projected quad using homogeneous
+// clip-space coordinates so the GPU performs perspective-correct interpolation.
+func (c *compositor) quad3D(verts []float32, clip [4][4]float32, uv [2]float64, tint [4]float32) []float32 {
+	uvs := [4][2]float32{
+		{0, 0},
+		{float32(uv[0]), 0},
+		{float32(uv[0]), float32(uv[1])},
+		{0, float32(uv[1])},
 	}
+	for _, idx := range [6]int{0, 1, 2, 0, 2, 3} {
+		v := clip[idx]
+		t := uvs[idx]
+		verts = append(verts,
+			v[0], v[1], v[2], v[3],
+			t[0], t[1],
+			tint[0], tint[1], tint[2], tint[3],
+		)
+	}
+	return verts
+}
+
+// fxQuad appends the two triangles of a local box [0..bw] x [0..bh] mapped by
+// localToScreen to screen pixels, with clip position, local pixel position,
+// and screen UV.
+func (c *compositor) fxQuad(verts []float32, l2s matrix, bw, bh float64) []float32 {
+	w, h := float64(c.width), float64(c.height)
+	for _, p := range [6][2]float64{{0, 0}, {bw, 0}, {bw, bh}, {0, 0}, {bw, bh}, {0, bh}} {
+		x, y := l2s.apply(p[0], p[1])
+		verts = append(verts,
+			float32(x/w*2-1), float32(1-y/h*2),
+			float32(p[0]), float32(p[1]),
+			float32(x/w), float32(y/h),
+		)
+	}
+	return verts
+}
+
+func packFloat32s(verts []float32) []byte {
 	data := make([]byte, 4*len(verts))
 	for i, v := range verts {
 		u := math.Float32bits(v)
 		data[4*i], data[4*i+1], data[4*i+2], data[4*i+3] = byte(u), byte(u>>8), byte(u>>16), byte(u>>24)
 	}
-	if b := c.verts[sample]; b == nil || b.Size() < uint64(len(data)) {
+	return data
+}
+
+// writeVerts puts verts in *dst, growing the GPU buffer as needed.
+func (c *compositor) writeVerts(dst **gpu.Buffer, verts []float32, minFloats int) error {
+	if len(verts) == 0 {
+		verts = make([]float32, minFloats)
+	}
+	data := packFloat32s(verts)
+	if b := *dst; b == nil || b.Size() < uint64(len(data)) {
 		if b != nil {
 			b.Close()
 		}
@@ -745,9 +1556,9 @@ func (c *compositor) vertices(sample int, verts []float32) error {
 		if err != nil {
 			return err
 		}
-		c.verts[sample] = buf
+		*dst = buf
 	}
-	c.dev.WriteBuffer(c.verts[sample], 0, data)
+	c.dev.WriteBuffer(*dst, 0, data)
 	return nil
 }
 

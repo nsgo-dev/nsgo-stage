@@ -15,7 +15,7 @@ import (
 func needGPU(t *testing.T) {
 	t.Helper()
 	needRenderer(t)
-	c, err := newCompositor(4, 4, 1, 0)
+	c, err := newCompositor(4, 4, 1, 0, false)
 	if errors.Is(err, gpu.ErrUnsupported) {
 		t.Skip(err)
 	}
