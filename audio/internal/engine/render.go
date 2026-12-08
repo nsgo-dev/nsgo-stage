@@ -366,6 +366,63 @@ func (e *synthEngine) renderSamplePreLimiter() (float64, float64) {
 	return e.warmth.Process(mixL, mixR)
 }
 
+const renderBlockSize = 256
+
+// renderBlockPreLimiter synthesizes n <= renderBlockSize stereo samples into
+// outL/outR (pre-limiter) using block voice rendering.
+func (e *synthEngine) renderBlockPreLimiter(n int, outL, outR []float64) {
+	var dryL, dryR, wetInL, wetInR [renderBlockSize]float64
+	dL, dR := dryL[:n], dryR[:n]
+	wL, wR := wetInL[:n], wetInR[:n]
+
+	alive := 0
+	for _, v := range e.voices {
+		if !v.active() {
+			continue
+		}
+		ts := &e.tracks[v.meta().trackIdx]
+		vol := ts.track.Volume
+		trGainL := vol * ts.panL
+		trGainR := vol * ts.panR
+		revSend := ts.track.ReverbSend
+		if zRev, ok := v.reverbSendOverride(); ok && zRev > revSend {
+			revSend = zRev
+		}
+		if sv, ok := v.(*sf2Voice); ok {
+			sv.renderBlock(n, dL, dR, wL, wR, trGainL, trGainR, revSend)
+		} else {
+			for i := range n {
+				if !v.active() {
+					break
+				}
+				vl, vr := v.renderSample()
+				sl := vl * trGainL
+				sr := vr * trGainR
+				dL[i] += sl
+				dR[i] += sr
+				if revSend > 0 {
+					wL[i] += sl * revSend
+					wR[i] += sr * revSend
+				}
+			}
+		}
+		if v.active() {
+			e.voices[alive] = v
+			alive++
+		}
+	}
+	if alive < len(e.voices) {
+		clear(e.voices[alive:])
+		e.voices = e.voices[:alive]
+	}
+
+	mv := e.masterVolume
+	for i := range n {
+		rl, rr := e.reverb.Process(wL[i], wR[i])
+		outL[i], outR[i] = e.warmth.Process((dL[i]+rl)*mv, (dR[i]+rr)*mv)
+	}
+}
+
 func resolveModeAndDurations(s *score.Score, opts RenderOptions) (mode RenderMode, targetDur, fadeIn, fadeOut, tail float64, err error) {
 	targetDur = s.TargetDuration
 	if opts.TargetDuration > 0 {
@@ -602,15 +659,24 @@ func renderSeamlessLoop(s *score.Score, tl *score.Timeline, opts RenderOptions, 
 	body := make([]float64, loopFrames*2)
 	tail := make([]float64, tailFrames*2)
 
+	var blkL, blkR [renderBlockSize]float64
 	evIdx := 0
-	for f := 0; f < loopFrames; f++ {
+	for f := 0; f < loopFrames; {
 		for evIdx < len(events) && events[evIdx].sample <= int64(f) {
 			eng.handleEvent(events[evIdx])
 			evIdx++
 		}
-		l, r := eng.renderSamplePreLimiter()
-		body[f*2] = l
-		body[f*2+1] = r
+		end := min(f+renderBlockSize, loopFrames)
+		if evIdx < len(events) && events[evIdx].sample < int64(end) {
+			end = int(events[evIdx].sample)
+		}
+		n := end - f
+		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		for i := range n {
+			body[(f+i)*2] = blkL[i]
+			body[(f+i)*2+1] = blkR[i]
+		}
+		f = end
 	}
 
 	// Release held sustain pedals at the loop end so sustained chords decay smoothly
@@ -621,7 +687,7 @@ func renderSeamlessLoop(s *score.Score, tl *score.Timeline, opts RenderOptions, 
 		}
 	}
 
-	for f := 0; f < tailFrames; f++ {
+	for f := 0; f < tailFrames; {
 		samplePos := int64(loopFrames + f)
 		for evIdx < len(events) && events[evIdx].sample <= samplePos {
 			if events[evIdx].kind != evNoteOn {
@@ -629,9 +695,17 @@ func renderSeamlessLoop(s *score.Score, tl *score.Timeline, opts RenderOptions, 
 			}
 			evIdx++
 		}
-		l, r := eng.renderSamplePreLimiter()
-		tail[f*2] = l
-		tail[f*2+1] = r
+		end := min(f+renderBlockSize, tailFrames)
+		if evIdx < len(events) && events[evIdx].sample < int64(loopFrames+end) {
+			end = int(events[evIdx].sample) - loopFrames
+		}
+		n := end - f
+		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		for i := range n {
+			tail[(f+i)*2] = blkL[i]
+			tail[(f+i)*2+1] = blkR[i]
+		}
+		f = end
 	}
 
 	// Apply a short raised-cosine fade-out on the very end of the tail so truncating
@@ -685,17 +759,26 @@ func renderTimedVideo(s *score.Score, tl *score.Timeline, opts RenderOptions, ta
 	fadeOutFrames := min(totalFrames, max(0, int(math.Round(fadeOut*float64(sr)))))
 
 	out := NewPCMBuffer(sr, totalFrames)
+	var blkL, blkR [renderBlockSize]float64
 	evIdx := 0
-	for f := 0; f < totalFrames; f++ {
+	for f := 0; f < totalFrames; {
 		for evIdx < len(events) && events[evIdx].sample <= int64(f) {
 			eng.handleEvent(events[evIdx])
 			evIdx++
 		}
-		l, r := eng.renderSamplePreLimiter()
-		g := fadeGain(f, totalFrames, fadeInFrames, fadeOutFrames)
-		l, r = eng.limiter.Process(l*g, r*g)
-		out.Samples[f*2] = float32(l)
-		out.Samples[f*2+1] = float32(r)
+		end := min(f+renderBlockSize, totalFrames)
+		if evIdx < len(events) && events[evIdx].sample < int64(end) {
+			end = int(events[evIdx].sample)
+		}
+		n := end - f
+		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		for i := range n {
+			g := fadeGain(f+i, totalFrames, fadeInFrames, fadeOutFrames)
+			l, r := eng.limiter.Process(blkL[i]*g, blkR[i]*g)
+			out.Samples[(f+i)*2] = float32(l)
+			out.Samples[(f+i)*2+1] = float32(r)
+		}
+		f = end
 	}
 	return out, nil
 }
@@ -727,9 +810,10 @@ func renderNatural(s *score.Score, tl *score.Timeline, opts RenderOptions, tailS
 	fadeOutFrames := min(totalFrames, max(0, int(math.Round(fadeOut*float64(sr)))))
 
 	out := NewPCMBuffer(sr, totalFrames)
+	var blkL, blkR [renderBlockSize]float64
 	evIdx := 0
 	releasedAtEnd := false
-	for f := 0; f < totalFrames; f++ {
+	for f := 0; f < totalFrames; {
 		for evIdx < len(events) && events[evIdx].sample <= int64(f) {
 			eng.handleEvent(events[evIdx])
 			evIdx++
@@ -738,11 +822,22 @@ func renderNatural(s *score.Score, tl *score.Timeline, opts RenderOptions, tailS
 			releasedAtEnd = true
 			eng.releaseAll()
 		}
-		l, r := eng.renderSamplePreLimiter()
-		g := fadeGain(f, totalFrames, fadeInFrames, fadeOutFrames)
-		l, r = eng.limiter.Process(l*g, r*g)
-		out.Samples[f*2] = float32(l)
-		out.Samples[f*2+1] = float32(r)
+		end := min(f+renderBlockSize, totalFrames)
+		if evIdx < len(events) && events[evIdx].sample < int64(end) {
+			end = int(events[evIdx].sample)
+		}
+		if !releasedAtEnd && int64(end) > contentEnd {
+			end = int(contentEnd)
+		}
+		n := end - f
+		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		for i := range n {
+			g := fadeGain(f+i, totalFrames, fadeInFrames, fadeOutFrames)
+			l, r := eng.limiter.Process(blkL[i]*g, blkR[i]*g)
+			out.Samples[(f+i)*2] = float32(l)
+			out.Samples[(f+i)*2+1] = float32(r)
+		}
+		f = end
 	}
 	return out, nil
 }

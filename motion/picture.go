@@ -1,6 +1,7 @@
 package motion
 
 import (
+	"encoding/binary"
 	"fmt"
 	"hash/maphash"
 	"image"
@@ -272,68 +273,150 @@ func resolvedImages(d *core.Drawing, pics map[uint64]*picture) ([]core.ImageSour
 	return out, nil
 }
 
+// hashBuf batches small integer and float writes into a stack buffer before
+// feeding them to maphash.Hash, cutting hashing overhead dramatically.
+type hashBuf struct {
+	h *maphash.Hash
+	b [256]byte
+	n int
+}
+
+func (hb *hashBuf) flush() {
+	if hb.n > 0 {
+		hb.h.Write(hb.b[:hb.n])
+		hb.n = 0
+	}
+}
+
+func (hb *hashBuf) u32(v uint32) {
+	if hb.n+4 > len(hb.b) {
+		hb.flush()
+	}
+	binary.LittleEndian.PutUint32(hb.b[hb.n:], v)
+	hb.n += 4
+}
+
+func (hb *hashBuf) u64(v uint64) {
+	if hb.n+8 > len(hb.b) {
+		hb.flush()
+	}
+	binary.LittleEndian.PutUint64(hb.b[hb.n:], v)
+	hb.n += 8
+}
+
+func (hb *hashBuf) f32(v float32) { hb.u32(math.Float32bits(v)) }
+
+func (hb *hashBuf) str(s string) {
+	hb.u32(uint32(len(s)))
+	hb.flush()
+	hb.h.WriteString(s)
+}
+
 // hashDrawing writes what d draws into h.
 func hashDrawing(h *maphash.Hash, d *core.Drawing) {
-	writeInts(h, len(d.Ops))
+	hb := hashBuf{h: h}
+	hb.u64(uint64(len(d.Ops)))
 	for i := range d.Ops {
 		op := &d.Ops[i]
-		writeInts(h, int(op.Kind), int(op.Cap), int(op.Join), int(op.Composite), int(op.Sampling),
-			int(op.TextAlign), int(op.TextBaseline), int(op.TextRendering), int(op.Color),
-			boolInt(op.CCW), boolInt(op.EvenOdd), boolInt(op.Tinted))
-		writeFloats(h, op.X, op.Y, op.X1, op.Y1, op.X2, op.Y2, op.W, op.H, op.R, op.A, op.A0, op.A1, op.RY)
+		// Pack small enum/bool fields into two uint64s.
+		p0 := uint64(op.Kind) | uint64(op.Cap)<<8 | uint64(op.Join)<<16 |
+			uint64(op.Composite)<<24 | uint64(op.Sampling)<<32 |
+			uint64(op.TextAlign)<<40 | uint64(op.TextBaseline)<<48 |
+			uint64(op.TextRendering)<<56
+		p1 := uint64(op.Color) | uint64(boolInt(op.CCW))<<32 |
+			uint64(boolInt(op.EvenOdd))<<33 | uint64(boolInt(op.Tinted))<<34
+		hb.u64(p0)
+		hb.u64(p1)
+		hb.f32(op.X)
+		hb.f32(op.Y)
+		hb.f32(op.X1)
+		hb.f32(op.Y1)
+		hb.f32(op.X2)
+		hb.f32(op.Y2)
+		hb.f32(op.W)
+		hb.f32(op.H)
+		hb.f32(op.R)
+		hb.f32(op.A)
+		hb.f32(op.A0)
+		hb.f32(op.A1)
+		hb.f32(op.RY)
 		if op.Kind == core.DrawFillText || op.Kind == core.DrawStrokeText {
-			h.WriteString(op.Text)
-			hashFont(h, op.Font)
+			hb.str(op.Text)
+			hashFontBuf(&hb, op.Font)
 		}
 		if g := op.Gradient; g != nil {
-			writeInts(h, 1, boolInt(g.Radial), boolInt(g.Conic), int(g.Spread), len(g.Stops))
-			writeFloats(h, g.X1, g.Y1, g.R1, g.X2, g.Y2, g.R2, g.Angle)
-			writeFloats(h, g.Transform[:]...)
+			hb.u32(1 | uint32(boolInt(g.Radial))<<1 | uint32(boolInt(g.Conic))<<2 | uint32(g.Spread)<<8)
+			hb.u32(uint32(len(g.Stops)))
+			hb.f32(g.X1)
+			hb.f32(g.Y1)
+			hb.f32(g.R1)
+			hb.f32(g.X2)
+			hb.f32(g.Y2)
+			hb.f32(g.R2)
+			hb.f32(g.Angle)
+			for _, t := range g.Transform {
+				hb.f32(t)
+			}
 			for _, s := range g.Stops {
-				writeFloats(h, s.Offset)
-				writeInts(h, int(s.Color))
+				hb.f32(s.Offset)
+				hb.u32(uint32(s.Color))
 			}
 		}
 		if op.Dash != nil {
-			writeInts(h, len(*op.Dash))
-			writeFloats(h, (*op.Dash)...)
+			hb.u32(uint32(len(*op.Dash)))
+			for _, v := range *op.Dash {
+				hb.f32(v)
+			}
 		}
 		if op.ImageIndex > 0 && int(op.ImageIndex) <= len(d.Images) {
 			img := d.Images[op.ImageIndex-1]
-			h.WriteString(img.Key())
-			writeFloats(h, float32(img.Size.Width), float32(img.Size.Height))
+			hb.str(img.Key())
+			hb.f32(float32(img.Size.Width))
+			hb.f32(float32(img.Size.Height))
 		}
 		if op.VertexLen > 0 {
-			writeInts(h, int(op.VertexLen))
+			hb.u32(uint32(op.VertexLen))
 			for _, v := range d.Vertices[op.VertexStart : op.VertexStart+op.VertexLen] {
-				writeFloats(h, float32(v.Position.X), float32(v.Position.Y), float32(v.TexCoord.X), float32(v.TexCoord.Y))
-				writeInts(h, int(v.Color))
+				hb.f32(float32(v.Position.X))
+				hb.f32(float32(v.Position.Y))
+				hb.f32(float32(v.TexCoord.X))
+				hb.f32(float32(v.TexCoord.Y))
+				hb.u32(uint32(v.Color))
 			}
 		}
 		if op.SpriteLen > 0 {
 			for _, s := range d.Sprites[op.SpriteStart : op.SpriteStart+op.SpriteLen] {
-				writeFloats(h, float32(s.Rect.Origin.X), float32(s.Rect.Origin.Y), float32(s.Rect.Size.Width), float32(s.Rect.Size.Height),
-					s.Transform.SCos, s.Transform.SSin, s.Transform.TX, s.Transform.TY, s.Alpha)
+				hb.f32(float32(s.Rect.Origin.X))
+				hb.f32(float32(s.Rect.Origin.Y))
+				hb.f32(float32(s.Rect.Size.Width))
+				hb.f32(float32(s.Rect.Size.Height))
+				hb.f32(s.Transform.SCos)
+				hb.f32(s.Transform.SSin)
+				hb.f32(s.Transform.TX)
+				hb.f32(s.Transform.TY)
+				hb.f32(s.Alpha)
 			}
 		}
 		if op.Shader != (core.ShaderPaint{}) {
+			hb.flush()
 			fmt.Fprintf(h, "%v", op.Shader)
 		}
 	}
+	hb.flush()
 }
 
-func hashFont(h *maphash.Hash, f core.Font) {
-	h.WriteString(f.Family)
-	h.WriteString(f.Language)
-	writeFloats(h, float32(f.Size))
-	writeInts(h, int(f.Weight), boolInt(f.Italic), int(f.Variant))
+func hashFontBuf(hb *hashBuf, f core.Font) {
+	hb.str(f.Family)
+	hb.str(f.Language)
+	hb.f32(float32(f.Size))
+	hb.u32(uint32(f.Weight) | uint32(boolInt(f.Italic))<<16 | uint32(f.Variant)<<24)
 	for _, k := range slices.Sorted(maps.Keys(f.Axes)) {
-		h.WriteString(k)
-		writeFloats(h, f.Axes[k])
+		hb.str(k)
+		hb.f32(f.Axes[k])
 	}
 	for _, k := range slices.Sorted(maps.Keys(f.Features)) {
-		h.WriteString(k)
-		writeInts(h, f.Features[k])
+		hb.str(k)
+		hb.u32(uint32(f.Features[k]))
 	}
 }
 
