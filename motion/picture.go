@@ -303,9 +303,9 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 			h.WriteString(img.Key())
 			writeFloats(h, float32(img.Size.Width), float32(img.Size.Height))
 		}
-		if op.Mesh != nil {
-			writeInts(h, len(op.Mesh.Vertices))
-			for _, v := range op.Mesh.Vertices {
+		if op.VertexLen > 0 {
+			writeInts(h, int(op.VertexLen))
+			for _, v := range d.Vertices[op.VertexStart : op.VertexStart+op.VertexLen] {
 				writeFloats(h, float32(v.Position.X), float32(v.Position.Y), float32(v.TexCoord.X), float32(v.TexCoord.Y))
 				writeInts(h, int(v.Color))
 			}
