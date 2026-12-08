@@ -19,13 +19,18 @@ func TestLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sc3d, err := openStage3D()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc3d.Close()
 	if want := time.Duration(bars) * 2 * time.Second; sound.Duration() != want || length() != want {
 		t.Fatalf("sound lasts %v and the film %v, want the %v of the bars", sound.Duration(), length(), want)
 	}
 	var posters []*image.RGBA
 	for _, lang := range locales.Catalog.Languages() {
-		comp := film(sound, locales.In(lang))
-		if comp.Frames != series(nil, locales.In(locales.Source)).Frames() {
+		comp := film(sound, sc3d, locales.In(lang))
+		if comp.Frames != series(nil, nil, locales.In(locales.Source)).Frames() {
 			t.Fatalf("%s film lasts %d frames", lang, comp.Frames)
 		}
 
@@ -71,7 +76,7 @@ func TestLaunch(t *testing.T) {
 
 	// The tagline under the name is in each film's language.
 	var differ int
-	s := film(sound, locales.In(locales.Source)).Scale
+	s := film(sound, sc3d, locales.In(locales.Source)).Scale
 	for y := int(370 * s); y < int(400*s); y++ {
 		for x := range posters[0].Rect.Dx() {
 			if posters[0].RGBAAt(x, y) != posters[1].RGBAAt(x, y) {
@@ -92,8 +97,13 @@ func TestPicturesMatchDrawing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp := film(sound, locales.In(locales.Source))
-	for _, index := range []int{0, 80, 200, 320, 440, 560, 740} {
+	sc3d, err := openStage3D()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc3d.Close()
+	comp := film(sound, sc3d, locales.In(locales.Source))
+	for _, index := range []int{0, 80, 200, 320, 440, 540, 660, 860} {
 		drawDirectly = false
 		got, err := motion.Still(comp, index, motion.Options{})
 		if errors.Is(err, motion.ErrNoRenderer) {

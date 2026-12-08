@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo-stage/audio"
 	"github.com/nsgo-dev/nsgo-stage/examples/launch/locales"
 	"github.com/nsgo-dev/nsgo-stage/motion"
+	"github.com/nsgo-dev/nsgo-stage/stage3d"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -38,7 +39,7 @@ func cover(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	text(d, f, lead, x, 392, ft, sub, core.TextAlignLeft, 1)
 	text(d, f, tail, x+d.MeasureText(lead, ft), 392, bold, ink, core.TextAlignLeft, 1)
 
-	row(d, f, []string{say.TopicVideo(), say.TopicMusic(), say.TopicInstruments(), say.TopicTransitions(), say.TopicCaptions()}, cx, 436,
+	row(d, f, []string{say.TopicVideo(), say.TopicMusic(), say.TopicInstruments(), say.Topic3D(), say.TopicTransitions(), say.TopicCaptions()}, cx, 436,
 		font(13, core.FontWeightMedium), white.Faded(0.8), sub, -100)
 }
 
@@ -296,6 +297,80 @@ func instruments(d *core.Drawing, f motion.Frame, say locales.Messages) {
 		text(d, f, state, x+72, y+ch/2+16, font(12.5, core.FontWeightNormal), faint, core.TextAlignLeft, a)
 	}
 	text(d, f, say.SoundFont(), cx, 680, font(12, core.FontWeightNormal), faint, core.TextAlignCenter, appear(f, 36))
+}
+
+// stage3DCode is the Go snippet shown under the live 3D sculpture.
+var stage3DCode = [][]token{
+	{{"sc.", ink}, {"Draw", typ}, {"(d, f, x, y, w, h, ", ink}, {"stage3d.DrawOptions", typ}, {"{", ink}},
+	{{"    Orbit: &", ink}, {"stage3d.Orbit", typ}, {"{AzimuthDeg: az, ElevationDeg: el},", ink}},
+	{{"})", ink}},
+}
+
+// stage3dShowcase displays a live headless 3D sculpture rendered by stage3d
+// and Kiln with a transparent background over the backdrop and Liquid Glass.
+func stage3dShowcase(d *core.Drawing, f motion.Frame, say locales.Messages, sc *stage3d.Scene) {
+	w := float32(f.Size.Width)
+	cx := w / 2
+	t := f.Seconds()
+	title(d, f, violet, say.Stage3DEyebrow(), say.Stage3DTitle1(), say.Stage3DTitle2())
+
+	// Soft stage halo and floating ground shadow beneath the 3D sculpture.
+	a := appear(f, 8)
+	cy := float32(374) + 18*(1-a)
+	bob := float32(4 * math.Sin(t*math.Pi))
+	d.Save().SetAlpha(a)
+	picture(d, f, cx-180, cy-180, 360, 360, func(d *core.Drawing) {
+		d.SetFillGradient(core.CanvasRadial(180, 180, 0, 180, 180, 180,
+			core.GradientStop{Offset: 0, Color: white.Faded(0.72)},
+			core.GradientStop{Offset: 0.55, Color: violetSoft.Faded(0.16)},
+			core.GradientStop{Offset: 1, Color: white.Faded(0)})).
+			FillRect(0, 0, 360, 360)
+	})
+	// Soft elliptical contact shadow that narrows slightly as the sculpture rises.
+	sw := float32(124) - 4*bob
+	sh := float32(20) - 0.8*bob
+	picture(d, f, cx-sw, cy+134-sh, 2*sw, 2*sh, func(d *core.Drawing) {
+		d.SetFillGradient(core.CanvasRadial(sw, sh, 0, sw, sh, sw,
+			core.GradientStop{Offset: 0, Color: core.RGBA(0x2a2350, 0.16)},
+			core.GradientStop{Offset: 0.65, Color: core.RGBA(0x2a2350, 0.05)},
+			core.GradientStop{Offset: 1, Color: core.RGBA(0x2a2350, 0)})).
+			BeginPath().Ellipse(sw, sh, sw, sh).Fill()
+	})
+	d.Restore()
+
+	// The live 3D orbital ribbons sculpture, orbiting smoothly with transparent RGBA.
+	if sc != nil {
+		size := float32(368) * (0.90 + 0.10*a)
+		az := float32(-28 + 135*f.Progress())
+		el := float32(22 + 6*math.Sin(t*1.4) + 10*(1-float64(a)))
+		dist := float32(5.25 + 0.55*(1-float64(a)))
+		d.Save().SetAlpha(a)
+		sc.Draw(d, f, cx-size/2, cy-size/2+bob, size, size, stage3d.DrawOptions{
+			Orbit: &stage3d.Orbit{
+				AzimuthDeg:   az,
+				ElevationDeg: el,
+				Distance:     dist,
+				FOVDeg:       36,
+			},
+		})
+		d.Restore()
+	}
+
+	// Liquid Glass code card showing the stage3d API.
+	ca := appear(f, 20)
+	glassCard(d, f, 40, 548, w-80, 96, 22, ca, white.Faded(0.42))
+	ft := mono(11.5)
+	for i, line := range stage3DCode {
+		x, y := float32(60), 579+21*float32(i)
+		for _, tk := range line {
+			text(d, f, tk.s, x, y, ft, tk.c, core.TextAlignLeft, ca)
+			x += d.MeasureText(tk.s, ft)
+		}
+	}
+
+	// Highlight pills along the bottom.
+	row(d, f, []string{say.Stage3DPillPBR(), say.Stage3DPillAlpha(), say.Stage3DPillOrbit()}, cx, 676,
+		font(12.5, core.FontWeightSemibold), white.Faded(0.86), ink, 26)
 }
 
 // feature is a tile of the features scene: its name, a line about it and

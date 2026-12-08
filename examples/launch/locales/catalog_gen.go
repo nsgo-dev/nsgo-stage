@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -57,6 +59,7 @@ const (
 	textTopicVideo
 	textTopicMusic
 	textTopicInstruments
+	textTopic3D
 	textTopicTransitions
 	textTopicCaptions
 	textVideoEyebrow
@@ -82,6 +85,12 @@ const (
 	textResting
 	textPlaying
 	textSoundFont
+	textStage3DEyebrow
+	textStage3DTitle1
+	textStage3DTitle2
+	textStage3DPillPBR
+	textStage3DPillAlpha
+	textStage3DPillOrbit
 	textMoreEyebrow
 	textMoreTitle1
 	textMoreTitle2
@@ -111,6 +120,7 @@ var keyOfText = [numTexts]string{
 	"topicVideo",
 	"topicMusic",
 	"topicInstruments",
+	"topic3D",
 	"topicTransitions",
 	"topicCaptions",
 	"videoEyebrow",
@@ -136,6 +146,12 @@ var keyOfText = [numTexts]string{
 	"resting",
 	"playing",
 	"soundFont",
+	"stage3DEyebrow",
+	"stage3DTitle1",
+	"stage3DTitle2",
+	"stage3DPillPBR",
+	"stage3DPillAlpha",
+	"stage3DPillOrbit",
 	"moreEyebrow",
 	"moreTitle1",
 	"moreTitle2",
@@ -156,205 +172,21 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"First release"+
-	"Videos and their music, "+
-	"written in Go."+
-	"Video"+
-	"Music"+
-	"Instruments"+
-	"Transitions"+
-	"Captions"+
-	"VIDEO"+
-	"Every frame,"+
-	"drawn from its time."+
-	"AUDIO"+
-	"Music, written"+
-	"bar by bar."+
-	"The music you hear is thirteen bars of Go."+
-	"INSTRUMENTS"+
-	"Real instruments,"+
-	"in pure Go."+
-	"Recorded samples of every General MIDI program,"+
-	"with no cgo and no audio libraries."+
-	"Piano"+
-	"Music box"+
-	"Flute"+
-	"Strings"+
-	"Harp"+
-	"Glockenspiel"+
-	"Bass"+
-	"Drums"+
-	"resting"+
-	"playing"+
-	"Built-in SoundFont: GeneralUser GS by S. Christian Collins"+
-	"AND MORE"+
-	"Everything else,"+
-	"built in."+
-	"Transitions"+
-	"Fade, slide, wipe, zoom"+
-	"Captions"+
-	"SRT, WebVTT, word timings"+
-	"Shapes & paths"+
-	"Morph, trim, follow"+
-	"Seeded noise"+
-	"2D, 3D and 4D simplex"+
-	"Motion blur"+
-	"Like a camera's shutter"+
-	"Live preview"+
-	"In an NSGo window"+
-	"RENDERS TO"+
-	"Join us on Telegram",
+var textsEn = i18n.NewTexts("First releaseVideos and their music, written in Go.VideoMusicInstruments3DTransitionsCaptionsVIDEOEvery frame,drawn from its time.AUDIOMusic, writtenbar by bar.The music you hear is fifteen bars of Go.INSTRUMENTSReal instruments,in pure Go.Recorded samples of every General MIDI program,with no cgo and no audio libraries.PianoMusic boxFluteStringsHarpGlockenspielBassDrumsrestingplayingBuilt-in SoundFont: GeneralUser GS by S. Christian Collins3DReal 3D scenes,composited in Go.PBR lightingTransparent RGBAOrbit & cutscenesAND MOREEverything else,built in.TransitionsFade, cube, flip, WGSLCaptionsSRT, WebVTT, word timingsShapes & pathsMorph, trim, followSeeded noise2D, 3D and 4D simplexMotion blurLike a camera's shutterLive previewIn an NSGo windowRENDERS TOJoin us on Telegram",
 	[]uint16{
-		13,
-		24,
-		14,
-		5,
-		5,
-		11,
-		11,
-		8,
-		5,
-		12,
-		20,
-		5,
-		14,
-		11,
-		42,
-		11,
-		17,
-		11,
-		47,
-		35,
-		5,
-		9,
-		5,
-		7,
-		4,
-		12,
-		4,
-		5,
-		7,
-		7,
-		58,
-		8,
-		16,
-		9,
-		11,
-		23,
-		8,
-		25,
-		14,
-		19,
-		12,
-		21,
-		11,
-		23,
-		12,
-		17,
-		10,
-		19,
+		13, 24, 14, 5, 5, 11, 2, 11, 8, 5, 12, 20, 5, 14, 11, 41,
+		11, 17, 11, 47, 35, 5, 9, 5, 7, 4, 12, 4, 5, 7, 7, 58,
+		2, 15, 17, 12, 16, 17, 8, 16, 9, 11, 22, 8, 25, 14, 19, 12,
+		21, 11, 23, 12, 17, 10, 19,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"首个版本"+
-	"视频和它的音乐，"+
-	"都用 Go 写成。"+
-	"视频"+
-	"音乐"+
-	"乐器"+
-	"转场"+
-	"字幕"+
-	"视频"+
-	"每一帧，"+
-	"都由时间画出。"+
-	"音频"+
-	"音乐，"+
-	"一小节一小节写成。"+
-	"你听到的音乐，是十三小节 Go 代码。"+
-	"乐器"+
-	"真实的乐器，"+
-	"纯 Go 实现。"+
-	"每种 General MIDI 音色都来自录制的采样，"+
-	"不用 cgo，也不用任何音频库。"+
-	"钢琴"+
-	"八音盒"+
-	"长笛"+
-	"弦乐"+
-	"竖琴"+
-	"钟琴"+
-	"贝斯"+
-	"鼓"+
-	"休止"+
-	"演奏中"+
-	"内置 SoundFont：GeneralUser GS，作者 S. Christian Collins"+
-	"更多"+
-	"其余一切，"+
-	"全都内置。"+
-	"转场"+
-	"淡入、滑动、擦除、缩放"+
-	"字幕"+
-	"SRT、WebVTT、逐词计时"+
-	"形状与路径"+
-	"变形、裁剪、沿路径运动"+
-	"种子噪声"+
-	"2D、3D 和 4D 单纯形噪声"+
-	"运动模糊"+
-	"如同相机的快门"+
-	"实时预览"+
-	"在 NSGo 窗口中播放"+
-	"输出格式"+
-	"加入我们的 Telegram 群组",
+var textsZhHans = i18n.NewTexts("首个版本视频和它的音乐，都用 Go 写成。视频音乐乐器3D转场字幕视频每一帧，都由时间画出。音频音乐，一小节一小节写成。你听到的音乐，是十五小节 Go 代码。乐器真实的乐器，纯 Go 实现。每种 General MIDI 音色都来自录制的采样，不用 cgo，也不用任何音频库。钢琴八音盒长笛弦乐竖琴钟琴贝斯鼓休止演奏中内置 SoundFont：GeneralUser GS，作者 S. Christian Collins3D真正的 3D 场景，与画面无缝合成。PBR 光照透明通道合成环绕与动画更多其余一切，全都内置。转场淡入、立方体、翻转、WGSL字幕SRT、WebVTT、逐词计时形状与路径变形、裁剪、沿路径运动种子噪声2D、3D 和 4D 单纯形噪声运动模糊如同相机的快门实时预览在 NSGo 窗口中播放输出格式加入我们的 Telegram 群组",
 	[]uint16{
-		12,
-		24,
-		19,
-		6,
-		6,
-		6,
-		6,
-		6,
-		6,
-		12,
-		21,
-		6,
-		9,
-		27,
-		49,
-		6,
-		18,
-		16,
-		53,
-		40,
-		6,
-		9,
-		6,
-		6,
-		6,
-		6,
-		6,
-		3,
-		6,
-		9,
-		63,
-		6,
-		15,
-		15,
-		6,
-		33,
-		6,
-		27,
-		15,
-		33,
-		12,
-		30,
-		12,
-		21,
-		12,
-		24,
-		12,
-		31,
+		12, 24, 19, 6, 6, 6, 2, 6, 6, 6, 12, 21, 6, 9, 27, 49,
+		6, 18, 16, 53, 40, 6, 9, 6, 6, 6, 6, 6, 3, 6, 9, 63,
+		2, 22, 24, 10, 18, 15, 6, 15, 15, 6, 34, 6, 27, 15, 33, 12,
+		30, 12, 21, 12, 24, 12, 31,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -375,6 +207,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -392,6 +226,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -417,7 +259,7 @@ func Supply(lang string, t Translation) {
 // in the language the app shows under cx.
 //
 // The pill above the icon on the cover.
-func Release(cx *core.Scope) string { return For(cx).Release() }
+func Release(cx *core.Scope) string { return textFor(cx, textRelease) }
 
 // Release is the package's Release in the language of msgs.
 func (msgs Messages) Release() string { return msgs.text(textRelease) }
@@ -426,7 +268,7 @@ func (msgs Messages) Release() string { return msgs.text(textRelease) }
 // in the language the app shows under cx.
 //
 // The tagline's start, in the normal weight; the ending joins it to its tail.
-func TaglineLead(cx *core.Scope) string { return For(cx).TaglineLead() }
+func TaglineLead(cx *core.Scope) string { return textFor(cx, textTaglineLead) }
 
 // TaglineLead is the package's TaglineLead in the language of msgs.
 func (msgs Messages) TaglineLead() string { return msgs.text(textTaglineLead) }
@@ -435,182 +277,189 @@ func (msgs Messages) TaglineLead() string { return msgs.text(textTaglineLead) }
 // in the language the app shows under cx.
 //
 // The tagline's end, in bold.
-func TaglineTail(cx *core.Scope) string { return For(cx).TaglineTail() }
+func TaglineTail(cx *core.Scope) string { return textFor(cx, textTaglineTail) }
 
 // TaglineTail is the package's TaglineTail in the language of msgs.
 func (msgs Messages) TaglineTail() string { return msgs.text(textTaglineTail) }
 
 // TopicVideo says "Video"
 // in the language the app shows under cx.
-func TopicVideo(cx *core.Scope) string { return For(cx).TopicVideo() }
+func TopicVideo(cx *core.Scope) string { return textFor(cx, textTopicVideo) }
 
 // TopicVideo is the package's TopicVideo in the language of msgs.
 func (msgs Messages) TopicVideo() string { return msgs.text(textTopicVideo) }
 
 // TopicMusic says "Music"
 // in the language the app shows under cx.
-func TopicMusic(cx *core.Scope) string { return For(cx).TopicMusic() }
+func TopicMusic(cx *core.Scope) string { return textFor(cx, textTopicMusic) }
 
 // TopicMusic is the package's TopicMusic in the language of msgs.
 func (msgs Messages) TopicMusic() string { return msgs.text(textTopicMusic) }
 
 // TopicInstruments says "Instruments"
 // in the language the app shows under cx.
-func TopicInstruments(cx *core.Scope) string { return For(cx).TopicInstruments() }
+func TopicInstruments(cx *core.Scope) string { return textFor(cx, textTopicInstruments) }
 
 // TopicInstruments is the package's TopicInstruments in the language of msgs.
 func (msgs Messages) TopicInstruments() string { return msgs.text(textTopicInstruments) }
 
+// Topic3D says "3D"
+// in the language the app shows under cx.
+func Topic3D(cx *core.Scope) string { return textFor(cx, textTopic3D) }
+
+// Topic3D is the package's Topic3D in the language of msgs.
+func (msgs Messages) Topic3D() string { return msgs.text(textTopic3D) }
+
 // TopicTransitions says "Transitions"
 // in the language the app shows under cx.
-func TopicTransitions(cx *core.Scope) string { return For(cx).TopicTransitions() }
+func TopicTransitions(cx *core.Scope) string { return textFor(cx, textTopicTransitions) }
 
 // TopicTransitions is the package's TopicTransitions in the language of msgs.
 func (msgs Messages) TopicTransitions() string { return msgs.text(textTopicTransitions) }
 
 // TopicCaptions says "Captions"
 // in the language the app shows under cx.
-func TopicCaptions(cx *core.Scope) string { return For(cx).TopicCaptions() }
+func TopicCaptions(cx *core.Scope) string { return textFor(cx, textTopicCaptions) }
 
 // TopicCaptions is the package's TopicCaptions in the language of msgs.
 func (msgs Messages) TopicCaptions() string { return msgs.text(textTopicCaptions) }
 
 // VideoEyebrow says "VIDEO"
 // in the language the app shows under cx.
-func VideoEyebrow(cx *core.Scope) string { return For(cx).VideoEyebrow() }
+func VideoEyebrow(cx *core.Scope) string { return textFor(cx, textVideoEyebrow) }
 
 // VideoEyebrow is the package's VideoEyebrow in the language of msgs.
 func (msgs Messages) VideoEyebrow() string { return msgs.text(textVideoEyebrow) }
 
 // VideoTitle1 says "Every frame,"
 // in the language the app shows under cx.
-func VideoTitle1(cx *core.Scope) string { return For(cx).VideoTitle1() }
+func VideoTitle1(cx *core.Scope) string { return textFor(cx, textVideoTitle1) }
 
 // VideoTitle1 is the package's VideoTitle1 in the language of msgs.
 func (msgs Messages) VideoTitle1() string { return msgs.text(textVideoTitle1) }
 
 // VideoTitle2 says "drawn from its time."
 // in the language the app shows under cx.
-func VideoTitle2(cx *core.Scope) string { return For(cx).VideoTitle2() }
+func VideoTitle2(cx *core.Scope) string { return textFor(cx, textVideoTitle2) }
 
 // VideoTitle2 is the package's VideoTitle2 in the language of msgs.
 func (msgs Messages) VideoTitle2() string { return msgs.text(textVideoTitle2) }
 
 // AudioEyebrow says "AUDIO"
 // in the language the app shows under cx.
-func AudioEyebrow(cx *core.Scope) string { return For(cx).AudioEyebrow() }
+func AudioEyebrow(cx *core.Scope) string { return textFor(cx, textAudioEyebrow) }
 
 // AudioEyebrow is the package's AudioEyebrow in the language of msgs.
 func (msgs Messages) AudioEyebrow() string { return msgs.text(textAudioEyebrow) }
 
 // AudioTitle1 says "Music, written"
 // in the language the app shows under cx.
-func AudioTitle1(cx *core.Scope) string { return For(cx).AudioTitle1() }
+func AudioTitle1(cx *core.Scope) string { return textFor(cx, textAudioTitle1) }
 
 // AudioTitle1 is the package's AudioTitle1 in the language of msgs.
 func (msgs Messages) AudioTitle1() string { return msgs.text(textAudioTitle1) }
 
 // AudioTitle2 says "bar by bar."
 // in the language the app shows under cx.
-func AudioTitle2(cx *core.Scope) string { return For(cx).AudioTitle2() }
+func AudioTitle2(cx *core.Scope) string { return textFor(cx, textAudioTitle2) }
 
 // AudioTitle2 is the package's AudioTitle2 in the language of msgs.
 func (msgs Messages) AudioTitle2() string { return msgs.text(textAudioTitle2) }
 
-// AudioHeard says "The music you hear is thirteen bars of Go."
+// AudioHeard says "The music you hear is fifteen bars of Go."
 // in the language the app shows under cx.
-func AudioHeard(cx *core.Scope) string { return For(cx).AudioHeard() }
+func AudioHeard(cx *core.Scope) string { return textFor(cx, textAudioHeard) }
 
 // AudioHeard is the package's AudioHeard in the language of msgs.
 func (msgs Messages) AudioHeard() string { return msgs.text(textAudioHeard) }
 
 // InstrumentsEyebrow says "INSTRUMENTS"
 // in the language the app shows under cx.
-func InstrumentsEyebrow(cx *core.Scope) string { return For(cx).InstrumentsEyebrow() }
+func InstrumentsEyebrow(cx *core.Scope) string { return textFor(cx, textInstrumentsEyebrow) }
 
 // InstrumentsEyebrow is the package's InstrumentsEyebrow in the language of msgs.
 func (msgs Messages) InstrumentsEyebrow() string { return msgs.text(textInstrumentsEyebrow) }
 
 // InstrumentsTitle1 says "Real instruments,"
 // in the language the app shows under cx.
-func InstrumentsTitle1(cx *core.Scope) string { return For(cx).InstrumentsTitle1() }
+func InstrumentsTitle1(cx *core.Scope) string { return textFor(cx, textInstrumentsTitle1) }
 
 // InstrumentsTitle1 is the package's InstrumentsTitle1 in the language of msgs.
 func (msgs Messages) InstrumentsTitle1() string { return msgs.text(textInstrumentsTitle1) }
 
 // InstrumentsTitle2 says "in pure Go."
 // in the language the app shows under cx.
-func InstrumentsTitle2(cx *core.Scope) string { return For(cx).InstrumentsTitle2() }
+func InstrumentsTitle2(cx *core.Scope) string { return textFor(cx, textInstrumentsTitle2) }
 
 // InstrumentsTitle2 is the package's InstrumentsTitle2 in the language of msgs.
 func (msgs Messages) InstrumentsTitle2() string { return msgs.text(textInstrumentsTitle2) }
 
 // InstrumentsSamples1 says "Recorded samples of every General MIDI program,"
 // in the language the app shows under cx.
-func InstrumentsSamples1(cx *core.Scope) string { return For(cx).InstrumentsSamples1() }
+func InstrumentsSamples1(cx *core.Scope) string { return textFor(cx, textInstrumentsSamples1) }
 
 // InstrumentsSamples1 is the package's InstrumentsSamples1 in the language of msgs.
 func (msgs Messages) InstrumentsSamples1() string { return msgs.text(textInstrumentsSamples1) }
 
 // InstrumentsSamples2 says "with no cgo and no audio libraries."
 // in the language the app shows under cx.
-func InstrumentsSamples2(cx *core.Scope) string { return For(cx).InstrumentsSamples2() }
+func InstrumentsSamples2(cx *core.Scope) string { return textFor(cx, textInstrumentsSamples2) }
 
 // InstrumentsSamples2 is the package's InstrumentsSamples2 in the language of msgs.
 func (msgs Messages) InstrumentsSamples2() string { return msgs.text(textInstrumentsSamples2) }
 
 // Piano says "Piano"
 // in the language the app shows under cx.
-func Piano(cx *core.Scope) string { return For(cx).Piano() }
+func Piano(cx *core.Scope) string { return textFor(cx, textPiano) }
 
 // Piano is the package's Piano in the language of msgs.
 func (msgs Messages) Piano() string { return msgs.text(textPiano) }
 
 // MusicBox says "Music box"
 // in the language the app shows under cx.
-func MusicBox(cx *core.Scope) string { return For(cx).MusicBox() }
+func MusicBox(cx *core.Scope) string { return textFor(cx, textMusicBox) }
 
 // MusicBox is the package's MusicBox in the language of msgs.
 func (msgs Messages) MusicBox() string { return msgs.text(textMusicBox) }
 
 // Flute says "Flute"
 // in the language the app shows under cx.
-func Flute(cx *core.Scope) string { return For(cx).Flute() }
+func Flute(cx *core.Scope) string { return textFor(cx, textFlute) }
 
 // Flute is the package's Flute in the language of msgs.
 func (msgs Messages) Flute() string { return msgs.text(textFlute) }
 
 // Strings says "Strings"
 // in the language the app shows under cx.
-func Strings(cx *core.Scope) string { return For(cx).Strings() }
+func Strings(cx *core.Scope) string { return textFor(cx, textStrings) }
 
 // Strings is the package's Strings in the language of msgs.
 func (msgs Messages) Strings() string { return msgs.text(textStrings) }
 
 // Harp says "Harp"
 // in the language the app shows under cx.
-func Harp(cx *core.Scope) string { return For(cx).Harp() }
+func Harp(cx *core.Scope) string { return textFor(cx, textHarp) }
 
 // Harp is the package's Harp in the language of msgs.
 func (msgs Messages) Harp() string { return msgs.text(textHarp) }
 
 // Glockenspiel says "Glockenspiel"
 // in the language the app shows under cx.
-func Glockenspiel(cx *core.Scope) string { return For(cx).Glockenspiel() }
+func Glockenspiel(cx *core.Scope) string { return textFor(cx, textGlockenspiel) }
 
 // Glockenspiel is the package's Glockenspiel in the language of msgs.
 func (msgs Messages) Glockenspiel() string { return msgs.text(textGlockenspiel) }
 
 // Bass says "Bass"
 // in the language the app shows under cx.
-func Bass(cx *core.Scope) string { return For(cx).Bass() }
+func Bass(cx *core.Scope) string { return textFor(cx, textBass) }
 
 // Bass is the package's Bass in the language of msgs.
 func (msgs Messages) Bass() string { return msgs.text(textBass) }
 
 // Drums says "Drums"
 // in the language the app shows under cx.
-func Drums(cx *core.Scope) string { return For(cx).Drums() }
+func Drums(cx *core.Scope) string { return textFor(cx, textDrums) }
 
 // Drums is the package's Drums in the language of msgs.
 func (msgs Messages) Drums() string { return msgs.text(textDrums) }
@@ -619,7 +468,7 @@ func (msgs Messages) Drums() string { return msgs.text(textDrums) }
 // in the language the app shows under cx.
 //
 // Under an instrument's name while it does not play.
-func Resting(cx *core.Scope) string { return For(cx).Resting() }
+func Resting(cx *core.Scope) string { return textFor(cx, textResting) }
 
 // Resting is the package's Resting in the language of msgs.
 func (msgs Messages) Resting() string { return msgs.text(textResting) }
@@ -628,119 +477,161 @@ func (msgs Messages) Resting() string { return msgs.text(textResting) }
 // in the language the app shows under cx.
 //
 // Under an instrument's name while it plays.
-func Playing(cx *core.Scope) string { return For(cx).Playing() }
+func Playing(cx *core.Scope) string { return textFor(cx, textPlaying) }
 
 // Playing is the package's Playing in the language of msgs.
 func (msgs Messages) Playing() string { return msgs.text(textPlaying) }
 
 // SoundFont says "Built-in SoundFont: GeneralUser GS by S. Christian Collins"
 // in the language the app shows under cx.
-func SoundFont(cx *core.Scope) string { return For(cx).SoundFont() }
+func SoundFont(cx *core.Scope) string { return textFor(cx, textSoundFont) }
 
 // SoundFont is the package's SoundFont in the language of msgs.
 func (msgs Messages) SoundFont() string { return msgs.text(textSoundFont) }
 
+// Stage3DEyebrow says "3D"
+// in the language the app shows under cx.
+func Stage3DEyebrow(cx *core.Scope) string { return textFor(cx, textStage3DEyebrow) }
+
+// Stage3DEyebrow is the package's Stage3DEyebrow in the language of msgs.
+func (msgs Messages) Stage3DEyebrow() string { return msgs.text(textStage3DEyebrow) }
+
+// Stage3DTitle1 says "Real 3D scenes,"
+// in the language the app shows under cx.
+func Stage3DTitle1(cx *core.Scope) string { return textFor(cx, textStage3DTitle1) }
+
+// Stage3DTitle1 is the package's Stage3DTitle1 in the language of msgs.
+func (msgs Messages) Stage3DTitle1() string { return msgs.text(textStage3DTitle1) }
+
+// Stage3DTitle2 says "composited in Go."
+// in the language the app shows under cx.
+func Stage3DTitle2(cx *core.Scope) string { return textFor(cx, textStage3DTitle2) }
+
+// Stage3DTitle2 is the package's Stage3DTitle2 in the language of msgs.
+func (msgs Messages) Stage3DTitle2() string { return msgs.text(textStage3DTitle2) }
+
+// Stage3DPillPBR says "PBR lighting"
+// in the language the app shows under cx.
+func Stage3DPillPBR(cx *core.Scope) string { return textFor(cx, textStage3DPillPBR) }
+
+// Stage3DPillPBR is the package's Stage3DPillPBR in the language of msgs.
+func (msgs Messages) Stage3DPillPBR() string { return msgs.text(textStage3DPillPBR) }
+
+// Stage3DPillAlpha says "Transparent RGBA"
+// in the language the app shows under cx.
+func Stage3DPillAlpha(cx *core.Scope) string { return textFor(cx, textStage3DPillAlpha) }
+
+// Stage3DPillAlpha is the package's Stage3DPillAlpha in the language of msgs.
+func (msgs Messages) Stage3DPillAlpha() string { return msgs.text(textStage3DPillAlpha) }
+
+// Stage3DPillOrbit says "Orbit & cutscenes"
+// in the language the app shows under cx.
+func Stage3DPillOrbit(cx *core.Scope) string { return textFor(cx, textStage3DPillOrbit) }
+
+// Stage3DPillOrbit is the package's Stage3DPillOrbit in the language of msgs.
+func (msgs Messages) Stage3DPillOrbit() string { return msgs.text(textStage3DPillOrbit) }
+
 // MoreEyebrow says "AND MORE"
 // in the language the app shows under cx.
-func MoreEyebrow(cx *core.Scope) string { return For(cx).MoreEyebrow() }
+func MoreEyebrow(cx *core.Scope) string { return textFor(cx, textMoreEyebrow) }
 
 // MoreEyebrow is the package's MoreEyebrow in the language of msgs.
 func (msgs Messages) MoreEyebrow() string { return msgs.text(textMoreEyebrow) }
 
 // MoreTitle1 says "Everything else,"
 // in the language the app shows under cx.
-func MoreTitle1(cx *core.Scope) string { return For(cx).MoreTitle1() }
+func MoreTitle1(cx *core.Scope) string { return textFor(cx, textMoreTitle1) }
 
 // MoreTitle1 is the package's MoreTitle1 in the language of msgs.
 func (msgs Messages) MoreTitle1() string { return msgs.text(textMoreTitle1) }
 
 // MoreTitle2 says "built in."
 // in the language the app shows under cx.
-func MoreTitle2(cx *core.Scope) string { return For(cx).MoreTitle2() }
+func MoreTitle2(cx *core.Scope) string { return textFor(cx, textMoreTitle2) }
 
 // MoreTitle2 is the package's MoreTitle2 in the language of msgs.
 func (msgs Messages) MoreTitle2() string { return msgs.text(textMoreTitle2) }
 
 // Transitions says "Transitions"
 // in the language the app shows under cx.
-func Transitions(cx *core.Scope) string { return For(cx).Transitions() }
+func Transitions(cx *core.Scope) string { return textFor(cx, textTransitions) }
 
 // Transitions is the package's Transitions in the language of msgs.
 func (msgs Messages) Transitions() string { return msgs.text(textTransitions) }
 
-// TransitionsAbout says "Fade, slide, wipe, zoom"
+// TransitionsAbout says "Fade, cube, flip, WGSL"
 // in the language the app shows under cx.
-func TransitionsAbout(cx *core.Scope) string { return For(cx).TransitionsAbout() }
+func TransitionsAbout(cx *core.Scope) string { return textFor(cx, textTransitionsAbout) }
 
 // TransitionsAbout is the package's TransitionsAbout in the language of msgs.
 func (msgs Messages) TransitionsAbout() string { return msgs.text(textTransitionsAbout) }
 
 // Captions says "Captions"
 // in the language the app shows under cx.
-func Captions(cx *core.Scope) string { return For(cx).Captions() }
+func Captions(cx *core.Scope) string { return textFor(cx, textCaptions) }
 
 // Captions is the package's Captions in the language of msgs.
 func (msgs Messages) Captions() string { return msgs.text(textCaptions) }
 
 // CaptionsAbout says "SRT, WebVTT, word timings"
 // in the language the app shows under cx.
-func CaptionsAbout(cx *core.Scope) string { return For(cx).CaptionsAbout() }
+func CaptionsAbout(cx *core.Scope) string { return textFor(cx, textCaptionsAbout) }
 
 // CaptionsAbout is the package's CaptionsAbout in the language of msgs.
 func (msgs Messages) CaptionsAbout() string { return msgs.text(textCaptionsAbout) }
 
 // Shapes says "Shapes & paths"
 // in the language the app shows under cx.
-func Shapes(cx *core.Scope) string { return For(cx).Shapes() }
+func Shapes(cx *core.Scope) string { return textFor(cx, textShapes) }
 
 // Shapes is the package's Shapes in the language of msgs.
 func (msgs Messages) Shapes() string { return msgs.text(textShapes) }
 
 // ShapesAbout says "Morph, trim, follow"
 // in the language the app shows under cx.
-func ShapesAbout(cx *core.Scope) string { return For(cx).ShapesAbout() }
+func ShapesAbout(cx *core.Scope) string { return textFor(cx, textShapesAbout) }
 
 // ShapesAbout is the package's ShapesAbout in the language of msgs.
 func (msgs Messages) ShapesAbout() string { return msgs.text(textShapesAbout) }
 
 // Noise says "Seeded noise"
 // in the language the app shows under cx.
-func Noise(cx *core.Scope) string { return For(cx).Noise() }
+func Noise(cx *core.Scope) string { return textFor(cx, textNoise) }
 
 // Noise is the package's Noise in the language of msgs.
 func (msgs Messages) Noise() string { return msgs.text(textNoise) }
 
 // NoiseAbout says "2D, 3D and 4D simplex"
 // in the language the app shows under cx.
-func NoiseAbout(cx *core.Scope) string { return For(cx).NoiseAbout() }
+func NoiseAbout(cx *core.Scope) string { return textFor(cx, textNoiseAbout) }
 
 // NoiseAbout is the package's NoiseAbout in the language of msgs.
 func (msgs Messages) NoiseAbout() string { return msgs.text(textNoiseAbout) }
 
 // MotionBlur says "Motion blur"
 // in the language the app shows under cx.
-func MotionBlur(cx *core.Scope) string { return For(cx).MotionBlur() }
+func MotionBlur(cx *core.Scope) string { return textFor(cx, textMotionBlur) }
 
 // MotionBlur is the package's MotionBlur in the language of msgs.
 func (msgs Messages) MotionBlur() string { return msgs.text(textMotionBlur) }
 
 // MotionBlurAbout says "Like a camera's shutter"
 // in the language the app shows under cx.
-func MotionBlurAbout(cx *core.Scope) string { return For(cx).MotionBlurAbout() }
+func MotionBlurAbout(cx *core.Scope) string { return textFor(cx, textMotionBlurAbout) }
 
 // MotionBlurAbout is the package's MotionBlurAbout in the language of msgs.
 func (msgs Messages) MotionBlurAbout() string { return msgs.text(textMotionBlurAbout) }
 
 // LivePreview says "Live preview"
 // in the language the app shows under cx.
-func LivePreview(cx *core.Scope) string { return For(cx).LivePreview() }
+func LivePreview(cx *core.Scope) string { return textFor(cx, textLivePreview) }
 
 // LivePreview is the package's LivePreview in the language of msgs.
 func (msgs Messages) LivePreview() string { return msgs.text(textLivePreview) }
 
 // LivePreviewAbout says "In an NSGo window"
 // in the language the app shows under cx.
-func LivePreviewAbout(cx *core.Scope) string { return For(cx).LivePreviewAbout() }
+func LivePreviewAbout(cx *core.Scope) string { return textFor(cx, textLivePreviewAbout) }
 
 // LivePreviewAbout is the package's LivePreviewAbout in the language of msgs.
 func (msgs Messages) LivePreviewAbout() string { return msgs.text(textLivePreviewAbout) }
@@ -749,14 +640,14 @@ func (msgs Messages) LivePreviewAbout() string { return msgs.text(textLivePrevie
 // in the language the app shows under cx.
 //
 // Above the file formats in the features scene.
-func RendersTo(cx *core.Scope) string { return For(cx).RendersTo() }
+func RendersTo(cx *core.Scope) string { return textFor(cx, textRendersTo) }
 
 // RendersTo is the package's RendersTo in the language of msgs.
 func (msgs Messages) RendersTo() string { return msgs.text(textRendersTo) }
 
 // Join says "Join us on Telegram"
 // in the language the app shows under cx.
-func Join(cx *core.Scope) string { return For(cx).Join() }
+func Join(cx *core.Scope) string { return textFor(cx, textJoin) }
 
 // Join is the package's Join in the language of msgs.
 func (msgs Messages) Join() string { return msgs.text(textJoin) }

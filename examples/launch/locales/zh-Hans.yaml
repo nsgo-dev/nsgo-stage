@@ -4,6 +4,7 @@ taglineTail: 都用 Go 写成。
 topicVideo: 视频
 topicMusic: 音乐
 topicInstruments: 乐器
+topic3D: 3D
 topicTransitions: 转场
 topicCaptions: 字幕
 videoEyebrow: 视频
@@ -12,7 +13,7 @@ videoTitle2: 都由时间画出。
 audioEyebrow: 音频
 audioTitle1: 音乐，
 audioTitle2: 一小节一小节写成。
-audioHeard: 你听到的音乐，是十三小节 Go 代码。
+audioHeard: 你听到的音乐，是十五小节 Go 代码。
 instrumentsEyebrow: 乐器
 instrumentsTitle1: 真实的乐器，
 instrumentsTitle2: 纯 Go 实现。
@@ -29,11 +30,17 @@ drums: 鼓
 resting: 休止
 playing: 演奏中
 soundFont: 内置 SoundFont：GeneralUser GS，作者 S. Christian Collins
+stage3DEyebrow: 3D
+stage3DTitle1: 真正的 3D 场景，
+stage3DTitle2: 与画面无缝合成。
+stage3DPillPBR: PBR 光照
+stage3DPillAlpha: 透明通道合成
+stage3DPillOrbit: 环绕与动画
 moreEyebrow: 更多
 moreTitle1: 其余一切，
 moreTitle2: 全都内置。
 transitions: 转场
-transitionsAbout: 淡入、滑动、擦除、缩放
+transitionsAbout: 淡入、立方体、翻转、WGSL
 captions: 字幕
 captionsAbout: SRT、WebVTT、逐词计时
 shapes: 形状与路径

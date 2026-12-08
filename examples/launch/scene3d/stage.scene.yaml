@@ -1,0 +1,131 @@
+version: 4
+name: StageOrbitalRibbons
+environment:
+  sky:
+    kind: gradient
+  ambientIntensity: 0.62
+  tonemapping: aces
+  exposure: 1.08
+layers:
+  - name: main
+    objects:
+      - id: cam
+        "y": 0.35
+        posZ: 4.1
+        camera:
+          fov: 36
+          current: true
+
+      - id: sculpture
+        children:
+          # Outer cyan ribbon ring with two accent beads.
+          - id: ring_cyan_tilt
+            rotX: 0.52
+            rotZ: -0.32
+            children:
+              - id: ring_cyan
+                children:
+                  - id: ring_cyan_mesh
+                    material: cyan.material.yaml
+                    csg: {op: union}
+                    children:
+                      - id: ring_cyan_s
+                        csg: {shape: torus, radius: 1.18, tubeRadius: 0.082, segments: 48, rings: 16}
+                  - id: cyan_bead_a
+                    x: 1.18
+                    scaleX: 0.22
+                    scaleY: 0.22
+                    scaleZ: 0.22
+                    mesh: sphere
+                    material: pearl.material.yaml
+                  - id: cyan_bead_b
+                    x: -1.18
+                    scaleX: 0.17
+                    scaleY: 0.17
+                    scaleZ: 0.17
+                    mesh: sphere
+                    material: gold.material.yaml
+
+          # Middle violet ribbon ring.
+          - id: ring_violet_tilt
+            rotX: -0.68
+            rotZ: 0.58
+            children:
+              - id: ring_violet
+                children:
+                  - id: ring_violet_mesh
+                    material: violet.material.yaml
+                    csg: {op: union}
+                    children:
+                      - id: ring_violet_s
+                        csg: {shape: torus, radius: 0.88, tubeRadius: 0.088, segments: 48, rings: 16}
+                  - id: violet_bead
+                    posZ: 0.88
+                    scaleX: 0.20
+                    scaleY: 0.20
+                    scaleZ: 0.20
+                    mesh: sphere
+                    material: pearl.material.yaml
+
+          # Inner pink ribbon ring.
+          - id: ring_pink_tilt
+            rotX: 1.12
+            rotZ: 0.88
+            children:
+              - id: ring_pink
+                children:
+                  - id: ring_pink_mesh
+                    material: pink.material.yaml
+                    csg: {op: union}
+                    children:
+                      - id: ring_pink_s
+                        csg: {shape: torus, radius: 0.58, tubeRadius: 0.080, segments: 44, rings: 16}
+
+          # Central pearl core with champagne-gold equatorial ring.
+          - id: core_group
+            children:
+              - id: core_gem
+                scaleX: 0.52
+                scaleY: 0.52
+                scaleZ: 0.52
+                mesh: sphere
+                material: pearl.material.yaml
+              - id: core_halo
+                rotX: 0.45
+                rotZ: -0.25
+                material: gold.material.yaml
+                csg: {op: union}
+                children:
+                  - id: core_halo_s
+                    csg: {shape: torus, radius: 0.36, tubeRadius: 0.024, segments: 40, rings: 12}
+
+          # Floating satellite orbs outside the rings.
+          - id: satellites
+            children:
+              - id: sat_pink
+                x: 1.24
+                "y": 0.36
+                posZ: 0.24
+                scaleX: 0.16
+                scaleY: 0.16
+                scaleZ: 0.16
+                mesh: sphere
+                material: pink.material.yaml
+              - id: sat_cyan
+                x: -1.18
+                "y": -0.34
+                posZ: 0.38
+                scaleX: 0.18
+                scaleY: 0.18
+                scaleZ: 0.18
+                mesh: sphere
+                material: cyan.material.yaml
+              - id: sat_violet
+                x: 0.20
+                "y": 1.04
+                posZ: -0.34
+                scaleX: 0.15
+                scaleY: 0.15
+                scaleZ: 0.15
+                mesh: sphere
+                material: violet.material.yaml

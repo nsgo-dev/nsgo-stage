@@ -1,0 +1,6 @@
+type: material
+version: 1
+name: CyanRibbon
+baseColor: '#42a8ff'
+metallic: 0.62
+roughness: 0.14

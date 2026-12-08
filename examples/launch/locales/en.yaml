@@ -10,6 +10,7 @@ taglineTail:
 topicVideo: Video
 topicMusic: Music
 topicInstruments: Instruments
+topic3D: 3D
 topicTransitions: Transitions
 topicCaptions: Captions
 videoEyebrow: VIDEO
@@ -18,7 +19,7 @@ videoTitle2: drawn from its time.
 audioEyebrow: AUDIO
 audioTitle1: Music, written
 audioTitle2: bar by bar.
-audioHeard: The music you hear is thirteen bars of Go.
+audioHeard: The music you hear is fifteen bars of Go.
 instrumentsEyebrow: INSTRUMENTS
 instrumentsTitle1: Real instruments,
 instrumentsTitle2: in pure Go.
@@ -39,11 +40,17 @@ playing:
   message: playing
   description: Under an instrument's name while it plays.
 soundFont: "Built-in SoundFont: GeneralUser GS by S. Christian Collins"
+stage3DEyebrow: 3D
+stage3DTitle1: Real 3D scenes,
+stage3DTitle2: composited in Go.
+stage3DPillPBR: PBR lighting
+stage3DPillAlpha: Transparent RGBA
+stage3DPillOrbit: Orbit & cutscenes
 moreEyebrow: AND MORE
 moreTitle1: Everything else,
 moreTitle2: built in.
 transitions: Transitions
-transitionsAbout: Fade, slide, wipe, zoom
+transitionsAbout: Fade, cube, flip, WGSL
 captions: Captions
 captionsAbout: SRT, WebVTT, word timings
 shapes: Shapes & paths
