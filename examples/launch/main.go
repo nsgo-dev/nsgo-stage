@@ -1,12 +1,14 @@
 // Command launch renders NSGo Stage's launch film in each language of
 // its catalogs (locales) to dist/launch-<language>.mp4, or into the
-// directory given: six scenes in a 1080×1512 portrait video over a
+// directory given: seven scenes in a 1080×1512 portrait video over a
 // soundtrack written in Go, each scene two bars of it.
 package main
 
 import (
 	"context"
+	"embed"
 	"fmt"
+	"io/fs"
 	"log"
 	"math"
 	"os"
@@ -16,8 +18,29 @@ import (
 	"github.com/nsgo-dev/nsgo-stage/audio"
 	"github.com/nsgo-dev/nsgo-stage/examples/launch/locales"
 	"github.com/nsgo-dev/nsgo-stage/motion"
+	"github.com/nsgo-dev/nsgo-stage/stage3d"
 	"github.com/nsgo-dev/nsgo/core"
 )
+
+//go:embed scene3d/*
+var stage3DFiles embed.FS
+
+// openStage3D opens the embedded 3D orbital ribbons sculpture and its
+// looping cutscene for headless rendering.
+func openStage3D() (*stage3d.Scene, error) {
+	sub, err := fs.Sub(stage3DFiles, "scene3d")
+	if err != nil {
+		return nil, err
+	}
+	return stage3d.OpenFS(sub, "stage.scene.yaml", stage3d.Options{
+		Width:          480,
+		Height:         480,
+		MSAA:           4,
+		StudioLighting: true,
+		CutscenePath:   "stage.cutscene.yaml",
+		CutsceneLoop:   true,
+	})
+}
 
 const (
 	fps = 30
@@ -37,10 +60,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	sc3d, err := openStage3D()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer sc3d.Close()
 	for _, lang := range locales.Catalog.Languages() {
 		path := filepath.Join(dir, "launch-"+lang+".mp4")
 		fmt.Println(path)
-		err = motion.Video(context.Background(), film(sound, locales.In(lang)), path, motion.Options{
+		err = motion.Video(context.Background(), film(sound, sc3d, locales.In(lang)), path, motion.Options{
 			Progress: motion.ProgressBar(os.Stdout),
 		})
 		if err != nil {
@@ -52,13 +80,13 @@ func main() {
 
 // length is how long the film plays: its bars of music.
 func length() time.Duration {
-	return time.Duration(series(nil, locales.In(locales.Source)).Frames()) * time.Second / fps
+	return time.Duration(series(nil, nil, locales.In(locales.Source)).Frames()) * time.Second / fps
 }
 
 // film is the composition in say's language: a backdrop that drifts
 // from each scene's colors to the next, under the scenes.
-func film(sound *audio.Sound, say locales.Messages) motion.Composition {
-	s := series(sound, say)
+func film(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motion.Composition {
+	s := series(sound, sc3d, say)
 	return motion.Composition{
 		Width: 1080, Height: 1512, FPS: fps, Frames: s.Frames(), Scale: scale,
 		Background: white,
@@ -80,10 +108,10 @@ const (
 )
 
 // starts are the frames the scenes start on.
-var starts = []int{0, 110, 230, 350, 470, 590}
+var starts = []int{0, 110, 230, 350, 470, 590, 710}
 
-// series is the six scenes joined by GPU-composited transitions.
-func series(sound *audio.Sound, say locales.Messages) motion.Series {
+// series is the seven scenes joined by GPU-composited transitions.
+func series(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motion.Series {
 	in := func(scene func(*core.Drawing, motion.Frame, locales.Messages)) func(*core.Drawing, motion.Frame) {
 		return func(d *core.Drawing, f motion.Frame) { scene(d, f, say) }
 	}
@@ -92,6 +120,7 @@ func series(sound *audio.Sound, say locales.Messages) motion.Series {
 		{Frames: 2*bar + overlap, Draw: in(frames)},
 		{Frames: 2*bar + overlap, Draw: func(d *core.Drawing, f motion.Frame) { music(d, f, say, sound) }},
 		{Frames: 2*bar + overlap, Draw: in(instruments)},
+		{Frames: 2*bar + overlap, Draw: func(d *core.Drawing, f motion.Frame) { stage3dShowcase(d, f, say, sc3d) }},
 		{Frames: 2*bar + overlap, Draw: in(features)},
 		{Frames: 3*bar + overlap/2, Draw: in(ending)},
 	}
@@ -100,6 +129,7 @@ func series(sound *audio.Sound, say locales.Messages) motion.Series {
 		motion.Cube(motion.FromRight),
 		motion.SoftWipe(motion.FromBottom, 0.2),
 		motion.Flip(motion.FromLeft),
+		motion.Doorway(),
 		motion.Iris(0.12),
 	}
 	transitions := make([]motion.Transition, len(presents))
@@ -128,6 +158,7 @@ var looks = []look{
 	{core.RGB(0xf0f5ff), core.RGB(0xf5f0ff), [2]glow{{0.9, 0.12, 330, cyanSoft}, {0.08, 0.82, 360, violetSoft}}},
 	{core.RGB(0xfff3f7), core.RGB(0xfff6ee), [2]glow{{0.15, 0.1, 330, pinkSoft}, {0.88, 0.86, 360, core.RGB(0xffd2a8)}}},
 	{core.RGB(0xf4f1ff), core.RGB(0xecf7ff), [2]glow{{0.86, 0.2, 330, violetSoft}, {0.12, 0.84, 360, cyanSoft}}},
+	{core.RGB(0xf2efff), core.RGB(0xfceeff), [2]glow{{0.18, 0.34, 340, cyanSoft}, {0.84, 0.66, 360, pinkSoft}}},
 	{core.RGB(0xeffaf6), core.RGB(0xf2f4ff), [2]glow{{0.1, 0.24, 330, core.RGB(0xa6ebd6)}, {0.9, 0.86, 360, cyanSoft}}},
 	{core.RGB(0xfbfaff), core.RGB(0xf3f1fb), [2]glow{{0.5, 0.06, 360, violetSoft}, {0.5, 0.98, 380, pinkSoft}}},
 }

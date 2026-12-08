@@ -22,7 +22,12 @@ func BenchmarkFilm(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	comp := film(sound, locales.In(locales.Source))
+	sc3d, err := openStage3D()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer sc3d.Close()
+	comp := film(sound, sc3d, locales.In(locales.Source))
 	for _, direct := range []bool{false, true} {
 		name := "pictures"
 		if direct {

@@ -125,7 +125,7 @@ func main() {
 - `go run ./hello`：一张标题卡，下面有一个渐强的和弦。
 - `go run ./rain`：一首分[段落](examples/rain/main.go)写成的视频钢琴配乐。
 - `go run ./model3d`：用 `stage3d` 和 [Kiln](https://github.com/nsgo-dev/kiln-app) 无窗口渲染的 3D 场景，以透明背景叠加在渐变和液态玻璃卡片之上。
-- `go run ./launch`：NSGo Stage 的首发宣传片，[六个场景](examples/launch/scenes.go)配上八件乐器演奏的[配乐](examples/launch/music.go)，按 [NSGo 语言目录](examples/launch/locales)的每种语言各出一个文件。
+- `go run ./launch`：NSGo Stage 的首发宣传片，[七个场景](examples/launch/scenes.go)配上八件乐器演奏的[配乐](examples/launch/music.go)，按 [NSGo 语言目录](examples/launch/locales)的每种语言各出一个文件。
 
 ## 开发
 

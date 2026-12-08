@@ -1,0 +1,12 @@
+version: 2
+kind: timeline
+scene: stage.scene.yaml
+length: 4s
+tracks:
+  - id: orbital_motion
+    kind: animation
+    target: sculpture
+    clips:
+      - start: 0s
+        duration: 4s
+        animation: orbit.animation.yaml

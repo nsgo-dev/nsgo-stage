@@ -125,7 +125,7 @@ From `examples`, each renders into `dist/`:
 - `go run ./hello`: a title card with a chord swelling under it.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
 - `go run ./model3d`: a headless 3D scene rendered via `stage3d` and [Kiln](https://github.com/nsgo-dev/kiln-app), composited with a transparent background over a gradient and Liquid Glass card.
-- `go run ./launch`: NSGo Stage's launch film, [six scenes](examples/launch/scenes.go) over a [soundtrack](examples/launch/music.go) of eight instruments, in each language of its [NSGo catalogs](examples/launch/locales).
+- `go run ./launch`: NSGo Stage's launch film, [seven scenes](examples/launch/scenes.go) over a [soundtrack](examples/launch/music.go) of eight instruments, in each language of its [NSGo catalogs](examples/launch/locales).
 
 ## Development
 

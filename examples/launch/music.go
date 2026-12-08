@@ -14,7 +14,7 @@ import (
 // change on bar lines: each lasts two bars, the last three.
 const (
 	tempo = 120
-	bars  = 13
+	bars  = 15
 )
 
 var (
@@ -42,7 +42,8 @@ var (
 // the royal road, IV–V–iii–vi, under the title and again in the chorus.
 var harmony = []string{
 	"G A", "F#m7 Bm7", "G A", "F#m7 Bm7", "Em7 F#m7", "G A",
-	"Em7 A", "G A", "Gmaj7 A", "F#m7 Bm7", "Em7 A7", "G A", "D",
+	"Em7 A", "G A", "Gmaj7 A", "F#m7 Bm7", "Em7 A7", "G A",
+	"Gmaj7 A", "Em7 A7", "D",
 }
 
 // tune is the melody by bar, as pitch:beats, with - for a rest. The
@@ -62,6 +63,8 @@ var tune = []string{
 	"F#6:1 E6:.5 C#6:.5 D6:.5 C#6:.5 B5:1",
 	"G5:.5 B5:.5 E6:.5 D6:.5 C#6:.5 E6:.5 A6:1",
 	"B6:.75 A6:.25 F#6:.5 D6:.5 E6:1 C#6:.5 A5:.5",
+	"D6:.5 E6:.5 F#6:1 E6:.5 D6:.5 C#6:.5 A5:.5",
+	"B5:.5 D6:.5 G6:.5 F#6:.5 E6:1 A6:1",
 	"D6:4",
 }
 
@@ -118,7 +121,7 @@ func chords(lo, hi string) [][]theory.Chord {
 func intro(b int) bool  { return b < 2 }
 func verse(b int) bool  { return b >= 2 && b <= 5 }
 func build(b int) bool  { return b == 6 || b == 7 }
-func chorus(b int) bool { return b >= 8 && b <= 11 }
+func chorus(b int) bool { return b >= 8 && b <= 13 }
 
 // soundtrack is the launch film's music, exactly d long, an anime opening
 // in miniature: a music box hook over harp, a piano verse on a bouncing
@@ -245,7 +248,7 @@ func soundtrack(d time.Duration) audio.Composition {
 // beat in the verse, a build with a snare roll, a full beat in the
 // chorus and a crash on the last chord.
 func drumsFor(s *audio.Sheet, i int) {
-	if i%2 == 0 {
+	if i%2 == 0 && i < bars-1 {
 		s.Note(drums, 0, 2, audio.BellTree, 0.5)
 	}
 	switch {

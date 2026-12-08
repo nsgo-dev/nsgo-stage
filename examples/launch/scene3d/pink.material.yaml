@@ -1,0 +1,6 @@
+type: material
+version: 1
+name: PinkRibbon
+baseColor: '#ff629c'
+metallic: 0.58
+roughness: 0.15
