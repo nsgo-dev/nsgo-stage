@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"math"
 	"math/rand/v2"
@@ -233,6 +234,103 @@ func TestImages(t *testing.T) {
 	}
 	if err := Images(context.Background(), comp, filepath.Join(dir, "j%d.jpg"), Options{Quality: 50}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestImage(t *testing.T) {
+	needRenderer(t)
+	dir := t.TempDir()
+
+	// Static screen without setting Frames or FPS, with transparency.
+	static := Composition{
+		Width: 16, Height: 12, Scale: 2, Transparent: true,
+		Draw: func(d *core.Drawing, f Frame) {
+			d.SetFillColor(core.RGBA(0x00ff00, 0.5)).FillRect(0, 0, float32(f.Size.Width)/2, float32(f.Size.Height))
+		},
+	}
+	pngPath := filepath.Join(dir, "nested", "screen.png")
+	if err := Image(context.Background(), static, pngPath, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(pngPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds() != image.Rect(0, 0, 16, 12) {
+		t.Fatalf("png bounds = %v, want 16x12", img.Bounds())
+	}
+	_, g, _, a := img.At(2, 6).RGBA()
+	if !near8(uint8(a>>8), 128) || g != a {
+		t.Errorf("left pixel = (g=%d, a=%d), want half-transparent green", g>>8, a>>8)
+	}
+	if _, _, _, rightA := img.At(14, 6).RGBA(); rightA != 0 {
+		t.Errorf("right pixel alpha = %d, want transparent", rightA>>8)
+	}
+
+	// Still also accepts a zero Frames for static screens.
+	still, err := Still(static, 0, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if still.Bounds() != image.Rect(0, 0, 16, 12) {
+		t.Fatalf("still bounds = %v, want 16x12", still.Bounds())
+	}
+
+	// Multi-frame composition selecting a specific frame as JPEG.
+	anim := Composition{
+		Width: 16, Height: 16, Frames: 5,
+		Draw: func(d *core.Drawing, f Frame) {
+			if f.Index == 3 {
+				d.SetFillColor(core.RGB(0x0000ff)).FillRect(0, 0, 16, 16)
+			}
+		},
+	}
+	jpgPath := filepath.Join(dir, "frame3.jpg")
+	if err := Image(context.Background(), anim, jpgPath, Options{From: 3, Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	jf, err := os.Open(jpgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jimg, err := jpeg.Decode(jf)
+	jf.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jimg.Bounds() != image.Rect(0, 0, 16, 16) {
+		t.Fatalf("jpg bounds = %v, want 16x16", jimg.Bounds())
+	}
+	r, _, b, _ := jimg.At(8, 8).RGBA()
+	if r>>8 > 16 || b>>8 < 230 {
+		t.Errorf("jpg frame 3 = (r=%d, b=%d), want blue", r>>8, b>>8)
+	}
+
+	// Validation and error paths.
+	if err := Image(context.Background(), static, filepath.Join(dir, "bad.gif"), Options{}); err == nil {
+		t.Error("unsupported extension rendered")
+	}
+	if err := Image(context.Background(), static, filepath.Join(dir, "oob.png"), Options{From: 1}); err == nil {
+		t.Error("out-of-range frame rendered")
+	}
+	neg := static
+	neg.Frames = -1
+	if err := Image(context.Background(), neg, filepath.Join(dir, "neg.png"), Options{}); !errors.Is(err, ErrInvalidComposition) {
+		t.Errorf("negative Frames err = %v, want ErrInvalidComposition", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	canceledPath := filepath.Join(dir, "canceled.png")
+	if err := Image(ctx, static, canceledPath, Options{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled err = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(canceledPath); !os.IsNotExist(err) {
+		t.Errorf("canceled render left file behind: %v", err)
 	}
 }
 

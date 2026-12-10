@@ -38,7 +38,7 @@ go get github.com/nsgo-dev/nsgo-stage/stage3d # optional: headless 3D models & s
 
 ## Video
 
-A `motion.Composition` draws each frame from its `Frame`, then renders to a video, an image sequence, a GIF, a still or a preview window. `Scale` is pixels per point, so this 1920×1080 video draws in 960×540 points.
+A `motion.Composition` draws each frame from its `Frame`, then renders to a video, a single image, an image sequence, a GIF or a preview window. `Scale` is pixels per point, so this 1920×1080 video draws in 960×540 points.
 
 ```go
 package main

@@ -38,7 +38,7 @@ go get github.com/nsgo-dev/nsgo-stage/stage3d # 可选：通过 Kiln 无窗口�
 
 ## 视频
 
-`motion.Composition` 按 `Frame` 绘制每一帧，再渲染成视频、图片序列、GIF、单帧或预览窗口。`Scale` 是每点的像素数，所以这个 1920×1080 的视频在 960×540 点里绘制。
+`motion.Composition` 按 `Frame` 绘制每一帧，再渲染成视频、单张图片、图片序列、GIF 或预览窗口。`Scale` 是每点的像素数，所以这个 1920×1080 的视频在 960×540 点里绘制。
 
 ```go
 package main
