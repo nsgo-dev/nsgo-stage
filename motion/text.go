@@ -3,6 +3,7 @@ package motion
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -134,6 +135,10 @@ func (p *cachedPrepared) Release() {}
 // between two recordings of a frame.
 var fonts sync.RWMutex
 
+// fontGeneration increments whenever RegisterFont registers a new font,
+// invalidating cached GPU text textures.
+var fontGeneration atomic.Uint64
+
 // newDrawing returns an empty drawing that measures text with the
 // platform's engine.
 func newDrawing() *core.Drawing { return core.NewDrawing(textEngine()) }
@@ -151,6 +156,7 @@ func RegisterFont(data []byte) error {
 	err := nsgotest.RegisterFont(data)
 	if err == nil {
 		textCache.clear()
+		fontGeneration.Add(1)
 	}
 	return err
 }
