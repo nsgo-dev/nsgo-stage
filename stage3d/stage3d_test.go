@@ -291,6 +291,21 @@ func TestHardwareParityWithSoftware(t *testing.T) {
 			sess: kiln.SessionOptions{Width: 48, Height: 48, Transparent: false, MSAA: 1, SS: 2},
 		},
 		{
+			name: "opaque_ss3",
+			opts: stage3d.Options{Width: 32, Height: 32, Opaque: true, MSAA: 1, SS: 3, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 32, Height: 32, Transparent: false, MSAA: 1, SS: 3},
+		},
+		{
+			name: "opaque_fxaa",
+			opts: stage3d.Options{Width: 64, Height: 64, Opaque: true, MSAA: 1, FXAA: kiln.FXAAOn, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: false, MSAA: 1, FXAA: kiln.FXAAOn},
+		},
+		{
+			name: "transparent_ss2_fxaa",
+			opts: stage3d.Options{Width: 48, Height: 48, MSAA: 1, SS: 2, FXAA: kiln.FXAAOn, StudioLighting: true},
+			sess: kiln.SessionOptions{Width: 48, Height: 48, Transparent: true, MSAA: 1, SS: 2, FXAA: kiln.FXAAOn},
+		},
+		{
 			name: "clay",
 			opts: stage3d.Options{Width: 64, Height: 64, Shading: kiln.ShadingClay, StudioLighting: true},
 			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, Shading: kiln.ShadingClay},

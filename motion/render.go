@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"reflect"
 	"runtime"
 	"sync"
 	"time"
@@ -57,6 +58,12 @@ var ErrNoRenderer = nsgotest.ErrNoPlayer
 
 // rasterize plays a drawing into pixels without a window.
 var rasterize = nsgotest.Render
+
+var defaultRasterizePtr = reflect.ValueOf(nsgotest.Render).Pointer()
+
+func usingDefaultRasterizer() bool {
+	return reflect.ValueOf(rasterize).Pointer() == defaultRasterizePtr
+}
 
 func (o Options) span(c Composition) (from, to int, err error) {
 	from, to = o.From, o.To
@@ -273,15 +280,17 @@ func (c Composition) drawBackground(d *core.Drawing) {
 }
 
 // render makes a frame's pixels from its drawings: composited on the
-// worker's GPU renderer when they draw pictures or effects, which it makes the
-// first time, and rasterized otherwise.
+// worker's GPU renderer whenever a hardware GPU is available (or on the
+// software GPU fallback when effects are used), and rasterized on the CPU
+// only when no hardware GPU is available or a custom test rasterizer is active.
 func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpu **compositor) (*image.RGBA, error) {
 	drawnPics, drawnFX := false, false
 	for _, d := range drawings {
 		drawnPics = drawnPics || hasPictures(d, pics)
 		drawnFX = drawnFX || hasEffects(d, fx)
 	}
-	if !drawnPics && !drawnFX {
+	defaultRaster := usingDefaultRasterizer()
+	if !drawnPics && !drawnFX && (!defaultRaster || noGPU.Load()) {
 		return c.rasterize(drawings)
 	}
 	if *gpu == nil && !noGPU.Load() {
@@ -304,9 +313,9 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 		}
 		*gpu = comp
 	}
-	if *gpu == nil || (*gpu).samples != len(drawings) {
-		if drawnFX {
-			// Sample count changed (e.g. a reused compositor with different motion blur samples).
+	if *gpu == nil || (*gpu).samples != len(drawings) || (*gpu).width != c.Width || (*gpu).height != c.Height {
+		if drawnFX || (!noGPU.Load() && defaultRaster && *gpu != nil) {
+			// Sample count or dimensions changed on a reused compositor.
 			_, clear := c.clearColor()
 			comp, err := newCompositor(c.Width, c.Height, len(drawings), clear, noGPU.Load())
 			if err != nil {

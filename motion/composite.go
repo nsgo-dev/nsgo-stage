@@ -18,13 +18,50 @@ type stepKind uint8
 
 const (
 	stepLayer stepKind = iota
+	stepRawImage
+	stepText
 	step3D
 	stepBackdropBlur
 	stepGlass
 	stepTransition
 	stepSDF2D
 	stepPoly2D
+	stepSDF2DGrad
+	stepPoly2DGrad
 )
+
+type gpuTextReq struct {
+	key           textTexKey
+	text          string
+	font          core.Font
+	color         core.Color
+	textRendering core.TextRendering
+	effScale      float64
+	pw, ph        int
+	rw, rh        float64
+	padL, padT    float64
+}
+
+type textTexKey struct {
+	fontGen       uint64
+	text          string
+	family        string
+	language      string
+	size          core.Points
+	weight        core.FontWeight
+	italic        bool
+	variant       core.FontVariant
+	color         core.Color
+	textRendering core.TextRendering
+	scaleQ        int32
+	subXQ         int8
+	subYQ         int8
+}
+
+type imgTexKey struct {
+	pix *image.RGBA
+	ver uint64
+}
 
 // step is one layer of a sample, composited over the steps before it:
 // a picture placed by a transform, pixels rasterized from what the
@@ -35,10 +72,18 @@ type step struct {
 	pic  *picture
 	img  *image.RGBA
 	// m maps the unit square of the picture's pixels, border included,
-	// or of img, to the frame's pixels (for stepLayer).
+	// or of img, to the frame's pixels (for stepLayer / stepRawImage / stepText).
 	m       matrix
+	uvMin   [2]float32
+	uvMax   [2]float32
+	imgVer  uint64
+	textReq *gpuTextReq
 	tint    [4]float32
 	nearest bool
+	blend   core.CompositeOp
+	// Optional hardware scissor clip rectangle (x, y, w, h) in screen pixels.
+	hasScissor bool
+	scissor    [4]int32
 	// box bounds the pixels the step covers.
 	box box
 
@@ -69,9 +114,10 @@ type step struct {
 	transShaderKey uint64
 	trans3D        []trans3DQuad
 
-	// Batched GPU 2D vertices for stepSDF2D and stepPoly2D.
+	// Batched GPU 2D vertices for stepSDF2D, stepPoly2D, stepSDF2DGrad, stepPoly2DGrad.
 	sdfVerts  []float32
 	polyVerts []float32
+	grad      [gradUniformFloats]float32
 }
 
 // matrix is a canvas transform: (x, y) maps to (a*x + c*y + e,
@@ -129,18 +175,58 @@ func rect(m matrix, x, y, w, h float64) box {
 // drawState is the part of a drawing's state that decides where a
 // paint lands and how a picture composites.
 type drawState struct {
-	m           matrix
-	alpha       float32
-	clipped     bool
-	composite   core.CompositeOp
-	shadow      core.DrawOp
-	lineWidth   float64
-	miterLimit  float64
-	fillColor   core.Color
-	fillGrad    *core.CanvasGradient
-	strokeColor core.Color
-	strokeGrad  *core.CanvasGradient
-	hasDash     bool
+	m              matrix
+	alpha          float32
+	clippedComplex bool
+	hasClipRect    bool
+	clipRect       box
+	composite      core.CompositeOp
+	shadow         core.DrawOp
+	lineWidth      float64
+	lineCap        core.LineCap
+	lineJoin       core.LineJoin
+	miterLimit     float64
+	fillColor      core.Color
+	fillGrad       *core.CanvasGradient
+	strokeColor    core.Color
+	strokeGrad     *core.CanvasGradient
+	dash           []float32
+	dashOffset     float64
+}
+
+func (st drawState) scissorRect(w, h int) ([4]int32, bool, bool) {
+	if !st.hasClipRect {
+		return [4]int32{}, false, true
+	}
+	x0 := int32(math.Round(st.clipRect.x0))
+	y0 := int32(math.Round(st.clipRect.y0))
+	x1 := int32(math.Round(st.clipRect.x1))
+	y1 := int32(math.Round(st.clipRect.y1))
+	x0 = min(max(x0, 0), int32(w))
+	y0 = min(max(y0, 0), int32(h))
+	x1 = min(max(x1, 0), int32(w))
+	y1 = min(max(y1, 0), int32(h))
+	if x1 <= x0 || y1 <= y0 {
+		return [4]int32{}, true, false
+	}
+	return [4]int32{x0, y0, x1 - x0, y1 - y0}, true, true
+}
+
+func (st drawState) clipBox(b box) box {
+	if !st.hasClipRect {
+		return b
+	}
+	return box{
+		max(b.x0, st.clipRect.x0),
+		max(b.y0, st.clipRect.y0),
+		min(b.x1, st.clipRect.x1),
+		min(b.y1, st.clipRect.y1),
+	}
+}
+
+func axisAlignedTransform(m matrix) bool {
+	return (math.Abs(m[1]) < 1e-6 && math.Abs(m[2]) < 1e-6) ||
+		(math.Abs(m[0]) < 1e-6 && math.Abs(m[3]) < 1e-6)
 }
 
 // run is what a drawing draws between pictures: the paint ops in it and
@@ -212,7 +298,10 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 			prev := segs[last]
 			downOK, upOK := true, true
 			for _, s := range steps[last+1:] {
-				if s.kind != stepLayer && s.kind != stepSDF2D && s.kind != stepPoly2D {
+				if s.blend != core.CompositeSourceOver ||
+					(s.kind != stepLayer && s.kind != stepRawImage && s.kind != stepText &&
+						s.kind != stepSDF2D && s.kind != stepPoly2D &&
+						s.kind != stepSDF2DGrad && s.kind != stepPoly2DGrad) {
 					downOK, upOK = false, false
 					break
 				}
@@ -240,56 +329,66 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 	for i, op := range d.Ops {
 		k := op.Kind
 		if k.BuildsPath() {
+			tol := 0.25 / max(st.m.norm()*scale, 1e-3)
 			switch k {
 			case core.DrawMoveTo:
 				path = path.add(st.m.apply(float64(op.X), float64(op.Y)))
-				if tp.kind == pathEmpty {
-					tp.kind = pathPoly
-					tp.pts = append(tp.pts, [2]float64{float64(op.X), float64(op.Y)})
-				} else {
-					tp.kind = pathComplex
-				}
+				tp.moveTo(float64(op.X), float64(op.Y))
 			case core.DrawLineTo:
 				path = path.add(st.m.apply(float64(op.X), float64(op.Y)))
-				if tp.kind == pathPoly {
-					tp.pts = append(tp.pts, [2]float64{float64(op.X), float64(op.Y)})
-				} else {
-					tp.kind = pathComplex
-				}
+				tp.lineTo(float64(op.X), float64(op.Y))
 			case core.DrawQuadTo:
 				path = path.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X), float64(op.Y)))
-				tp.kind = pathComplex
+				tp.quadTo(float64(op.X1), float64(op.Y1), float64(op.X), float64(op.Y), tol)
 			case core.DrawCubicTo:
 				path = path.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X2), float64(op.Y2))).
 					add(st.m.apply(float64(op.X), float64(op.Y)))
-				tp.kind = pathComplex
+				tp.cubicTo(float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y), tol)
 			case core.DrawArc:
 				r := float64(op.R)
 				path = path.union(rect(st.m, float64(op.X)-r, float64(op.Y)-r, 2*r, 2*r))
-				tp.kind = pathComplex
+				tp.arc(float64(op.X), float64(op.Y), r, float64(op.A0), float64(op.A1), op.CCW, tol)
+			case core.DrawClosePath:
+				tp.closePath()
 			case core.DrawRect:
 				path = path.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
 				if tp.kind == pathEmpty {
 					tp.kind = pathRect
 					tp.x, tp.y, tp.w, tp.h = float64(op.X), float64(op.Y), float64(op.W), float64(op.H)
-				} else {
-					tp.kind = pathComplex
+				} else if tp.kind != pathComplex {
+					tp.ensurePoly(tol)
+					x, y, w, h := float64(op.X), float64(op.Y), float64(op.W), float64(op.H)
+					tp.subs = append(tp.subs, pathSub{
+						pts:    [][2]float64{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}},
+						closed: true,
+					})
+					tp.curX, tp.curY, tp.hasCur = x, y, true
 				}
 			case core.DrawRoundRect:
 				path = path.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
 				if tp.kind == pathEmpty {
 					tp.kind = pathRoundRect
 					tp.x, tp.y, tp.w, tp.h, tp.r = float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R)
-				} else {
-					tp.kind = pathComplex
+				} else if tp.kind != pathComplex {
+					tp.ensurePoly(tol)
+					pts := flattenRoundRect(float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R), tol)
+					if len(pts) > 0 {
+						tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
+						tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
+					}
 				}
 			case core.DrawEllipse:
 				path = path.union(rect(st.m, float64(op.X-op.R), float64(op.Y-op.RY), 2*float64(op.R), 2*float64(op.RY)))
 				if tp.kind == pathEmpty {
 					tp.kind = pathEllipse
 					tp.x, tp.y, tp.rx, tp.ry = float64(op.X), float64(op.Y), float64(op.R), float64(op.RY)
-				} else {
-					tp.kind = pathComplex
+				} else if tp.kind != pathComplex {
+					tp.ensurePoly(tol)
+					pts := flattenEllipse(float64(op.X), float64(op.Y), float64(op.R), float64(op.RY), tol)
+					if len(pts) > 0 {
+						tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
+						tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
+					}
 				}
 			}
 			continue
@@ -318,13 +417,27 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 		case core.DrawAlpha:
 			st.alpha = op.A
 		case core.DrawClip:
-			st.clipped = true
+			if !st.clippedComplex && tp.kind == pathRect && axisAlignedTransform(st.m) {
+				r := rect(px.mul(st.m), tp.x, tp.y, tp.w, tp.h)
+				r = box{max(r.x0, frame.x0), max(r.y0, frame.y0), min(r.x1, frame.x1), min(r.y1, frame.y1)}
+				if st.hasClipRect {
+					r = box{max(r.x0, st.clipRect.x0), max(r.y0, st.clipRect.y0), min(r.x1, st.clipRect.x1), min(r.y1, st.clipRect.y1)}
+				}
+				st.hasClipRect = true
+				st.clipRect = r
+			} else {
+				st.clippedComplex = true
+			}
 		case core.DrawShadow:
 			st.shadow = op
 		case core.DrawComposite:
 			st.composite = op.Composite
 		case core.DrawLineWidth:
 			st.lineWidth = float64(op.W)
+		case core.DrawLineCap:
+			st.lineCap = op.Cap
+		case core.DrawLineJoin:
+			st.lineJoin = op.Join
 		case core.DrawMiterLimit:
 			st.miterLimit = float64(op.W)
 		case core.DrawFillColor:
@@ -338,55 +451,149 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 		case core.DrawStrokeGradient:
 			st.strokeGrad = op.Gradient
 		case core.DrawLineDash:
-			st.hasDash = op.Dash != nil && len(*op.Dash) > 0
+			if op.Dash != nil && len(*op.Dash) > 0 {
+				st.dash = *op.Dash
+			} else {
+				st.dash = nil
+			}
+		case core.DrawLineDashOffset:
+			st.dashOffset = float64(op.X)
 		}
 		if !k.Paints() || i < skip {
 			continue
 		}
-		if !hasFX && (k == core.DrawClear || st.composite != core.CompositeSourceOver) {
+		if !hasFX && (k == core.DrawClear || !gpuBlendSupported(st.composite)) {
 			return whole()
 		}
-		if (k == core.DrawFill || k == core.DrawStroke) && !st.clipped && st.shadow.Color&0xff == 0 &&
-			st.composite == core.CompositeSourceOver && op.Shader == (core.ShaderPaint{}) {
+		if (k == core.DrawFill || k == core.DrawStroke) && !st.clippedComplex && st.shadow.Color&0xff == 0 &&
+			gpuBlendSupported(st.composite) && op.Shader == (core.ShaderPaint{}) {
 			if st.alpha <= 0 {
 				continue
 			}
-			if tp.kind == pathRect || tp.kind == pathRoundRect || tp.kind == pathEllipse {
-				var base []float32
-				merge := len(cur.ops) == 0 && len(steps) > 0 && steps[len(steps)-1].kind == stepSDF2D
-				if merge {
-					base = steps[len(steps)-1].sdfVerts
-				}
-				if verts, sb, ok := c.emitSDF2D(base, &tp, st, scale, k == core.DrawStroke); ok {
-					if !sb.empty() {
+			scRect, hasSc, scOK := st.scissorRect(c.Width, c.Height)
+			if !scOK {
+				continue
+			}
+			stroke := k == core.DrawStroke
+			var paint gpu2dPaint
+			var paintOK bool
+			if stroke {
+				paint, paintOK = resolveGPU2DPaint(st.strokeColor, st.strokeGrad, st.alpha)
+			} else {
+				paint, paintOK = resolveGPU2DPaint(st.fillColor, st.fillGrad, st.alpha)
+			}
+			if paintOK {
+				handled := false
+				// Try analytic SDF first for Rect/RoundRect/Ellipse.
+				if tp.kind == pathRect || tp.kind == pathRoundRect || tp.kind == pathEllipse {
+					if !paint.isGeneral {
+						var base []float32
+						merge := len(cur.ops) == 0 && len(steps) > 0 && steps[len(steps)-1].kind == stepSDF2D &&
+							steps[len(steps)-1].blend == st.composite &&
+							steps[len(steps)-1].hasScissor == hasSc && steps[len(steps)-1].scissor == scRect
 						if merge {
-							steps[len(steps)-1].sdfVerts = verts
-							steps[len(steps)-1].box = steps[len(steps)-1].box.union(sb)
-						} else {
+							base = steps[len(steps)-1].sdfVerts
+						}
+						if verts, sb, ok := c.emitSDF2D(base, &tp, st, paint, scale, stroke); ok {
+							sb = st.clipBox(sb)
+							if !sb.empty() {
+								if merge {
+									steps[len(steps)-1].sdfVerts = verts
+									steps[len(steps)-1].box = steps[len(steps)-1].box.union(sb)
+								} else {
+									flush()
+									steps = append(steps, step{kind: stepSDF2D, sdfVerts: verts, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+									segs = append(segs, nil)
+								}
+							}
+							handled = true
+						}
+					} else if verts, sb, ok := c.emitSDF2D(nil, &tp, st, paint, scale, stroke); ok {
+						sb = st.clipBox(sb)
+						if !sb.empty() {
 							flush()
-							steps = append(steps, step{kind: stepSDF2D, sdfVerts: verts, box: sb})
+							steps = append(steps, step{kind: stepSDF2DGrad, sdfVerts: verts, grad: paint.grad, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
 							segs = append(segs, nil)
 						}
+						handled = true
 					}
-					continue
 				}
-			} else if k == core.DrawFill && !op.EvenOdd && tp.kind == pathPoly {
-				var base []float32
-				merge := len(cur.ops) == 0 && len(steps) > 0 && steps[len(steps)-1].kind == stepPoly2D
-				if merge {
-					base = steps[len(steps)-1].polyVerts
-				}
-				if verts, sb, ok := c.emitPoly2D(base, &tp, st, scale); ok {
-					if !sb.empty() {
-						if merge {
-							steps[len(steps)-1].polyVerts = verts
-							steps[len(steps)-1].box = steps[len(steps)-1].box.union(sb)
-						} else {
-							flush()
-							steps = append(steps, step{kind: stepPoly2D, polyVerts: verts, box: sb})
-							segs = append(segs, nil)
+				// Polygon fill or stroke expansion (also handles non-uniformly
+				// scaled/skewed or dashed Rect/RoundRect/Ellipse).
+				if !handled && tp.kind != pathEmpty && tp.kind != pathComplex {
+					subs := tp.subs
+					if tp.kind != pathPoly {
+						tmp := tp
+						tmp.ensurePoly(0.25 / max(st.m.norm()*scale, 1e-3))
+						subs = tmp.subs
+					}
+					if !stroke && !op.EvenOdd {
+						if !paint.isGeneral {
+							var base []float32
+							merge := len(cur.ops) == 0 && len(steps) > 0 && steps[len(steps)-1].kind == stepPoly2D &&
+								steps[len(steps)-1].blend == st.composite &&
+								steps[len(steps)-1].hasScissor == hasSc && steps[len(steps)-1].scissor == scRect
+							if merge {
+								base = steps[len(steps)-1].polyVerts
+							}
+							if verts, sb, ok := c.emitPoly2D(base, subs, st, paint, scale); ok {
+								sb = st.clipBox(sb)
+								if !sb.empty() {
+									if merge {
+										steps[len(steps)-1].polyVerts = verts
+										steps[len(steps)-1].box = steps[len(steps)-1].box.union(sb)
+									} else {
+										flush()
+										steps = append(steps, step{kind: stepPoly2D, polyVerts: verts, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+										segs = append(segs, nil)
+									}
+								}
+								handled = true
+							}
+						} else if verts, sb, ok := c.emitPoly2D(nil, subs, st, paint, scale); ok {
+							sb = st.clipBox(sb)
+							if !sb.empty() {
+								flush()
+								steps = append(steps, step{kind: stepPoly2DGrad, polyVerts: verts, grad: paint.grad, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+								segs = append(segs, nil)
+							}
+							handled = true
+						}
+					} else if stroke {
+						if !paint.isGeneral {
+							var base []float32
+							merge := len(cur.ops) == 0 && len(steps) > 0 && steps[len(steps)-1].kind == stepPoly2D &&
+								steps[len(steps)-1].blend == st.composite &&
+								steps[len(steps)-1].hasScissor == hasSc && steps[len(steps)-1].scissor == scRect
+							if merge {
+								base = steps[len(steps)-1].polyVerts
+							}
+							if verts, sb, ok := c.emitStroke2D(base, subs, st, paint, scale); ok {
+								sb = st.clipBox(sb)
+								if !sb.empty() {
+									if merge {
+										steps[len(steps)-1].polyVerts = verts
+										steps[len(steps)-1].box = steps[len(steps)-1].box.union(sb)
+									} else {
+										flush()
+										steps = append(steps, step{kind: stepPoly2D, polyVerts: verts, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+										segs = append(segs, nil)
+									}
+								}
+								handled = true
+							}
+						} else if verts, sb, ok := c.emitStroke2D(nil, subs, st, paint, scale); ok {
+							sb = st.clipBox(sb)
+							if !sb.empty() {
+								flush()
+								steps = append(steps, step{kind: stepPoly2DGrad, polyVerts: verts, grad: paint.grad, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+								segs = append(segs, nil)
+							}
+							handled = true
 						}
 					}
+				}
+				if handled {
 					continue
 				}
 			}
@@ -399,16 +606,73 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 					return nil, err
 				}
 				if ok {
+					scRect, hasSc, scOK := st.scissorRect(c.Width, c.Height)
+					if !scOK {
+						continue
+					}
+					s.hasScissor, s.scissor = hasSc, scRect
+					s.box = st.clipBox(s.box)
 					steps = append(steps, s)
 					segs = append(segs, nil)
 				}
 				continue
 			}
-			if p := pictureOf(d, op, pics); p != nil && !st.clipped && st.shadow.Color&0xff == 0 &&
-				op.Shader == (core.ShaderPaint{}) && op.X2 == 0 && op.Y2 == 0 {
+			if p := pictureOf(d, op, pics); p != nil && !st.clippedComplex && st.shadow.Color&0xff == 0 &&
+				op.Shader == (core.ShaderPaint{}) && op.X2 == 0 && op.Y2 == 0 && gpuBlendSupported(st.composite) {
+				scRect, hasSc, scOK := st.scissorRect(c.Width, c.Height)
+				if !scOK {
+					continue
+				}
 				flush()
-				steps = append(steps, c.placed(p, op, st, px))
+				s := c.placed(p, op, st, px)
+				s.blend = st.composite
+				s.hasScissor, s.scissor = hasSc, scRect
+				s.box = st.clipBox(s.box)
+				steps = append(steps, s)
 				segs = append(segs, nil)
+				continue
+			}
+			if op.ImageIndex > 0 && int(op.ImageIndex) <= len(d.Images) {
+				src := d.Images[op.ImageIndex-1]
+				if src.Pixels != nil && !st.clippedComplex && st.shadow.Color&0xff == 0 &&
+					op.Shader == (core.ShaderPaint{}) && gpuBlendSupported(st.composite) {
+					scRect, hasSc, scOK := st.scissorRect(c.Width, c.Height)
+					if !scOK {
+						continue
+					}
+					if s, ok := c.placedRawImage(src, op, st, px); ok {
+						s.blend = st.composite
+						s.hasScissor, s.scissor = hasSc, scRect
+						s.box = st.clipBox(s.box)
+						if !s.box.empty() {
+							flush()
+							steps = append(steps, s)
+							segs = append(segs, nil)
+						}
+						continue
+					}
+				}
+			}
+		}
+		if k == core.DrawFillText && !st.clippedComplex && st.shadow.Color&0xff == 0 &&
+			st.fillGrad == nil && op.Shader == (core.ShaderPaint{}) && gpuBlendSupported(st.composite) &&
+			len(op.Font.Axes) == 0 && len(op.Font.Features) == 0 {
+			if op.Text == "" || st.alpha <= 0 || st.fillColor&0xff == 0 {
+				continue
+			}
+			scRect, hasSc, scOK := st.scissorRect(c.Width, c.Height)
+			if !scOK {
+				continue
+			}
+			if s, ok := c.placedText(d, op, st, px, scale); ok {
+				s.blend = st.composite
+				s.hasScissor, s.scissor = hasSc, scRect
+				s.box = st.clipBox(s.box)
+				if !s.box.empty() {
+					flush()
+					steps = append(steps, s)
+					segs = append(segs, nil)
+				}
 				continue
 			}
 		}
@@ -619,6 +883,181 @@ func (c Composition) placed(p *picture, op core.DrawOp, st drawState, px matrix)
 	return step{pic: p, m: m, tint: tint, nearest: op.Sampling == core.ImageSamplingNearest, box: rect(m, 0, 0, 1, 1)}
 }
 
+// placedRawImage returns a GPU step drawing a pixel-backed core.ImageSource
+// (such as a stage3d render, Frame.Clip video frame, or in-memory RGBA image)
+// directly as a textured quad without CPU rasterization.
+func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st drawState, px matrix) (step, bool) {
+	if src.Pixels == nil {
+		return step{}, false
+	}
+	b := src.Pixels.Bounds()
+	pw, ph := b.Dx(), b.Dy()
+	if pw <= 0 || ph <= 0 {
+		return step{}, false
+	}
+	w, h := float64(op.W), float64(op.H)
+	if w == 0 && h == 0 {
+		w, h = float64(src.Size.Width), float64(src.Size.Height)
+		if w == 0 && h == 0 {
+			w, h = float64(pw), float64(ph)
+		}
+	}
+	if w <= 0 || h <= 0 {
+		return step{}, false
+	}
+	var place matrix
+	uvMin := [2]float32{0, 0}
+	uvMax := [2]float32{1, 1}
+	if op.X2 == 0 && op.Y2 == 0 {
+		bw, bh := w/float64(pw), h/float64(ph)
+		place = matrix{w + 2*bw, 0, 0, h + 2*bh, float64(op.X) - bw, float64(op.Y) - bh}
+	} else {
+		iw, ih := float64(src.Size.Width), float64(src.Size.Height)
+		if iw <= 0 || ih <= 0 {
+			iw, ih = float64(pw), float64(ph)
+		}
+		u0 := (1 + float64(op.X1)/iw*float64(pw)) / float64(pw+2)
+		v0 := (1 + float64(op.Y1)/ih*float64(ph)) / float64(ph+2)
+		u1 := (1 + float64(op.X1+op.X2)/iw*float64(pw)) / float64(pw+2)
+		v1 := (1 + float64(op.Y1+op.Y2)/ih*float64(ph)) / float64(ph+2)
+		uvMin = [2]float32{float32(u0), float32(v0)}
+		uvMax = [2]float32{float32(u1), float32(v1)}
+		place = matrix{w, 0, 0, h, float64(op.X), float64(op.Y)}
+	}
+	m := px.mul(st.m).mul(place)
+	a := min(max(st.alpha, 0), 1)
+	if a <= 0 {
+		return step{box: nothing}, true
+	}
+	tint := [4]float32{a, a, a, a}
+	if op.Tinted {
+		r, g, bl, ta := float32(op.Color>>24)/255, float32(op.Color>>16&0xff)/255, float32(op.Color>>8&0xff)/255, float32(op.Color&0xff)/255
+		tint = [4]float32{r * ta * a, g * ta * a, bl * ta * a, ta * a}
+	}
+	frame := box{0, 0, float64(c.Width), float64(c.Height)}
+	sb := rect(m, 0, 0, 1, 1)
+	if !sb.overlaps(frame) {
+		return step{box: nothing}, true
+	}
+	sb = box{max(sb.x0, 0), max(sb.y0, 0), min(sb.x1, frame.x1), min(sb.y1, frame.y1)}
+	return step{
+		kind:    stepRawImage,
+		img:     src.Pixels,
+		imgVer:  src.Version,
+		m:       m,
+		uvMin:   uvMin,
+		uvMax:   uvMax,
+		tint:    tint,
+		nearest: op.Sampling == core.ImageSamplingNearest,
+		box:     sb,
+	}, true
+}
+
+// placedText returns a GPU step drawing FillText from a cached GPU glyph-run
+// texture, rasterizing the text once per unique (text, font, color, scale).
+func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, px matrix, scale float64) (step, bool) {
+	iso, ok := isotropicScale(st.m)
+	if !ok || op.Font.Size <= 0 {
+		return step{}, false
+	}
+	effScale := iso * scale
+	if effScale <= 0 {
+		return step{}, false
+	}
+	size := float64(op.Font.Size)
+	tw := float64(d.MeasureText(op.Text, op.Font))
+	padL, padT := size*0.5, size*1.5
+	boxW, boxH := tw+size+1, 2.3*size+1
+	pw, ph := pixelsFor(float32(boxW), effScale), pixelsFor(float32(boxH), effScale)
+	if pw > 4096 || ph > 4096 {
+		return step{}, false
+	}
+	rw, rh := float64(pw)/effScale, float64(ph)/effScale
+	ox, oy := float64(op.X+op.X1), float64(op.Y+op.Y1)
+
+	var (
+		m            matrix
+		subXQ, subYQ int8
+		drawX, drawY = padL, padT
+	)
+	if math.Abs(st.m[1]) < 1e-6 && math.Abs(st.m[2]) < 1e-6 && st.m[0] > 0 && st.m[3] > 0 {
+		// Axis-aligned positive scale: snap the bitmap onto integer screen pixels
+		// and bake a 1/8-pixel sub-pixel phase into the cached glyph run so static
+		// text stays pixel-crisp while moving text shifts smoothly.
+		sx, sy := px.mul(st.m).apply(ox, oy)
+		ix, iy := math.Floor(sx), math.Floor(sy)
+		qx := int(math.Round((sx - ix) * 8))
+		qy := int(math.Round((sy - iy) * 8))
+		if qx == 8 {
+			qx = 0
+			ix++
+		}
+		if qy == 8 {
+			qy = 0
+			iy++
+		}
+		subXQ, subYQ = int8(qx), int8(qy)
+		phaseX, phaseY := float64(qx)/8, float64(qy)/8
+		resX, resY := sx-(ix+phaseX), sy-(iy+phaseY)
+		padLPx, padTPx := math.Ceil(padL*effScale), math.Ceil(padT*effScale)
+		drawX = (padLPx + phaseX) / effScale
+		drawY = (padTPx + phaseY) / effScale
+		m = matrix{
+			float64(pw + 2), 0,
+			0, float64(ph + 2),
+			ix - padLPx + resX - 1, iy - padTPx + resY - 1,
+		}
+	} else {
+		bw, bh := rw/float64(pw), rh/float64(ph)
+		place := matrix{rw + 2*bw, 0, 0, rh + 2*bh, ox - padL - bw, oy - padT - bh}
+		m = px.mul(st.m).mul(place)
+	}
+	frame := box{0, 0, float64(c.Width), float64(c.Height)}
+	sb := rect(m, 0, 0, 1, 1)
+	if !sb.overlaps(frame) {
+		return step{box: nothing}, true
+	}
+	sb = box{max(sb.x0, 0), max(sb.y0, 0), min(sb.x1, frame.x1), min(sb.y1, frame.y1)}
+	a := min(max(st.alpha, 0), 1)
+	req := &gpuTextReq{
+		key: textTexKey{
+			fontGen:       fontGeneration.Load(),
+			text:          op.Text,
+			family:        op.Font.Family,
+			language:      op.Font.Language,
+			size:          op.Font.Size,
+			weight:        op.Font.Weight,
+			italic:        op.Font.Italic,
+			variant:       op.Font.Variant,
+			color:         st.fillColor,
+			textRendering: op.TextRendering,
+			scaleQ:        int32(math.Round(effScale * 1000)),
+			subXQ:         subXQ,
+			subYQ:         subYQ,
+		},
+		text:          op.Text,
+		font:          op.Font,
+		color:         st.fillColor,
+		textRendering: op.TextRendering,
+		effScale:      effScale,
+		pw:            pw,
+		ph:            ph,
+		rw:            rw,
+		rh:            rh,
+		padL:          drawX,
+		padT:          drawY,
+	}
+	return step{
+		kind:    stepText,
+		textReq: req,
+		m:       m,
+		uvMin:   [2]float32{0, 0},
+		uvMax:   [2]float32{1, 1},
+		tint:    [4]float32{a, a, a, a},
+		box:     sb,
+	}, true
+}
+
 // rasterSegment rasterizes the paint ops of sg, with every op before
 // them that sets the state, in the whole pixels its box covers, and
 // returns them with the matrix placing them in the frame.
@@ -734,9 +1173,11 @@ type compositor struct {
 	verts []*gpu.Buffer
 	// runs are textures for what is rasterized between pictures, by
 	// sample, reused frame after frame.
-	runs     [][]*texture
-	textures map[*picture]*texture
-	frame    int
+	runs         [][]*texture
+	textures     map[*picture]*texture
+	imgTextures  map[imgTexKey]*texture
+	textTextures map[textTexKey]*texture
+	frame        int
 
 	// Lazy-initialized effect pipelines and ping-pong blur targets.
 	fxReady       bool
@@ -771,12 +1212,20 @@ type compositor struct {
 	subVerts     []*gpu.Buffer
 	subFxVerts   []*gpu.Buffer
 
-	// Lazy-initialized GPU 2D vector pipelines and pooled vertex buffers.
-	gpu2dReady   bool
-	sdf2dPipe    *gpu.Pipeline
-	poly2dPipe   *gpu.Pipeline
-	subSDFVerts  []*gpu.Buffer
-	subPolyVerts []*gpu.Buffer
+	// Lazy-initialized GPU 2D vector pipelines and pooled vertex/uniform buffers.
+	gpu2dReady       bool
+	grad2dLay        *gpu.BindGroupLayout
+	sdf2dPipe        *gpu.Pipeline
+	poly2dPipe       *gpu.Pipeline
+	sdf2dGradPipe    *gpu.Pipeline
+	poly2dGradPipe   *gpu.Pipeline
+	blendLayerPipes  map[core.CompositeOp]*gpu.Pipeline
+	blend2dPipes     map[blendPipeKey]*gpu.Pipeline
+	gradBufs         []uniformSlot
+	subSDFVerts      []*gpu.Buffer
+	subPolyVerts     []*gpu.Buffer
+	subSDFGradVerts  []*gpu.Buffer
+	subPolyGradVerts []*gpu.Buffer
 }
 
 // texture is a texture on the GPU and how a layer binds it.
@@ -1201,8 +1650,10 @@ func newCompositor(width, height, samples int, clear core.Color, software bool) 
 	c := &compositor{
 		r: r, dev: r.Device(), width: width, height: height,
 		samples: max(samples, 1), clear: clear,
-		textures: map[*picture]*texture{},
-		bgCache:  map[bgCacheKey]*gpu.BindGroup{},
+		textures:     map[*picture]*texture{},
+		imgTextures:  map[imgTexKey]*texture{},
+		textTextures: map[textTexKey]*texture{},
+		bgCache:      map[bgCacheKey]*gpu.BindGroup{},
 	}
 	if err := c.init(); err != nil {
 		r.Close()
@@ -1529,6 +1980,76 @@ func (c *compositor) picture(p *picture) (*texture, error) {
 	return t, nil
 }
 
+// padRGBA1 wraps img with a 1-pixel transparent border on all sides so linear
+// sampling at quad edges fades smoothly to transparent.
+func padRGBA1(img *image.RGBA) *image.RGBA {
+	b := img.Bounds()
+	pw, ph := b.Dx(), b.Dy()
+	out := image.NewRGBA(image.Rect(0, 0, pw+2, ph+2))
+	for y := range ph {
+		copy(out.Pix[(y+1)*out.Stride+4:(y+1)*out.Stride+4+4*pw],
+			img.Pix[img.PixOffset(b.Min.X, b.Min.Y+y):])
+	}
+	return out
+}
+
+// rawImage uploads a pixel-backed ImageSource as a bordered GPU texture,
+// caching it by (Pixels, Version) when Version != 0.
+func (c *compositor) rawImage(img *image.RGBA, ver uint64, st *compositeState) (*texture, error) {
+	if ver != 0 {
+		k := imgTexKey{pix: img, ver: ver}
+		if t := c.imgTextures[k]; t != nil {
+			t.used = c.frame
+			return t, nil
+		}
+		t, err := c.upload(padRGBA1(img))
+		if err != nil {
+			return nil, err
+		}
+		t.used = c.frame
+		c.imgTextures[k] = t
+		return t, nil
+	}
+	t, err := c.upload(padRGBA1(img))
+	if err != nil {
+		return nil, err
+	}
+	st.tempTex = append(st.tempTex, t)
+	return t, nil
+}
+
+// textTexture returns the cached bordered GPU texture for a FillText run,
+// rasterizing it once per unique (text, font, color, scale).
+func (c *compositor) textTexture(req *gpuTextReq) (*texture, error) {
+	if t := c.textTextures[req.key]; t != nil {
+		t.used = c.frame
+		return t, nil
+	}
+	d := newDrawing()
+	d.SetTextRendering(req.textRendering).
+		SetTextAlign(core.TextAlignLeft).
+		SetTextBaseline(core.BaselineAlphabetic).
+		SetFillColor(req.color).
+		FillText(req.text, float32(req.padL), float32(req.padT), req.font)
+	img, err := rasterize(d, core.Size{Width: core.Points(req.rw), Height: core.Points(req.rh)}, req.effScale)
+	if err != nil {
+		return nil, err
+	}
+	out := image.NewRGBA(image.Rect(0, 0, req.pw+2, req.ph+2))
+	b := img.Bounds()
+	for y := range min(req.ph, b.Dy()) {
+		row := out.Pix[(y+1)*out.Stride+4:]
+		copy(row[:4*min(req.pw, b.Dx())], img.Pix[img.PixOffset(b.Min.X, b.Min.Y+y):])
+	}
+	t, err := c.upload(out)
+	if err != nil {
+		return nil, err
+	}
+	t.used = c.frame
+	c.textTextures[req.key] = t
+	return t, nil
+}
+
 // run returns the i-th texture of a sample for what it rasterized
 // between pictures, of the frame's size, with img at its top left.
 func (c *compositor) run(sample, i int, img *image.RGBA) (*texture, error) {
@@ -1555,6 +2076,22 @@ func (c *compositor) run(sample, i int, img *image.RGBA) (*texture, error) {
 	c.dev.WriteTextureRegion(gpu.TextureWrite{Texture: runs[i].tex, Width: uint32(b.Dx()), Height: uint32(b.Dy())},
 		img.Pix[img.PixOffset(b.Min.X, b.Min.Y):], gpu.DataLayout{BytesPerRow: uint32(img.Stride), RowsPerImage: uint32(b.Dy())})
 	return runs[i], nil
+}
+
+// cachedBG0 returns a cached bind group binding only uniform buf under layout.
+func (c *compositor) cachedBG0(layout *gpu.BindGroupLayout, buf *gpu.Buffer) (*gpu.BindGroup, error) {
+	k := bgCacheKey{layout: layout, buf: buf}
+	if bg := c.bgCache[k]; bg != nil {
+		return bg, nil
+	}
+	bg, err := c.dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{
+		{Binding: 0, Buffer: buf},
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.bgCache[k] = bg
+	return bg, nil
 }
 
 // cachedBG1 returns a cached bind group binding (tex, linear, buf) under layout.
@@ -1649,16 +2186,19 @@ func (c *compositor) uniformBuf(pool *[]uniformSlot, idx int, floats []float32) 
 }
 
 type compositeState struct {
-	tempBinds   []*gpu.BindGroup
-	tempTex     []*texture
-	blurIdx     int
-	bdIdx       int
-	glIdx       int
-	trIdx       int
-	vertIdx     int
-	fxVertIdx   int
-	sdfVertIdx  int
-	polyVertIdx int
+	tempBinds       []*gpu.BindGroup
+	tempTex         []*texture
+	blurIdx         int
+	bdIdx           int
+	glIdx           int
+	trIdx           int
+	gradIdx         int
+	vertIdx         int
+	fxVertIdx       int
+	sdfVertIdx      int
+	polyVertIdx     int
+	sdfGradVertIdx  int
+	polyGradVertIdx int
 }
 
 // runGaussianBlur runs separable Gaussian blur from src and returns the texture
@@ -1845,7 +2385,7 @@ func (c *compositor) runGaussianBlurInto(enc *gpu.Encoder, src, dst *gpu.Texture
 func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target *gpu.RenderTarget, clearColor core.Color, steps []step, depth int, parentBackdrop *gpu.Texture, st *compositeState) error {
 	layerVerts := make([]float32, 0, 6*10*len(steps))
 	fxVerts := make([]float32, 0)
-	var sdfVerts, polyVerts []float32
+	var sdfVerts, polyVerts, sdfGradVerts, polyGradVerts []float32
 	type drawItem struct {
 		kind      stepKind
 		step      step
@@ -1859,23 +2399,37 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 	needGPU2D := false
 	for _, s := range steps {
 		switch s.kind {
-		case stepLayer, step3D:
+		case stepLayer, stepRawImage, stepText, step3D:
 			var t *texture
 			var err error
-			uv := [2]float64{1, 1}
-			if s.pic != nil {
-				t, err = c.picture(s.pic)
-			} else if s.kind == step3D {
-				t, err = c.upload(s.img)
-				if err == nil {
-					st.tempTex = append(st.tempTex, t)
+			uvMin := [2]float32{0, 0}
+			uvMax := [2]float32{1, 1}
+			switch s.kind {
+			case stepRawImage:
+				t, err = c.rawImage(s.img, s.imgVer, st)
+				uvMin, uvMax = s.uvMin, s.uvMax
+			case stepText:
+				t, err = c.textTexture(s.textReq)
+				uvMin, uvMax = s.uvMin, s.uvMax
+			case step3D:
+				if s.pic != nil {
+					t, err = c.picture(s.pic)
+				} else {
+					t, err = c.upload(s.img)
+					if err == nil {
+						st.tempTex = append(st.tempTex, t)
+					}
 				}
-			} else {
-				t, err = c.run(sample, *runs, s.img)
-				*runs++
-				b := s.img.Bounds()
-				uv = [2]float64{float64(b.Dx()) / float64(c.width), float64(b.Dy()) / float64(c.height)}
-				s.tint = [4]float32{1, 1, 1, 1}
+			default:
+				if s.pic != nil {
+					t, err = c.picture(s.pic)
+				} else {
+					t, err = c.run(sample, *runs, s.img)
+					*runs++
+					b := s.img.Bounds()
+					uvMax = [2]float32{float32(b.Dx()) / float32(c.width), float32(b.Dy()) / float32(c.height)}
+					s.tint = [4]float32{1, 1, 1, 1}
+				}
 			}
 			if err != nil {
 				return err
@@ -1886,9 +2440,9 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			}
 			start := uint32(len(layerVerts) / 10)
 			if s.kind == step3D {
-				layerVerts = c.quad3D(layerVerts, s.clip, uv, s.tint)
+				layerVerts = c.quad3DRect(layerVerts, s.clip, uvMin, uvMax, s.tint)
 			} else {
-				layerVerts = c.quad(layerVerts, s.m, uv, s.tint)
+				layerVerts = c.quadRect(layerVerts, s.m, uvMin, uvMax, s.tint)
 			}
 			items = append(items, drawItem{kind: s.kind, step: s, bind: bg, vertStart: start})
 
@@ -1928,6 +2482,26 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			count := uint32(len(s.polyVerts) / poly2dFloatsPerVert)
 			polyVerts = append(polyVerts, s.polyVerts...)
 			items = append(items, drawItem{kind: s.kind, step: s, vertStart: start, vertCount: count})
+
+		case stepSDF2DGrad:
+			if len(s.sdfVerts) == 0 {
+				continue
+			}
+			needGPU2D = true
+			start := uint32(len(sdfGradVerts) / sdf2dGradFloatsPerVert)
+			count := uint32(len(s.sdfVerts) / sdf2dGradFloatsPerVert)
+			sdfGradVerts = append(sdfGradVerts, s.sdfVerts...)
+			items = append(items, drawItem{kind: s.kind, step: s, vertStart: start, vertCount: count})
+
+		case stepPoly2DGrad:
+			if len(s.polyVerts) == 0 {
+				continue
+			}
+			needGPU2D = true
+			start := uint32(len(polyGradVerts) / poly2dGradFloatsPerVert)
+			count := uint32(len(s.polyVerts) / poly2dGradFloatsPerVert)
+			polyGradVerts = append(polyGradVerts, s.polyVerts...)
+			items = append(items, drawItem{kind: s.kind, step: s, vertStart: start, vertCount: count})
 		}
 	}
 	if needFX {
@@ -1945,7 +2519,7 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			return err
 		}
 	}
-	var sdfBuf, polyBuf *gpu.Buffer
+	var sdfBuf, polyBuf, sdfGradBuf, polyGradBuf *gpu.Buffer
 	if len(sdfVerts) > 0 {
 		var err error
 		sdfBuf, err = c.pooledVerts(&c.subSDFVerts, st.sdfVertIdx, sdfVerts, sdf2dFloatsPerVert)
@@ -1961,6 +2535,22 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			return err
 		}
 		st.polyVertIdx++
+	}
+	if len(sdfGradVerts) > 0 {
+		var err error
+		sdfGradBuf, err = c.pooledVerts(&c.subSDFGradVerts, st.sdfGradVertIdx, sdfGradVerts, sdf2dGradFloatsPerVert)
+		if err != nil {
+			return err
+		}
+		st.sdfGradVertIdx++
+	}
+	if len(polyGradVerts) > 0 {
+		var err error
+		polyGradBuf, err = c.pooledVerts(&c.subPolyGradVerts, st.polyGradVertIdx, polyGradVerts, poly2dGradFloatsPerVert)
+		if err != nil {
+			return err
+		}
+		st.polyGradVertIdx++
 	}
 	var fxBuf *gpu.Buffer
 	if len(fxVerts) > 0 {
@@ -1983,6 +2573,8 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 
 	cleared := false
 	var curPass *gpu.RenderPass
+	fullScissor := [4]int32{0, 0, int32(c.width), int32(c.height)}
+	curScissor := fullScissor
 	ensureTargetPass := func() {
 		if curPass != nil {
 			return
@@ -1995,6 +2587,17 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 		curPass = enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{
 			Texture: target.Color, LoadOp: load, StoreOp: gpu.StoreStore, ClearColor: clearColor,
 		}}})
+		curScissor = fullScissor
+	}
+	applyScissor := func(s step) {
+		want := fullScissor
+		if s.hasScissor {
+			want = s.scissor
+		}
+		if want != curScissor {
+			curPass.SetScissor(want[0], want[1], want[2], want[3])
+			curScissor = want
+		}
 	}
 	endTargetPass := func() {
 		if curPass != nil {
@@ -2018,9 +2621,14 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 
 	for _, it := range items {
 		switch it.kind {
-		case stepLayer, step3D:
+		case stepLayer, stepRawImage, stepText, step3D:
+			pipe, err := c.layerPipeFor(it.step.blend)
+			if err != nil {
+				return err
+			}
 			ensureTargetPass()
-			curPass.SetPipeline(c.pipe)
+			applyScissor(it.step)
+			curPass.SetPipeline(pipe)
 			curPass.SetVertexBuffer(0, layerBuf, 0)
 			curPass.SetBindGroup(0, it.bind)
 			curPass.Draw(6, it.vertStart)
@@ -2029,8 +2637,13 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			}
 
 		case stepSDF2D:
+			pipe, err := c.gpu2dPipeFor(stepSDF2D, it.step.blend)
+			if err != nil {
+				return err
+			}
 			ensureTargetPass()
-			curPass.SetPipeline(c.sdf2dPipe)
+			applyScissor(it.step)
+			curPass.SetPipeline(pipe)
 			curPass.SetVertexBuffer(0, sdfBuf, 0)
 			curPass.Draw(it.vertCount, it.vertStart)
 			if blurHasCache {
@@ -2038,9 +2651,42 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			}
 
 		case stepPoly2D:
+			pipe, err := c.gpu2dPipeFor(stepPoly2D, it.step.blend)
+			if err != nil {
+				return err
+			}
 			ensureTargetPass()
-			curPass.SetPipeline(c.poly2dPipe)
+			applyScissor(it.step)
+			curPass.SetPipeline(pipe)
 			curPass.SetVertexBuffer(0, polyBuf, 0)
+			curPass.Draw(it.vertCount, it.vertStart)
+			if blurHasCache {
+				blurDirty = blurDirty.union(it.step.box)
+			}
+
+		case stepSDF2DGrad, stepPoly2DGrad:
+			pipe, err := c.gpu2dPipeFor(it.kind, it.step.blend)
+			if err != nil {
+				return err
+			}
+			uBuf, err := c.uniformBuf(&c.gradBufs, st.gradIdx, it.step.grad[:])
+			if err != nil {
+				return err
+			}
+			st.gradIdx++
+			bg, err := c.cachedBG0(c.grad2dLay, uBuf)
+			if err != nil {
+				return err
+			}
+			ensureTargetPass()
+			applyScissor(it.step)
+			curPass.SetPipeline(pipe)
+			if it.kind == stepSDF2DGrad {
+				curPass.SetVertexBuffer(0, sdfGradBuf, 0)
+			} else {
+				curPass.SetVertexBuffer(0, polyGradBuf, 0)
+			}
+			curPass.SetBindGroup(0, bg)
 			curPass.Draw(it.vertCount, it.vertStart)
 			if blurHasCache {
 				blurDirty = blurDirty.union(it.step.box)
@@ -2094,6 +2740,7 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			}
 
 			ensureTargetPass()
+			applyScissor(it.step)
 			if it.kind == stepBackdropBlur {
 				hasColor := float32(0)
 				if it.step.hasColor {
@@ -2206,6 +2853,7 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 				}
 
 				ensureTargetPass()
+				applyScissor(it.step)
 				curPass.SetPipeline(c.pipe)
 				curPass.SetVertexBuffer(0, qBuf, 0)
 				for qi, q := range it.step.trans3D {
@@ -2239,6 +2887,7 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			}
 
 			ensureTargetPass()
+			applyScissor(it.step)
 			curPass.SetPipeline(pipe)
 			curPass.SetVertexBuffer(0, fxBuf, 0)
 			curPass.SetBindGroup(0, bg)
@@ -2307,12 +2956,19 @@ func (c *compositor) composite(samples [][]step) (*image.RGBA, error) {
 // pixels, in clip space, with their texture coordinates up to uv and
 // their tint.
 func (c *compositor) quad(verts []float32, m matrix, uv [2]float64, tint [4]float32) []float32 {
+	return c.quadRect(verts, m, [2]float32{0, 0}, [2]float32{float32(uv[0]), float32(uv[1])}, tint)
+}
+
+// quadRect appends the two triangles of the unit square mapped by m to
+// pixels, in clip space, with an arbitrary UV sub-rectangle and tint.
+func (c *compositor) quadRect(verts []float32, m matrix, uvMin, uvMax [2]float32, tint [4]float32) []float32 {
 	w, h := float64(c.width), float64(c.height)
+	du, dv := float64(uvMax[0]-uvMin[0]), float64(uvMax[1]-uvMin[1])
 	for _, p := range [6][2]float64{{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}} {
 		x, y := m.apply(p[0], p[1])
 		verts = append(verts,
 			float32(x/w*2-1), float32(1-y/h*2), 0, 1,
-			float32(p[0]*uv[0]), float32(p[1]*uv[1]),
+			uvMin[0]+float32(p[0]*du), uvMin[1]+float32(p[1]*dv),
 			tint[0], tint[1], tint[2], tint[3],
 		)
 	}
@@ -2406,8 +3062,8 @@ func (c *compositor) writeVerts(dst **gpu.Buffer, verts []float32, minFloats int
 	return nil
 }
 
-// forget releases the textures of pictures no frame has drawn for a
-// while.
+// forget releases the textures of pictures, images and text runs no frame
+// has drawn for a while.
 func (c *compositor) forget() {
 	if c.frame%keep != 0 {
 		return
@@ -2418,6 +3074,22 @@ func (c *compositor) forget() {
 			t.nearest.Close()
 			t.tex.Close()
 			delete(c.textures, p)
+		}
+	}
+	for k, t := range c.imgTextures {
+		if c.frame-t.used > keep {
+			t.linear.Close()
+			t.nearest.Close()
+			t.tex.Close()
+			delete(c.imgTextures, k)
+		}
+	}
+	for k, t := range c.textTextures {
+		if c.frame-t.used > keep {
+			t.linear.Close()
+			t.nearest.Close()
+			t.tex.Close()
+			delete(c.textTextures, k)
 		}
 	}
 }

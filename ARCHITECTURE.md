@@ -21,7 +21,7 @@ Paths without a module are under `motion/`.
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes or composites them on several goroutines, with motion blur and the background |
 | `picture.go` | `Frame.Picture`: drawings rasterized once, found again by their content |
 | `effects.go` | `Frame.BackdropBlur`, `Frame.Glass` and `Frame.Draw3D`: backdrop blur, Liquid Glass and 3D transforms |
-| `composite.go` | A frame's pictures and effects composited on a worker's GPU, with what is drawn around them rasterized in the boxes it covers |
+| `composite.go`, `gpu2d.go` | GPU compositor and 2D vector shaders: shapes, gradients, strokes, clips, blends, cached pictures/images/text, effects and transitions on a worker's GPU |
 | `progress.go` | The progress bar a render draws on a terminal or a log |
 | `images.go` | Single static images and image sequences in PNG or JPEG, and writing a file whole or not at all |
 | `gif.go` | Animated GIFs through Go's `image/gif`, dithered to a palette |
@@ -59,7 +59,7 @@ Paths without a module are under `motion/`.
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing and compositing run in parallel, so a composition needs no locks.
 - A picture depends only on its drawing: a render finds it by the content of the ops its `draw` records, never by the frame, so frames reuse it in any order with the pixels drawing it again would give.
 - A picture fades as one, its pixels times the alpha, so a card covers its own shadow while it fades.
-- Pictures are composited through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine. Without a GPU the rasterizer draws them as pixels, which gains nothing: Core Graphics draws a transformed image slower than its shapes.
+- Frames render through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine. Without a hardware GPU, effects use `gpu.SoftwareRenderer` and plain frames fall back to the CPU rasterizer.
 - Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
@@ -70,11 +70,11 @@ Paths without a module are under `motion/`.
 
 ## Core flows
 
-**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Frames and the preview draw text with geometric precision rather than snapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump and slip off their outlines. Workers rasterize the drawings with `nsgotest.Render` at the composition's scale, and a reorder buffer hands the images on in order.
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Frames and the preview draw text with geometric precision rather than snapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump and slip off their outlines. Workers render the drawings on a hardware GPU (falling back to `nsgotest.Render` when none is available, or `gpu.SoftwareRenderer` when effects are used), and a reorder buffer hands the images on in order.
 
-A frame that draws pictures, effects or GPU transitions is composited instead. A worker splits each sample's drawing at the pictures a transform, alpha and tint alone place, and at each backdrop blur, Liquid Glass surface, 3D-transformed image or offscreen scene transition. What is drawn between them rasterizes only in the box it covers, joining the next run where either misses the pictures between. The worker's GPU renderer (falling back to `gpu.SoftwareRenderer` when a frame uses effects without a hardware GPU) layers pictures, renders offscreen transition scenes, runs separable blur, Liquid Glass, 3D and WGSL transition passes in order, averages the samples and reads the frame back.
+On the GPU, a worker plans each sample into analytic SDF shapes, triangulated polygons and strokes (with solid or multi-stop linear, radial and conic gradients), hardware scissor clips, supported blend modes, cached pictures, raw pixel images, cached text runs, backdrop blur, Liquid Glass, 3D transforms and offscreen scene transitions. Only operations requiring native rasterization (such as shadows, complex clips or custom canvas shaders) rasterize tightly in the boxes they cover before compositing; samples average on the GPU before readback.
 
-A picture under a clip or shadow rasterizes with what is around it, and a drawing that clears or blends otherwise rasterizes whole. Each picture rasterizes once, on the first worker to need it, and is forgotten once no frame has drawn it for a while.
+Each picture, versioned pixel image and text run uploads once per worker and is forgotten once no frame has drawn it for a while.
 
 With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
