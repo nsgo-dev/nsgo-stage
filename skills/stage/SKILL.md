@@ -1,13 +1,13 @@
 ---
 name: stage
-description: Create programmatic videos, motion graphics, promotional films, soundtracks, sound effects and seamless music loops in Go with NSGo Stage (github.com/nsgo-dev/nsgo-stage/motion and github.com/nsgo-dev/nsgo-stage/audio). Use when writing or reviewing Go programs that compose video frames, scenes, transitions, captions, clips, waveforms, musical scores, MIDI/SoundFont arrangements or custom synthesizers with NSGo Stage. Excludes changes to NSGo Stage itself.
+description: Create programmatic videos, static screens (posters, covers, banners, cards, slides), motion graphics, promotional films, soundtracks, sound effects and seamless music loops in Go with NSGo Stage (github.com/nsgo-dev/nsgo-stage/motion and github.com/nsgo-dev/nsgo-stage/audio). Use when writing or reviewing Go programs that compose static images, video frames, scenes, transitions, captions, clips, waveforms, musical scores, MIDI/SoundFont arrangements or custom synthesizers with NSGo Stage. Excludes changes to NSGo Stage itself.
 ---
 
 # NSGo Stage
 
 NSGo Stage turns Go compositions into video (`motion`) and its sound (`audio`), both rendered without a window.
 
-- `motion` draws each frame into an NSGo `core.Drawing` from a `motion.Frame`, then renders to MP4/MOV/WebM, PNG/JPEG sequences, GIF, a single `*image.RGBA` still, or an NSGo `Player` preview.
+- `motion` draws each frame into an NSGo `core.Drawing` from a `motion.Frame`, then renders to MP4/MOV/WebM, PNG/JPEG sequences, a single PNG/JPEG screen (`motion.Image`), GIF, an in-memory `*image.RGBA` still (`motion.Still`), or an NSGo `Player` preview.
 - `audio` writes each bar of music into an `audio.Sheet` from an `audio.Bar`, rendered in pure Go using the built-in GeneralUser GS SoundFont, a custom SF2 file, or `audio/synth` instruments, to WAV/AAC/MP3 or an in-memory `*audio.Sound`.
 - `stage3d` (optional module, `github.com/nsgo-dev/nsgo-stage/stage3d`) wraps Kiln (`github.com/nsgo-dev/kiln-app/apps/kiln/pkg/kiln`) to load `*.scene.yaml`, standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations before rendering and draw deterministic, transparent-background 3D frames into `motion.Composition.Draw` (with programmatic `Orbit` or `kiln.Camera` control).
 
@@ -24,7 +24,7 @@ go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo-stage/audio
 
 Requirements:
 - Video rasterization uses NSGo's windowless canvas player and needs macOS, Windows, or Linux with desktop graphics libraries.
-- Encoding video (`motion.Video`), reading video clips (`motion.OpenClip`), decoding audio files (`audio.OpenSound`), or writing AAC/MP3 requires FFmpeg libraries loaded by `nsgo-media` (via `NSGO_MEDIA_FFMPEG` or Homebrew `brew install ffmpeg` on macOS). Pure-Go WAV (`audio.Audio` to `.wav`), GIF (`motion.GIF`), and PNG/JPEG (`motion.Images`, `motion.Still`) need no FFmpeg.
+- Encoding video (`motion.Video`), reading video clips (`motion.OpenClip`), decoding audio files (`audio.OpenSound`), or writing AAC/MP3 requires FFmpeg libraries loaded by `nsgo-media` (via `NSGO_MEDIA_FFMPEG` or Homebrew `brew install ffmpeg` on macOS). Pure-Go WAV (`audio.Audio` to `.wav`), GIF (`motion.GIF`), and PNG/JPEG (`motion.Image`, `motion.Images`, `motion.Still`) need no FFmpeg.
 
 ## Non-negotiable rules
 
@@ -43,9 +43,45 @@ When asked to make a video or music piece with NSGo Stage:
 
 1. **Lock the spec first**: aspect ratio, pixel dimensions, `Scale: 2`, `FPS` (typically `30` or `60`), tempo & bar count, palette, fonts, and languages.
 2. **Align scenes to musical bars**: pick a tempo whose bar duration divides cleanly into frames (e.g., 120 BPM in 4/4 = 2.0 s = 60 frames at 30 FPS). Size each `motion.Scene` so the midpoint of every `motion.Transition` lands on a bar line.
-3. **Verify key frames with `motion.Still` before rendering full video**: render 4–8 representative frames (opening cover, mid-scene peaks, transitions, ending) to PNGs and visually inspect them for layout, text wrapping, contrast, and margins before spending time on a full `motion.Video` render.
+3. **Verify key frames with `motion.Image` or `motion.Still` before rendering full video**: render 4–8 representative frames (opening cover, mid-scene peaks, transitions, ending) to PNGs and visually inspect them for layout, text wrapping, contrast, and margins before spending time on a full `motion.Video` render.
 4. **Cache static elements with `f.Picture`**: wrap unchanging cards, shadows, pills, icons, and text blocks in `f.Picture` so they rasterize once and composite on the GPU across frames and motion-blur samples.
 5. **Reuse one `*audio.Sound` across languages**: render the soundtrack once, then render each localized `motion.Composition` with the same `Sound`.
+
+## Single static screen (no video or audio)
+
+When asked to render a single static screen — such as a poster, cover, social/OG card, banner, thumbnail, slide, or UI showcase — skip `FPS`, `Frames`, `MotionBlur`, `audio`, and FFmpeg. Render directly with `motion.Image`:
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/nsgo-dev/nsgo-stage/motion"
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+func main() {
+	comp := motion.Composition{
+		Width: 1200, Height: 630, Scale: 2, // Draw in 600×315 points
+		Background: core.RGB(0x101418),
+		Draw: func(d *core.Drawing, f motion.Frame) {
+			w, h := float32(f.Size.Width), float32(f.Size.Height)
+			d.SetTextAlign(core.TextAlignCenter).
+				SetFillColor(core.RGB(0xffffff)).
+				FillText("Static Screen", w/2, h/2, core.Font{Size: 48, Weight: core.FontWeightBold})
+		},
+	}
+	if err := motion.Image(context.Background(), comp, "dist/screen.png", motion.Options{}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+- `motion.Image` treats a zero `Composition.Frames` as `1`, picks PNG or JPEG from the file extension (`.png`, `.jpg`, `.jpeg`), creates parent directories, and writes atomically.
+- All drawing and GPU features work identically on a single screen: `core.Drawing`, `motion.RegisterFont`, `f.BackdropBlur`, `f.Glass`, `f.Draw3D`, `stage3d`, and `Transparent: true` (in `.png`).
+- Visually inspect the rendered image right after generating it and iterate on margins, typography, contrast, and alignment before finishing.
 
 ## Minimal video + music skeleton
 

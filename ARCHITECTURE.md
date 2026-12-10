@@ -23,7 +23,7 @@ Paths without a module are under `motion/`.
 | `effects.go` | `Frame.BackdropBlur`, `Frame.Glass` and `Frame.Draw3D`: backdrop blur, Liquid Glass and 3D transforms |
 | `composite.go` | A frame's pictures and effects composited on a worker's GPU, with what is drawn around them rasterized in the boxes it covers |
 | `progress.go` | The progress bar a render draws on a terminal or a log |
-| `images.go` | Image sequences in PNG or JPEG, and writing a file whole or not at all |
+| `images.go` | Single static images and image sequences in PNG or JPEG, and writing a file whole or not at all |
 | `gif.go` | Animated GIFs through Go's `image/gif`, dithered to a palette |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |

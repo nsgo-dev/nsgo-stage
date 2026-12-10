@@ -2,22 +2,13 @@
 
 Battle-tested patterns from `examples/launch`, `examples/rain`, and `examples/hello`.
 
-## 1. Inspect key frames with `motion.Still` before full video renders
+## 1. Render static screens and inspect key frames with `motion.Image`
 
-Full video rendering takes much longer than checking single frames. Add a `-stills` flag (or helper test) that renders 4–8 representative frames to PNG and inspect them visually before running `motion.Video`:
+For standalone static screens (posters, covers, banners, OG cards, slides), omit `FPS` and `Frames` and call `motion.Image` directly. For videos, full rendering takes much longer than checking single frames — add a `-stills` flag (or helper test) that renders 4–8 representative frames to PNG and inspect them visually before running `motion.Video`:
 
 ```go
-func saveStill(comp motion.Composition, frame int, path string) error {
-	img, err := motion.Still(comp, frame, motion.Options{})
-	if err != nil {
-		return err
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return png.Encode(f, img)
+func saveStill(ctx context.Context, comp motion.Composition, frame int, path string) error {
+	return motion.Image(ctx, comp, path, motion.Options{From: frame})
 }
 ```
 

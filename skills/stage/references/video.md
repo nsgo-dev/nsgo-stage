@@ -174,7 +174,8 @@ All file writers write atomically (temporary file renamed on completion).
 - **Video:** `motion.Video(ctx, comp, "dist/out.mp4", opts)` — format picked by extension (`.mp4`, `.mov`, `.webm`).
   - `opts.Codec`: `motion.H264` (default for MP4/MOV), `motion.HEVC`, `motion.ProRes`, `motion.ProRes4444` (alpha), `motion.VP9` (default for WebM, supports alpha).
   - `opts.Bitrate` or `opts.Quality` (1–100), `opts.AudioBitrate`.
-- **Single key frame:** `img, err := motion.Still(comp, frameIndex, opts)` returns `*image.RGBA`.
+- **Single static screen / key frame file:** `motion.Image(ctx, comp, "dist/screen.png", opts)` — writes one frame atomically as `.png` or `.jpg`/`.jpeg` (`opts.Quality`, default `90`). Renders frame `opts.From` (default `0`), treats a zero `Composition.Frames` as `1` for static screens, and needs no FFmpeg.
+- **Single key frame in memory:** `img, err := motion.Still(comp, frameIndex, opts)` returns `*image.RGBA` (also treats zero `Composition.Frames` as `1`).
 - **Image sequence:** `motion.Images(ctx, comp, "frames/%04d.png", opts)` (`.png`, `.jpg`/`.jpeg` with `opts.Quality`).
 - **Animated GIF:** `motion.GIF(ctx, comp, "dist/out.gif", opts)` (`opts.Palette`, `opts.Plays`).
 - **Custom consumer:** `motion.Frames(ctx, comp, opts, func(index int, img *image.RGBA) error { ... })`.

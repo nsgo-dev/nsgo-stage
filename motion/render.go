@@ -199,9 +199,13 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 	return nil
 }
 
-// Still renders frame index of the composition.
+// Still renders frame index of the composition. A zero Composition.Frames
+// is treated as 1 for static screens.
 func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
-	opts.From, opts.To, opts.Progress = index, index+1, nil
+	if comp.Frames == 0 {
+		comp.Frames = 1
+	}
+	opts.From, opts.To, opts.Workers, opts.Progress = index, index+1, 1, nil
 	var out *image.RGBA
 	err := Frames(context.Background(), comp, opts, func(_ int, img *image.RGBA) error {
 		out = img
