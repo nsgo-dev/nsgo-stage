@@ -324,7 +324,8 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 			uint64(op.TextAlign)<<40 | uint64(op.TextBaseline)<<48 |
 			uint64(op.TextRendering)<<56
 		p1 := uint64(op.Color) | uint64(boolInt(op.CCW))<<32 |
-			uint64(boolInt(op.EvenOdd))<<33 | uint64(boolInt(op.Tinted))<<34
+			uint64(boolInt(op.EvenOdd))<<33 | uint64(boolInt(op.Tinted))<<34 |
+			uint64(op.ColorSpace)<<35
 		hb.u64(p0)
 		hb.u64(p1)
 		hb.f32(op.X)
@@ -390,11 +391,13 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 				hb.f32(float32(s.Rect.Origin.Y))
 				hb.f32(float32(s.Rect.Size.Width))
 				hb.f32(float32(s.Rect.Size.Height))
-				hb.f32(s.Transform.SCos)
-				hb.f32(s.Transform.SSin)
+				hb.f32(s.Transform.A)
+				hb.f32(s.Transform.B)
+				hb.f32(s.Transform.C)
+				hb.f32(s.Transform.D)
 				hb.f32(s.Transform.TX)
 				hb.f32(s.Transform.TY)
-				hb.f32(s.Alpha)
+				hb.u32(uint32(s.Color))
 			}
 		}
 		if op.Shader != (core.ShaderPaint{}) {
