@@ -1,8 +1,8 @@
-go 1.27.4
+go 1.27.5
 
 use (
+	./audio
 	./examples
 	./motion
-	./audio
 	./stage3d
 )
