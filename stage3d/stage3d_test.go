@@ -2,9 +2,12 @@ package stage3d_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -107,6 +110,46 @@ f 3 7 8 4
 f 4 8 5 1
 `
 
+const testSculptYAML = `version: 1
+name: test_blob
+resolution: 16
+materials:
+  - name: clay
+    color: "#c87a58"
+    roughness: 0.6
+primitives:
+  - shape: sphere
+    pos: [0, 0.5, 0]
+    radius: 0.45
+    material: clay
+`
+
+const testCADYAML = `version: 1
+name: test_block
+units: m
+params:
+  w: 0.6
+  h: 0.4
+parts:
+  - name: body
+    primitive: box
+    size: [w, h, 0.5]
+`
+
+const testAssemblyYAML = `version: 1
+name: hybrid_test
+parts:
+  - id: organic
+    sculpt: blob.sculpt.yaml
+  - id: plate
+    cad: block.cad.yaml
+    pos: [0, 0.5, 0]
+  - id: prop
+    model: cube.obj
+    pos: [1.2, 0, 0]
+    scale: [0.3, 0.3, 0.3]
+`
+
 func TestOpenFSAndCompositeTransparent(t *testing.T) {
 	fsys := fstest.MapFS{
 		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},
@@ -119,6 +162,13 @@ func TestOpenFSAndCompositeTransparent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sc.Close()
+
+	if sc.Kind() != kiln.AssetScene {
+		t.Errorf("Kind() = %q, want %q", sc.Kind(), kiln.AssetScene)
+	}
+	if dev := sc.Device(); dev.Device != kiln.DeviceGPU && dev.Device != kiln.DeviceCPU {
+		t.Errorf("unexpected DeviceInfo: %+v", dev)
+	}
 
 	bg := core.RGB(0x204080)
 	comp := motion.Composition{
@@ -163,6 +213,10 @@ func TestOpenModelFSAndOrbitDeterminism(t *testing.T) {
 	}
 	defer sc.Close()
 
+	if sc.Kind() != kiln.AssetModel {
+		t.Errorf("Kind() = %q, want %q", sc.Kind(), kiln.AssetModel)
+	}
+
 	f := motion.Frame{Index: 0, Exact: 0, Count: 30, FPS: 30}
 	optA := stage3d.DrawOptions{Orbit: &stage3d.Orbit{AzimuthDeg: 20, ElevationDeg: 18}}
 	optB := stage3d.DrawOptions{Orbit: &stage3d.Orbit{AzimuthDeg: 110, ElevationDeg: 35}}
@@ -186,6 +240,289 @@ func TestOpenModelFSAndOrbitDeterminism(t *testing.T) {
 	}
 	if bytes.Equal(imgA1.Pixels.Pix, imgB.Pixels.Pix) {
 		t.Fatal("different orbit angles produced identical pixels")
+	}
+}
+
+func TestOpenAllAssetFormats(t *testing.T) {
+	fsys := fstest.MapFS{
+		"box.scene.yaml":       {Data: []byte(testBoxSceneYAML)},
+		"cube.obj":             {Data: []byte(minimalCubeOBJ)},
+		"blob.sculpt.yaml":     {Data: []byte(testSculptYAML)},
+		"block.cad.yaml":       {Data: []byte(testCADYAML)},
+		"hybrid.assembly.yaml": {Data: []byte(testAssemblyYAML)},
+	}
+
+	cases := []struct {
+		name     string
+		path     string
+		wantKind kiln.AssetKind
+		opts     stage3d.Options
+	}{
+		{
+			name:     "scene",
+			path:     "box.scene.yaml",
+			wantKind: kiln.AssetScene,
+			opts:     stage3d.Options{Width: 48, Height: 48, StudioLighting: true},
+		},
+		{
+			name:     "obj_via_openfs",
+			path:     "cube.obj",
+			wantKind: kiln.AssetModel,
+			opts:     stage3d.Options{Width: 48, Height: 48, NormalizeSize: 1.5, StudioLighting: true},
+		},
+		{
+			name:     "sculpt_draft",
+			path:     "blob.sculpt.yaml",
+			wantKind: kiln.AssetSculpt,
+			opts:     stage3d.Options{Width: 48, Height: 48, Quality: kiln.QualityDraft, StudioLighting: true},
+		},
+		{
+			name:     "cad_with_params",
+			path:     "block.cad.yaml",
+			wantKind: kiln.AssetCAD,
+			opts: stage3d.Options{
+				Width:          48,
+				Height:         48,
+				Params:         map[string]float64{"w": 1.2, "h": 0.8},
+				StudioLighting: true,
+			},
+		},
+		{
+			name:     "assembly",
+			path:     "hybrid.assembly.yaml",
+			wantKind: kiln.AssetAssembly,
+			opts:     stage3d.Options{Width: 48, Height: 48, Quality: kiln.QualityDraft, StudioLighting: true},
+		},
+	}
+
+	f := motion.Frame{Index: 0, Count: 1, FPS: 30}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, err := stage3d.OpenFS(fsys, tc.path, tc.opts)
+			if err != nil {
+				t.Fatalf("OpenFS(%s): %v", tc.path, err)
+			}
+			defer sc.Close()
+
+			if sc.Kind() != tc.wantKind {
+				t.Errorf("Kind() = %q, want %q", sc.Kind(), tc.wantKind)
+			}
+			if len(sc.Dependencies()) == 0 {
+				t.Error("Dependencies() is empty")
+			}
+			img, err := sc.Image(f)
+			if err != nil {
+				t.Fatalf("Image: %v", err)
+			}
+			if !hasNonZeroAlpha(img.Pixels) {
+				t.Errorf("rendered %s has no visible opaque pixels", tc.path)
+			}
+		})
+	}
+
+	// Verify CAD Params actually affect geometry bounds.
+	scSmall, err := stage3d.OpenFS(fsys, "block.cad.yaml", stage3d.Options{
+		Width: 32, Height: 32,
+		Params: map[string]float64{"w": 0.4, "h": 0.4},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scSmall.Close()
+	scWide, err := stage3d.OpenFS(fsys, "block.cad.yaml", stage3d.Options{
+		Width: 32, Height: 32,
+		Params: map[string]float64{"w": 1.6, "h": 0.4},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scWide.Close()
+	bSmall, ok1, err1 := scSmall.Bounds("")
+	bWide, ok2, err2 := scWide.Bounds("")
+	if err1 != nil || err2 != nil || !ok1 || !ok2 {
+		t.Fatalf("Bounds: small=(%v,%v) wide=(%v,%v)", ok1, err1, ok2, err2)
+	}
+	if bWide.Max.X-bWide.Min.X <= bSmall.Max.X-bSmall.Min.X {
+		t.Errorf("wide CAD bounds X=%v not larger than small CAD bounds X=%v", bWide.Max.X-bWide.Min.X, bSmall.Max.X-bSmall.Min.X)
+	}
+}
+
+func TestOpenCacheDirAndContextCancel(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	sculptPath := filepath.Join(dir, "blob.sculpt.yaml")
+	if err := os.WriteFile(sculptPath, []byte(testSculptYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := stage3d.Options{
+		Width:          48,
+		Height:         48,
+		Quality:        kiln.QualityDraft,
+		CacheDir:       cacheDir,
+		Device:         kiln.DeviceCPU,
+		StudioLighting: true,
+	}
+
+	sc1, err := stage3d.Open(sculptPath, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc1.Close()
+	if sc1.CacheHit() {
+		t.Error("first build unexpectedly reported CacheHit() == true")
+	}
+
+	sc2, err := stage3d.Open(sculptPath, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc2.Close()
+	if !sc2.CacheHit() {
+		t.Error("second build with same CacheDir expected CacheHit() == true")
+	}
+
+	f := motion.Frame{Index: 0, Count: 1, FPS: 30}
+	img1, err := sc1.Image(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img2, err := sc2.Image(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(img1.Pixels.Pix, img2.Pixels.Pix) {
+		t.Error("cached build produced different pixels from fresh build")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := stage3d.OpenContext(ctx, sculptPath, opts); !errors.Is(err, context.Canceled) {
+		t.Errorf("OpenContext with cancelled context = %v, want context.Canceled", err)
+	}
+}
+
+func TestOpenBytes(t *testing.T) {
+	sc, err := stage3d.OpenBytes("inline.scene.yaml", []byte(testBoxSceneYAML), nil, stage3d.Options{
+		Width: 48, Height: 48, StudioLighting: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+
+	if sc.Kind() != kiln.AssetScene {
+		t.Errorf("Kind() = %q, want %q", sc.Kind(), kiln.AssetScene)
+	}
+	img, err := sc.Image(motion.Frame{Index: 0, Count: 1, FPS: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasNonZeroAlpha(img.Pixels) {
+		t.Error("OpenBytes rendered no visible pixels")
+	}
+}
+
+func TestOrbitOrthoFocalLengthAndView(t *testing.T) {
+	fsys := fstest.MapFS{
+		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},
+	}
+	sc, err := stage3d.OpenFS(fsys, "box.scene.yaml", stage3d.Options{
+		Width: 64, Height: 64, StudioLighting: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+
+	f := motion.Frame{Index: 0, Count: 1, FPS: 30}
+
+	ortho, err := sc.Image(f, stage3d.DrawOptions{
+		Orbit: &stage3d.Orbit{AzimuthDeg: 35, ElevationDeg: 25, Ortho: true},
+	})
+	if err != nil {
+		t.Fatalf("ortho orbit: %v", err)
+	}
+	if !hasNonZeroAlpha(ortho.Pixels) {
+		t.Error("ortho orbit rendered no visible pixels")
+	}
+
+	wide, err := sc.Image(f, stage3d.DrawOptions{
+		Orbit: &stage3d.Orbit{AzimuthDeg: 35, ElevationDeg: 20, Distance: 3.5, FocalLengthMM: 24},
+	})
+	if err != nil {
+		t.Fatalf("24mm orbit: %v", err)
+	}
+	tele, err := sc.Image(f, stage3d.DrawOptions{
+		Orbit: &stage3d.Orbit{AzimuthDeg: 35, ElevationDeg: 20, Distance: 3.5, FocalLengthMM: 85},
+	})
+	if err != nil {
+		t.Fatalf("85mm orbit: %v", err)
+	}
+	if bytes.Equal(wide.Pixels.Pix, tele.Pixels.Pix) {
+		t.Error("24mm and 85mm focal lengths produced identical pixels")
+	}
+
+	viewFront, err := sc.Image(f, stage3d.DrawOptions{View: kiln.ViewFront})
+	if err != nil {
+		t.Fatalf("ViewFront: %v", err)
+	}
+	viewIso, err := sc.Image(f, stage3d.DrawOptions{View: kiln.ViewIso})
+	if err != nil {
+		t.Fatalf("ViewIso: %v", err)
+	}
+	if !hasNonZeroAlpha(viewFront.Pixels) || !hasNonZeroAlpha(viewIso.Pixels) {
+		t.Error("preset views rendered no visible pixels")
+	}
+	if bytes.Equal(viewFront.Pixels.Pix, viewIso.Pixels.Pix) {
+		t.Error("ViewFront and ViewIso produced identical pixels")
+	}
+
+	if _, err := sc.Image(f, stage3d.DrawOptions{View: "invalid_view"}); err == nil {
+		t.Error("expected error for invalid View preset, got nil")
+	}
+}
+
+func TestRegionCropAndInspection(t *testing.T) {
+	fsys := fstest.MapFS{
+		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},
+	}
+	region := image.Rect(16, 16, 48, 48)
+	sc, err := stage3d.OpenFS(fsys, "box.scene.yaml", stage3d.Options{
+		Width:          64,
+		Height:         64,
+		Region:         region,
+		StudioLighting: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+
+	w, h := sc.Size()
+	if w != 32 || h != 32 {
+		t.Fatalf("Size() = %dx%d, want 32x32", w, h)
+	}
+	if len(sc.ObjectIDs()) == 0 {
+		t.Error("ObjectIDs() is empty")
+	}
+	if len(sc.CameraIDs()) == 0 {
+		t.Error("CameraIDs() is empty")
+	}
+
+	img, err := sc.Image(motion.Frame{Index: 0, Count: 1, FPS: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Pixels.Bounds().Dx() != 32 || img.Pixels.Bounds().Dy() != 32 {
+		t.Fatalf("cropped image bounds = %v, want 32x32", img.Pixels.Bounds())
+	}
+	if !sc.Visible("box") {
+		t.Error("expected box to be visible in center region")
+	}
+	st := sc.Stats()
+	if st.Width != 32 || st.Height != 32 || st.Triangles == 0 {
+		t.Errorf("unexpected Stats(): %+v", st)
 	}
 }
 
@@ -273,42 +610,42 @@ func TestHardwareParityWithSoftware(t *testing.T) {
 		{
 			name: "transparent_msaa1",
 			opts: stage3d.Options{Width: 64, Height: 64, MSAA: 1, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, MSAA: 1},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, MSAA: 1, Device: kiln.DeviceCPU},
 		},
 		{
 			name: "transparent_msaa4",
 			opts: stage3d.Options{Width: 64, Height: 64, MSAA: 4, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, MSAA: 4},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, MSAA: 4, Device: kiln.DeviceCPU},
 		},
 		{
 			name: "opaque_msaa1",
 			opts: stage3d.Options{Width: 64, Height: 64, Opaque: true, MSAA: 1, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: false, MSAA: 1},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: false, MSAA: 1, Device: kiln.DeviceCPU},
 		},
 		{
 			name: "opaque_ss2",
 			opts: stage3d.Options{Width: 48, Height: 48, Opaque: true, MSAA: 1, SS: 2, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 48, Height: 48, Transparent: false, MSAA: 1, SS: 2},
+			sess: kiln.SessionOptions{Width: 48, Height: 48, Transparent: false, MSAA: 1, SS: 2, Device: kiln.DeviceCPU},
 		},
 		{
 			name: "opaque_ss3",
 			opts: stage3d.Options{Width: 32, Height: 32, Opaque: true, MSAA: 1, SS: 3, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 32, Height: 32, Transparent: false, MSAA: 1, SS: 3},
+			sess: kiln.SessionOptions{Width: 32, Height: 32, Transparent: false, MSAA: 1, SS: 3, Device: kiln.DeviceCPU},
 		},
 		{
 			name: "opaque_fxaa",
 			opts: stage3d.Options{Width: 64, Height: 64, Opaque: true, MSAA: 1, FXAA: kiln.FXAAOn, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: false, MSAA: 1, FXAA: kiln.FXAAOn},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: false, MSAA: 1, FXAA: kiln.FXAAOn, Device: kiln.DeviceCPU},
 		},
 		{
 			name: "transparent_ss2_fxaa",
 			opts: stage3d.Options{Width: 48, Height: 48, MSAA: 1, SS: 2, FXAA: kiln.FXAAOn, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 48, Height: 48, Transparent: true, MSAA: 1, SS: 2, FXAA: kiln.FXAAOn},
+			sess: kiln.SessionOptions{Width: 48, Height: 48, Transparent: true, MSAA: 1, SS: 2, FXAA: kiln.FXAAOn, Device: kiln.DeviceCPU},
 		},
 		{
 			name: "clay",
 			opts: stage3d.Options{Width: 64, Height: 64, Shading: kiln.ShadingClay, StudioLighting: true},
-			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, Shading: kiln.ShadingClay},
+			sess: kiln.SessionOptions{Width: 64, Height: 64, Transparent: true, Shading: kiln.ShadingClay, Device: kiln.DeviceCPU},
 		},
 	}
 
@@ -328,7 +665,7 @@ func TestHardwareParityWithSoftware(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Render the exact same scene via Kiln's software renderer.
+			// Render the exact same scene via Kiln's CPU software renderer.
 			ksc, _, err := kiln.LoadSceneFS(fsys, "box.scene.yaml", kiln.SceneOptions{StudioLighting: true})
 			if err != nil {
 				t.Fatal(err)
@@ -382,24 +719,73 @@ func TestFallbackLookdevShading(t *testing.T) {
 	fsys := fstest.MapFS{
 		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},
 	}
+	cases := []struct {
+		name string
+		opts stage3d.Options
+	}{
+		{
+			name: "matcap",
+			opts: stage3d.Options{Width: 48, Height: 48, Shading: kiln.ShadingMatcap, Matcap: kiln.MatcapClay},
+		},
+		{
+			name: "weights",
+			opts: stage3d.Options{Width: 48, Height: 48, Shading: kiln.ShadingWeights},
+		},
+		{
+			name: "falsecolor",
+			opts: stage3d.Options{Width: 48, Height: 48, Opaque: true, ToneMap: kiln.ToneMapFalseColor},
+		},
+		{
+			name: "depth_range",
+			opts: stage3d.Options{Width: 48, Height: 48, Shading: kiln.ShadingDepth, DepthNear: 1, DepthFar: 8},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, err := stage3d.OpenFS(fsys, "box.scene.yaml", tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sc.Close()
+
+			img, err := sc.Image(motion.Frame{Index: 0, Count: 1, FPS: 30})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if img.Pixels == nil || img.Pixels.Bounds().Dx() != 48 || img.Pixels.Bounds().Dy() != 48 {
+				t.Fatalf("unexpected image bounds: %v", img.Pixels)
+			}
+		})
+	}
+}
+
+func TestDeviceCPUSelection(t *testing.T) {
+	fsys := fstest.MapFS{
+		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},
+	}
 	sc, err := stage3d.OpenFS(fsys, "box.scene.yaml", stage3d.Options{
-		Width:   48,
-		Height:  48,
-		Shading: kiln.ShadingMatcap,
-		Matcap:  kiln.MatcapClay,
+		Width: 32, Height: 32, Device: kiln.DeviceCPU,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sc.Close()
 
-	img, err := sc.Image(motion.Frame{Index: 0, Count: 1, FPS: 30})
-	if err != nil {
-		t.Fatal(err)
+	if dev := sc.Device(); dev.Device != kiln.DeviceCPU || dev.Backend != "software" {
+		t.Fatalf("Device() = %+v, want cpu/software", dev)
 	}
-	if img.Pixels == nil || img.Pixels.Bounds().Dx() != 48 || img.Pixels.Bounds().Dy() != 48 {
-		t.Fatalf("unexpected image bounds: %v", img.Pixels)
+}
+
+func hasNonZeroAlpha(img *image.RGBA) bool {
+	if img == nil {
+		return false
 	}
+	for i := 3; i < len(img.Pix); i += 4 {
+		if img.Pix[i] > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func diffRGBA(a, b color.RGBA) int {
@@ -411,5 +797,3 @@ func diffRGBA(a, b color.RGBA) int {
 	}
 	return max(d(a.R, b.R), d(a.G, b.G), d(a.B, b.B), d(a.A, b.A))
 }
-
-var _ = image.Rect

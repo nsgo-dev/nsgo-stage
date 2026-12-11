@@ -9,7 +9,7 @@ NSGo Stage turns Go compositions into video (`motion`) and its sound (`audio`), 
 
 - `motion` draws each frame into an NSGo `core.Drawing` from a `motion.Frame`, then renders to MP4/MOV/WebM, PNG/JPEG sequences, a single PNG/JPEG screen (`motion.Image`), GIF, an in-memory `*image.RGBA` still (`motion.Still`), or an NSGo `Player` preview.
 - `audio` writes each bar of music into an `audio.Sheet` from an `audio.Bar`, rendered in pure Go using the built-in GeneralUser GS SoundFont, a custom SF2 file, or `audio/synth` instruments, to WAV/AAC/MP3 or an in-memory `*audio.Sound`.
-- `stage3d` (optional module, `github.com/nsgo-dev/nsgo-stage/stage3d`) wraps Kiln (`github.com/nsgo-dev/kiln-app/apps/kiln/pkg/kiln`) to load `*.scene.yaml`, standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations before rendering and draw deterministic, transparent-background 3D frames into `motion.Composition.Draw` (with programmatic `Orbit` or `kiln.Camera` control).
+- `stage3d` (optional module, `github.com/nsgo-dev/nsgo-stage/stage3d`) wraps Kiln (`github.com/nsgo-dev/kiln-app/apps/kiln/pkg/kiln` + `pkg/kiln/gpu`) to build and load any Kiln asset (`*.scene.yaml`, `*.sculpt.yaml`, `*.cad.yaml`, `*.assembly.yaml`, `.glb`, `.gltf`, `.obj`, `.stl`, or in-memory scene YAML via `OpenBytes`) with optional `QualityDraft`, `Params`/`Seed`, `CacheDir`, and `*.cutscene.yaml` animations before rendering, and draws deterministic, hardware-GPU-accelerated transparent-background 3D frames into `motion.Composition.Draw` (with perspective/orthographic `Orbit`, `FocalLengthMM`, standard `View` presets, `Region` cropping, `DeviceAuto`/`DeviceGPU`/`DeviceCPU`, or direct `kiln.Camera` control).
 
 ## Install and inspect source
 
