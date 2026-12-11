@@ -38,7 +38,7 @@ Paths without a module are under `motion/`.
 | `audio/synth` | The synthesizer's public parts and its instruments' models: hammered, plucked and bowed strings, winds, choirs and struck modes |
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
 | `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb, warmth filter and limiter, and the loop, timed and natural endings |
-| `stage3d` | Optional module wrapping [Kiln](https://github.com/nsgo-dev/kiln-app)'s public Go API (`pkg/kiln`) to render `*.scene.yaml`, standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations into `motion` frames with transparent backgrounds and programmatic camera orbits |
+| `stage3d` | Optional module wrapping [Kiln](https://github.com/nsgo-dev/kiln-app)'s public Go API (`pkg/kiln` and `pkg/kiln/gpu`) to build and render scenes (`*.scene.yaml`), procedural sculpt/CAD/assembly assets (`*.sculpt.yaml`, `*.cad.yaml`, `*.assembly.yaml`), standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations into `motion` frames |
 | `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece, a 3D showcase and the launch film |
 | `skills/stage` | Agent skill and references for creating videos and music with NSGo Stage |
 
@@ -51,7 +51,7 @@ Paths without a module are under `motion/`.
 - A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
 - A bar depends only on its `Bar`, as a frame does on its `Frame`. Bars are recorded once in order today, but a composition must not rely on that, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
 - Humanizing is applied to the recorded score with `Composition.Seed`, after every bar, so a bar's own randomness comes from `Bar.Rand` and the same composition always renders the same samples.
-- Import only NSGo's public packages and nsgo-media's public packages in `motion` and `audio`. Never import nsgo-game or an `internal` package of either there; headless 3D rendering lives in the separate `stage3d` module, which loads scenes through Kiln's public `pkg/kiln` API and renders them on NSGo's `gpu.HardwareRenderer` via `scenemodel.Renderer`, falling back to `kiln.Session` when no hardware GPU is available or a CPU-only lookdev mode is requested.
+- Import only NSGo's public packages and nsgo-media's public packages in `motion` and `audio`. Never import nsgo-game or an `internal` package of either there; headless 3D rendering lives in the separate `stage3d` module, which builds and renders assets solely through Kiln's public `pkg/kiln` and `pkg/kiln/gpu` APIs (using the hardware GPU by default and falling back to Kiln's CPU renderer when no hardware GPU is available or `DeviceCPU`/CPU lookdev modes are requested).
 - Never bind FFmpeg here. Encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
 - A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything.
