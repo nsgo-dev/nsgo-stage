@@ -402,7 +402,7 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 		}
 		if op.Shader != (core.ShaderPaint{}) {
 			hb.flush()
-			fmt.Fprintf(h, "%v", op.Shader)
+			op.Shader.WriteHash(h)
 		}
 	}
 	hb.flush()

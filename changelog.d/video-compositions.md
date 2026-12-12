@@ -8,4 +8,4 @@
 - Add captions from SRT, WebVTT or word timings, grouped into pages by count, duration or width. (#19 by @oneo-me)
 - Lay out text with the platform's text engine, with fonts added by `motion.RegisterFont`. (#13, #23 by @oneo-me)
 - Add `motion.MotionBlur` and `motion.ProgressBar`. (#1, #2, #18, #28 by @oneo-me)
-- Add `Frame.Picture` to composite unchanging drawings on the GPU, and rasterize frames in parallel, so renders run many times faster. (#24, #29, #30 by @oneo-me)
+- Add `Frame.Picture` to composite unchanging drawings, canvas shaders included, on the GPU, and rasterize frames in parallel, so renders run many times faster. (#24, #29, #30, #49 by @oneo-me)
