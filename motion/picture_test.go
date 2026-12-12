@@ -222,6 +222,38 @@ func TestPicturesByContent(t *testing.T) {
 	}
 }
 
+func TestPicturesOfShadersByContent(t *testing.T) {
+	needRenderer(t)
+	pics := newPictures(1, false)
+	const src = `package main
+
+var Level float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return vec4(0, Level, 0, 1)
+}
+`
+	prog, again := core.MustCompileShader(src), core.MustCompileShader(src)
+	add := func(p *core.ShaderProgram, level float64) core.ImageSource {
+		img, err := pics.add(10, 10, func(d *core.Drawing) {
+			d.DrawShader(p.Paint(core.Uniforms{"Level": level}), 0, 0, 10, 10)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	// A frame makes its paints anew, so pictures match them by content,
+	// never by their addresses.
+	a, b, c := add(prog, 0.5), add(again, 0.5), add(prog, 1)
+	if a.Version != b.Version {
+		t.Errorf("paints of the same source and uniforms made pictures %v and %v", a, b)
+	}
+	if a.Version == c.Version {
+		t.Errorf("another uniform made the same picture %v", a)
+	}
+}
+
 func TestPictureOutsideRender(t *testing.T) {
 	needRenderer(t)
 	src := Frame{}.Picture(3.5, 2, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 4, 2) })

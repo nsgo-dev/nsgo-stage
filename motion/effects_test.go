@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -472,5 +473,61 @@ func TestGlassAndBackdropBlurInsideTransition(t *testing.T) {
 	db := during.RGBAAt(130, 40)
 	if db.R < 220 || db.G < 220 || db.B < 220 {
 		t.Fatalf("backdrop blur during transition = %v, want bright parent backdrop", db)
+	}
+}
+
+// TestCanvasShader checks that NSGo canvas shaders render inside a frame,
+// under the drawing's transform, with uniforms a frame sets from its time.
+func TestCanvasShader(t *testing.T) {
+	needRenderer(t)
+	kage := core.MustCompileShader(`package main
+
+var Level float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return vec4(0, Level, 0, 1)
+}
+`)
+	wgsl, err := core.CompileWGSL(`fn shade(uv: vec2f) -> vec4f { return vec4f(uv.x, 0.0, 1.0, 1.0); }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp := Composition{
+		Width: 80, Height: 40, Frames: 5,
+		Background: core.RGB(0xff0000),
+		Draw: func(d *core.Drawing, f Frame) {
+			d.Save().Translate(10, 0)
+			d.DrawShader(kage.Paint(core.Uniforms{"Level": f.Progress()}), 0, 0, 20, 40)
+			d.Restore()
+			d.DrawShader(wgsl.Paint(nil), 40, 0, 40, 40)
+		},
+	}
+	var first, mid *image.RGBA
+	for _, i := range []int{0, 2, 2} {
+		img, err := Still(comp, i, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := at(img, 5, 20); c != (color.RGBA{255, 0, 0, 255}) {
+			t.Errorf("frame %d: outside = %v, want the red background", i, c)
+		}
+		switch {
+		case i == 0:
+			first = img
+		case mid == nil:
+			mid = img
+		case !slices.Equal(img.Pix, mid.Pix):
+			t.Error("frame 2 rendered twice differs")
+		}
+	}
+	if c := at(first, 20, 20); c != (color.RGBA{0, 0, 0, 255}) {
+		t.Errorf("frame 0: Kage = %v, want black", c)
+	}
+	if c := at(mid, 20, 20); c.R != 0 || !near8(c.G, 128) || c.B != 0 {
+		t.Errorf("frame 2: Kage = %v, want half green", c)
+	}
+	left, right := at(mid, 42, 20), at(mid, 77, 20)
+	if left.B != 255 || right.B != 255 || left.R >= 20 || right.R <= 235 {
+		t.Errorf("WGSL = %v to %v, want blue with red rising from 0 to 255", left, right)
 	}
 }

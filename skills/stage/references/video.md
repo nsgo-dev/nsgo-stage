@@ -127,6 +127,30 @@ f.Draw3D(d, card, x, y, 320, 200, motion.Draw3DOptions{
 })
 ```
 
+## Canvas Shaders
+
+NSGo's canvas shaders draw procedural fills (backgrounds, noise, light) inside a frame. Compile once, outside `Draw`:
+
+```go
+prog := core.MustCompileShader(`package main
+
+var Time float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	v := 0.5 + 0.5*sin(pos.x/20+Time)
+	return vec4(v, v, 1, 1) // premultiplied
+}
+`) // Kage (Go syntax); or core.CompileWGSL with fn shade(uv: vec2f) -> vec4f
+
+// Inside Draw:
+d.DrawShader(prog.Paint(core.Uniforms{"Time": f.Seconds()}), x, y, w, h)
+```
+
+- Pass time through uniforms from `Frame`: a WGSL program's `nsh.time` and `nsh.progress` read `0` in a render.
+- The rectangle follows `d`'s transform, clip and alpha, but rasterizes natively instead of on the GPU compositor, so large shaded areas render slower.
+- Inside `Frame.Picture`, a shader is cached by its source, uniforms and images: put shaders with steady uniforms there, and those that change every frame directly in `Draw`.
+- For effects between scenes, use `motion.ShaderTransition` instead.
+
 ## Text and Fonts
 
 - Frames use NSGo's `PlatformTextEngine` with geometric glyph precision (no pixel snapping jitter during motion).
