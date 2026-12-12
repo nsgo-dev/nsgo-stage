@@ -41,10 +41,10 @@ github.com/makiuchi-d/gozxing v0.1.1 h1:xxqijhoedi+/lZlhINteGbywIrewVdVv2wl9r5O9
 github.com/makiuchi-d/gozxing v0.1.1/go.mod h1:eRIHbOjX7QWxLIDJoQuMLhuXg9LAuw6znsUtRkNw9DU=
 github.com/modelcontextprotocol/go-sdk v1.9.1 h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI=
 github.com/modelcontextprotocol/go-sdk v1.9.1/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
-github.com/nsgo-dev/game v0.5.3 h1:uuwFjK5SgnHCVmBlZL+8dy0QGx0y4SCJGtt8qW+DB9s=
-github.com/nsgo-dev/game v0.5.3/go.mod h1:Oejiyb3cJTMLBeqVtoKjTf1Y42B8PxVExUV6ljhhPrc=
-github.com/nsgo-dev/kiln-app/apps/kiln v0.0.0-20261211160419-ab9239276df3 h1:DJNptnMtNzm9XH3o4/OiKo2gdKLA9/E/aE/GSe4UQUk=
-github.com/nsgo-dev/kiln-app/apps/kiln v0.0.0-20261211160419-ab9239276df3/go.mod h1:gTxsvIePoQq1lP0+s9hpwTq4of/KROG2W6m/3swBaFw=
+github.com/nsgo-dev/game v0.5.4-0.20261211221546-8d768db0bd8d h1:UPdV4PmXdj/TKT9jg/t6rx3AWdi0Pi6NGzqZVAM52IM=
+github.com/nsgo-dev/game v0.5.4-0.20261211221546-8d768db0bd8d/go.mod h1:oeO6UISNtUJk7ThlecztPGHWMuS25SO5UHEn+bu8XvU=
+github.com/nsgo-dev/kiln-app/apps/kiln v0.0.0-20261212042134-4d31c60fbc9e h1:ss3ej5j33EglTROadeg1iqh6VGU5PfaRBkIQHkYnhYI=
+github.com/nsgo-dev/kiln-app/apps/kiln v0.0.0-20261212042134-4d31c60fbc9e/go.mod h1:iXhGs0WEC3RyQ1XIU6KWtItS+dtRPNYtc4LN2Fl7Nq8=
 github.com/nsgo-dev/nsgo v0.6.0 h1:5Yins+aMqBAfI7XCwpuHEIJqXAaijKQ9fpfmUsVCpZg=
 github.com/nsgo-dev/nsgo v0.6.0/go.mod h1:UjrZlVCNQITmBbplBdn3MW2hMjW5Ye43NNdP6ZXR4m8=
 github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa h1:/6qWh8/VpUHqxEFL5vu/Kgkvu5j6QNCZS0zYZRADM8g=
