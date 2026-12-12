@@ -3,7 +3,7 @@ module github.com/nsgo-dev/nsgo-stage/stage3d
 go 1.27.5
 
 require (
-	github.com/nsgo-dev/kiln-app/apps/kiln v0.0.0-20261211160419-ab9239276df3
+	github.com/nsgo-dev/kiln-app/apps/kiln v0.0.0-20261212042134-4d31c60fbc9e
 	github.com/nsgo-dev/nsgo v0.6.0
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
 )
@@ -17,7 +17,7 @@ require (
 	github.com/hpinc/go3mf v0.24.2 // indirect
 	github.com/hschendel/stl v1.0.5 // indirect
 	github.com/makiuchi-d/gozxing v0.1.1 // indirect
-	github.com/nsgo-dev/game v0.5.3 // indirect
+	github.com/nsgo-dev/game v0.5.4-0.20261211221546-8d768db0bd8d // indirect
 	github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa // indirect
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0 // indirect
 	github.com/qmuntal/opc v0.7.10 // indirect
