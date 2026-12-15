@@ -242,11 +242,10 @@ type Score struct {
 	FadeOut        float64 // Optional fade-out duration in seconds.
 	TailSeconds    float64 // Optional release/reverb tail duration in seconds.
 	Length         float64 // Optional length in beats the natural ending lasts at least, before its tail.
-	MasterVolume   float64
 	Tracks         []*Track
 }
 
-// NewScore initializes a score with default 4/4 meter and unity master volume.
+// NewScore initializes a score with default 4/4 meter.
 func NewScore(title string, bpm float64, seed int64) *Score {
 	if bpm <= 0 {
 		bpm = DefaultBPM
@@ -256,7 +255,6 @@ func NewScore(title string, bpm float64, seed int64) *Score {
 		Seed:          seed,
 		BPM:           bpm,
 		TimeSignature: DefaultTimeSignature(),
-		MasterVolume:  1.0,
 	}
 }
 
@@ -305,9 +303,6 @@ func (s *Score) Normalize() {
 	}
 	if !s.TimeSignature.Valid() {
 		s.TimeSignature = DefaultTimeSignature()
-	}
-	if s.MasterVolume < 0 {
-		s.MasterVolume = 0
 	}
 	if s.FadeIn < 0 {
 		s.FadeIn = 0
@@ -389,9 +384,6 @@ func (s *Score) Validate() error {
 	}
 	if s.Length < 0 || math.IsNaN(s.Length) || math.IsInf(s.Length, 0) {
 		return fmt.Errorf("invalid length: %v", s.Length)
-	}
-	if s.MasterVolume < 0 || math.IsNaN(s.MasterVolume) || math.IsInf(s.MasterVolume, 0) {
-		return fmt.Errorf("invalid master volume: %v", s.MasterVolume)
 	}
 	if s.Loop.Enabled && !s.Loop.Valid() {
 		return fmt.Errorf("invalid loop range: [%v, %v)", s.Loop.StartBeat, s.Loop.EndBeat)

@@ -53,8 +53,8 @@ type RenderOptions struct {
 	FadeIn         float64       // Optional fade-in override in seconds (> 0).
 	FadeOut        float64       // Optional fade-out override in seconds (> 0).
 	TailSeconds    float64       // Optional tail duration override in seconds (> 0).
-	Effects        EffectsConfig // Master bus reverb, warmth filter, and limiter settings.
-	DisableEffects bool          // Bypass master reverb and warmth filter (soft limiter still applies unless LimiterCeiling < 0).
+	Effects        EffectsConfig // Master bus reverb, warmth filter, and master settings.
+	DisableEffects bool          // Bypass master reverb and warmth filter (the master still applies unless Effects.NoMaster).
 }
 
 // DefaultRenderOptions returns standard high-quality rendering options.
@@ -105,13 +105,11 @@ type synthEngine struct {
 	seed         int64
 	maxPolyphony int
 	soundFont    *SoundFont
-	masterVolume float64
 	tracks       []trackState
 	voices       []voice
 	zoneScratch  []*SF2Zone
 	reverb       *StereoReverb
 	warmth       *WarmthFilter
-	limiter      *SoftLimiter
 }
 
 func newSynthEngine(s *score.Score, opts RenderOptions) *synthEngine {
@@ -134,7 +132,6 @@ func newSynthEngine(s *score.Score, opts RenderOptions) *synthEngine {
 		reverb = NewStereoReverb(sr, fx.ReverbRoomSize, fx.ReverbDamping, fx.ReverbWidth, fx.ReverbMix)
 		warmth = NewWarmthFilter(sr, fx.WarmthCutoffHz)
 	}
-	limiter := NewSoftLimiter(sr, fx.LimiterCeiling)
 
 	tracks := make([]trackState, len(s.Tracks))
 	for i, tr := range s.Tracks {
@@ -152,23 +149,16 @@ func newSynthEngine(s *score.Score, opts RenderOptions) *synthEngine {
 		}
 	}
 
-	masterVol := s.MasterVolume
-	if masterVol < 0 {
-		masterVol = 0
-	}
-
 	return &synthEngine{
 		sampleRate:   sr,
 		seed:         s.Seed,
 		maxPolyphony: maxPoly,
 		soundFont:    opts.SoundFont,
-		masterVolume: masterVol,
 		tracks:       tracks,
 		voices:       make([]voice, 0, maxPoly),
 		zoneScratch:  make([]*SF2Zone, 0, 8),
 		reverb:       reverb,
 		warmth:       warmth,
-		limiter:      limiter,
 	}
 }
 
@@ -321,56 +311,11 @@ func (e *synthEngine) pruneInactiveVoices() {
 	e.voices = e.voices[:n]
 }
 
-// renderSamplePreLimiter synthesizes one stereo sample through track mixing,
-// aux stereo reverb, warmth low-pass filter, and master volume, stopping just
-// before the soft limiter so seamless loop wrapping can sum linearly first.
-func (e *synthEngine) renderSamplePreLimiter() (float64, float64) {
-	var dryL, dryR float64
-	var wetInL, wetInR float64
-
-	alive := 0
-	for _, v := range e.voices {
-		if !v.active() {
-			continue
-		}
-		vl, vr := v.renderSample()
-		if v.active() {
-			e.voices[alive] = v
-			alive++
-		}
-
-		ts := &e.tracks[v.meta().trackIdx]
-		vol := ts.track.Volume
-		sl := vl * vol * ts.panL
-		sr := vr * vol * ts.panR
-		dryL += sl
-		dryR += sr
-
-		revSend := ts.track.ReverbSend
-		if zRev, ok := v.reverbSendOverride(); ok && zRev > revSend {
-			revSend = zRev
-		}
-		if revSend > 0 {
-			wetInL += sl * revSend
-			wetInR += sr * revSend
-		}
-	}
-	if alive < len(e.voices) {
-		clear(e.voices[alive:])
-		e.voices = e.voices[:alive]
-	}
-
-	wetL, wetR := e.reverb.Process(wetInL, wetInR)
-	mixL := (dryL + wetL) * e.masterVolume
-	mixR := (dryR + wetR) * e.masterVolume
-	return e.warmth.Process(mixL, mixR)
-}
-
 const renderBlockSize = 256
 
-// renderBlockPreLimiter synthesizes n <= renderBlockSize stereo samples into
-// outL/outR (pre-limiter) using block voice rendering.
-func (e *synthEngine) renderBlockPreLimiter(n int, outL, outR []float64) {
+// renderBlock synthesizes n <= renderBlockSize stereo samples into
+// outL/outR (before the master) using block voice rendering.
+func (e *synthEngine) renderBlock(n int, outL, outR []float64) {
 	var dryL, dryR, wetInL, wetInR [renderBlockSize]float64
 	dL, dR := dryL[:n], dryR[:n]
 	wL, wR := wetInL[:n], wetInR[:n]
@@ -416,10 +361,9 @@ func (e *synthEngine) renderBlockPreLimiter(n int, outL, outR []float64) {
 		e.voices = e.voices[:alive]
 	}
 
-	mv := e.masterVolume
 	for i := range n {
 		rl, rr := e.reverb.Process(wL[i], wR[i])
-		outL[i], outR[i] = e.warmth.Process((dL[i]+rl)*mv, (dR[i]+rr)*mv)
+		outL[i], outR[i] = e.warmth.Process(dL[i]+rl, dR[i]+rr)
 	}
 }
 
@@ -655,7 +599,7 @@ func renderSeamlessLoop(s *score.Score, tl *score.Timeline, opts RenderOptions, 
 		}
 	}
 
-	// Render body + tail linearly (pre-limiter) in float64 for clean wrap summation.
+	// Render body + tail linearly (before the master) in float64 for clean wrap summation.
 	body := make([]float64, loopFrames*2)
 	tail := make([]float64, tailFrames*2)
 
@@ -671,7 +615,7 @@ func renderSeamlessLoop(s *score.Score, tl *score.Timeline, opts RenderOptions, 
 			end = int(events[evIdx].sample)
 		}
 		n := end - f
-		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		eng.renderBlock(n, blkL[:n], blkR[:n])
 		for i := range n {
 			body[(f+i)*2] = blkL[i]
 			body[(f+i)*2+1] = blkR[i]
@@ -700,7 +644,7 @@ func renderSeamlessLoop(s *score.Score, tl *score.Timeline, opts RenderOptions, 
 			end = int(events[evIdx].sample) - loopFrames
 		}
 		n := end - f
-		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		eng.renderBlock(n, blkL[:n], blkR[:n])
 		for i := range n {
 			tail[(f+i)*2] = blkL[i]
 			tail[(f+i)*2+1] = blkR[i]
@@ -729,19 +673,11 @@ func renderSeamlessLoop(s *score.Score, tl *score.Timeline, opts RenderOptions, 
 		body[dst*2+1] += tail[f*2+1]
 	}
 
-	// Pre-roll the soft limiter over the end of the wrapped loop so its envelope state
-	// is continuous across the loop boundary (frame loopFrames-1 -> frame 0).
-	preRoll := min(loopFrames, sr/4) // up to 250 ms
-	for f := loopFrames - preRoll; f < loopFrames; f++ {
-		_, _ = eng.limiter.Process(body[f*2], body[f*2+1])
-	}
-
 	out := NewPCMBuffer(sr, loopFrames)
-	for f := 0; f < loopFrames; f++ {
-		l, r := eng.limiter.Process(body[f*2], body[f*2+1])
-		out.Samples[f*2] = float32(l)
-		out.Samples[f*2+1] = float32(r)
+	for i, v := range body {
+		out.Samples[i] = float32(v)
 	}
+	masterMix(out, opts, true)
 	return out, nil
 }
 
@@ -771,15 +707,15 @@ func renderTimedVideo(s *score.Score, tl *score.Timeline, opts RenderOptions, ta
 			end = int(events[evIdx].sample)
 		}
 		n := end - f
-		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		eng.renderBlock(n, blkL[:n], blkR[:n])
 		for i := range n {
 			g := fadeGain(f+i, totalFrames, fadeInFrames, fadeOutFrames)
-			l, r := eng.limiter.Process(blkL[i]*g, blkR[i]*g)
-			out.Samples[(f+i)*2] = float32(l)
-			out.Samples[(f+i)*2+1] = float32(r)
+			out.Samples[(f+i)*2] = float32(blkL[i] * g)
+			out.Samples[(f+i)*2+1] = float32(blkR[i] * g)
 		}
 		f = end
 	}
+	masterMix(out, opts, false)
 	return out, nil
 }
 
@@ -830,16 +766,26 @@ func renderNatural(s *score.Score, tl *score.Timeline, opts RenderOptions, tailS
 			end = int(contentEnd)
 		}
 		n := end - f
-		eng.renderBlockPreLimiter(n, blkL[:n], blkR[:n])
+		eng.renderBlock(n, blkL[:n], blkR[:n])
 		for i := range n {
 			g := fadeGain(f+i, totalFrames, fadeInFrames, fadeOutFrames)
-			l, r := eng.limiter.Process(blkL[i]*g, blkR[i]*g)
-			out.Samples[(f+i)*2] = float32(l)
-			out.Samples[(f+i)*2+1] = float32(r)
+			out.Samples[(f+i)*2] = float32(blkL[i] * g)
+			out.Samples[(f+i)*2+1] = float32(blkR[i] * g)
 		}
 		f = end
 	}
+	masterMix(out, opts, false)
 	return out, nil
+}
+
+// masterMix masters a rendered mix as opts set, around its seam when it
+// loops.
+func masterMix(buf *PCMBuffer, opts RenderOptions, loop bool) {
+	fx := opts.Effects.resolved()
+	if fx.NoMaster {
+		return
+	}
+	master(buf.Samples, buf.SampleRate, fx.Loudness, fx.Ceiling, loop)
 }
 
 func fadeGain(frame, totalFrames, fadeInFrames, fadeOutFrames int) float64 {

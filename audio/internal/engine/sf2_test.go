@@ -442,7 +442,7 @@ func TestSF2SamplerLoopPitchAndPan(t *testing.T) {
 			SoundFont:      sf,
 			TailSeconds:    0.3,
 			DisableEffects: true,
-			Effects:        EffectsConfig{LimiterCeiling: -1},
+			Effects:        EffectsConfig{NoMaster: true},
 		})
 		if err != nil {
 			t.Fatalf("Render failed: %v", err)
@@ -490,7 +490,7 @@ func TestSF2SamplerLoopPitchAndPan(t *testing.T) {
 		SoundFont:      sf,
 		TailSeconds:    0.5,
 		DisableEffects: true,
-		Effects:        EffectsConfig{LimiterCeiling: -1},
+		Effects:        EffectsConfig{NoMaster: true},
 	})
 	if err != nil {
 		t.Fatalf("Render loop-until-release failed: %v", err)

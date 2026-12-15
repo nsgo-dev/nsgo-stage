@@ -15,7 +15,7 @@ piano := &audio.Track{
     Pan:        0.08,  // -1 left to +1 right
     Reverb:     0.35,  // 0 to 1 hall reverb send
     Mute:       false,
-    Humanize:   audio.Humanize{Timing: 0.012, Length: 0.01, Velocity: 0.04, Roll: 0.02, Accent: 0.05},
+    Humanize:   audio.Humanize{Timing: 0.012, Length: 0.01, Velocity: 0.04, Roll: 0.02, Accent: 0.05, Lead: 0.02}, // Lead: melody plays ahead
 }
 
 comp := audio.Composition{
@@ -35,7 +35,8 @@ comp := audio.Composition{
     // 3. Natural ending: Bars + ringing notes + Tail (0 => 2.5s).
     // Tail:   3 * time.Second,
 
-    Volume:    1.0, // Master gain before soft limiter (0 => 1)
+    Loudness:  -16, // Integrated LUFS the mix is mastered to, true peaks under -1 dBTP (0 => -16; -20 under speech)
+    Phrasing:  audio.Phrasing{Bars: 4, Rubato: 0.04, Swell: 0.1}, // Push and broaden each phrase; louder mid-phrase (zero => off)
     Seed:      11,  // Deterministic Humanize & Synth seed
     SoundFont: nil, // Optional custom *audio.SoundFont
 }
@@ -80,7 +81,7 @@ Drum pitches for `audio.Drums`:
   - `Style`: `audio.Block`, `audio.Alberti`, `audio.Broken`, `audio.Arpeggio` (`Direction`: `audio.Up`/`Down`/`UpDown`/`DownUp`, `Octaves`), `audio.SustainedBass`.
   - `Step` (beats per note), `Velocity`, `Gate` (0–1), `BassOctave` (default 2), `Pedal` (`true` holds sustain and lifts `PedalGap` beats before chord end).
 - `s.Pedal(track, from, to)` — sustain pedal for a bar or phrase.
-- `s.Play(track, snd, beat, audio.PlayOptions{Volume, Start, End, Rate})` — trigger recorded audio or sound effects through the track's volume, pan, reverb, and master limiter.
+- `s.Play(track, snd, beat, audio.PlayOptions{Volume, Start, End, Rate})` — trigger recorded audio or sound effects through the track's volume, pan, reverb, and the master.
 - `s.Tempo(beat, bpm)` — change tempo from `beat` onward.
 
 ## Music Theory (`audio/theory`)
