@@ -8,7 +8,6 @@ package audio
 import (
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/audio/synth"
@@ -43,14 +42,46 @@ type Composition struct {
 	Tail time.Duration
 	// FadeIn and FadeOut fade the start and the end of the sound.
 	FadeIn, FadeOut time.Duration
-	// Volume multiplies the whole mix before its limiter; 0 plays at 1.
-	Volume float64
+	// Loudness is the integrated loudness in LUFS the mix is brought to,
+	// with a limiter holding its true peaks under -1 dBTP, so that every
+	// piece plays as loud however densely it is written: 0 is -16, near
+	// what streaming services play while leaving a piano's attacks
+	// unsquashed. Lower it, such as to -20, for music under speech;
+	// tracks' Volume only balance them against each other.
+	Loudness float64
+	// Phrasing shapes the whole piece in phrases, as a player would.
+	Phrasing Phrasing
 	// Seed seeds the tracks' Humanize, so the same seed plays the same.
 	Seed uint64
 	// SoundFont, when set, plays each track with its instrument's preset
 	// in it; tracks without one, or without a SoundFont, play built-in
 	// instruments.
 	SoundFont *SoundFont
+}
+
+// Phrasing shapes a piece in phrases of a few bars, as a player would
+// rather than at random: each phrase presses on and broadens into its
+// end, and swells toward its middle. Small values sound best, such as
+// 0.04 of Rubato and 0.1 of Swell.
+type Phrasing struct {
+	// Bars is each phrase's length, counted from the first bar; 0 is 4.
+	Bars int
+	// Rubato is how far the tempo moves through a phrase, as a fraction
+	// of it: faster through its first part, slowest at its end. Each
+	// phrase gives back the time it takes, so phrases start when they
+	// would without it, but the beats inside one move: a video that cuts
+	// on those beats should leave it 0.
+	Rubato float64
+	// Swell is how much louder a phrase's middle plays than its ends, as
+	// a fraction of each note's velocity.
+	Swell float64
+}
+
+func (p Phrasing) bars() int {
+	if p.Bars == 0 {
+		return 4
+	}
+	return p.Bars
 }
 
 // Meter is a time signature: Beats of 1/Unit notes in each bar.
@@ -162,6 +193,9 @@ type Humanize struct {
 	Timing, Length, Velocity float64
 	// Roll spreads the notes of a chord upward, this many beats apart.
 	Roll float64
+	// Lead plays every note this many beats early, as a melody sings
+	// ahead of its accompaniment, such as 0.02.
+	Lead float64
 	// Accent stresses each bar's downbeat and softens what falls between
 	// beats.
 	Accent float64
@@ -180,8 +214,14 @@ func (c Composition) Validate() error {
 		return errors.New("audio: composition has no Compose")
 	case c.Duration < 0 || c.Tail < 0 || c.FadeIn < 0 || c.FadeOut < 0:
 		return errors.New("audio: negative duration")
-	case c.Volume < 0 || math.IsNaN(c.Volume) || math.IsInf(c.Volume, 0):
-		return fmt.Errorf("audio: volume %v", c.Volume)
+	case c.Loudness != 0 && !(c.Loudness >= -60 && c.Loudness <= -6):
+		return fmt.Errorf("audio: loudness %v LUFS is not from -60 to -6", c.Loudness)
+	case c.Phrasing.Bars < 0:
+		return fmt.Errorf("audio: phrases of %d bars", c.Phrasing.Bars)
+	case !(c.Phrasing.Rubato >= 0 && c.Phrasing.Rubato < 0.5):
+		return fmt.Errorf("audio: rubato %v is not from 0 to 0.5", c.Phrasing.Rubato)
+	case !(c.Phrasing.Swell >= 0 && c.Phrasing.Swell < 1):
+		return fmt.Errorf("audio: swell %v is not from 0 to 1", c.Phrasing.Swell)
 	}
 	for i, t := range c.Tracks {
 		if t == nil {

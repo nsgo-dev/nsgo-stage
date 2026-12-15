@@ -108,7 +108,7 @@ func TestSustainPedalHoldAndRelease(t *testing.T) {
 			SampleRate:     44100,
 			TailSeconds:    1.0,
 			DisableEffects: true,
-			Effects:        EffectsConfig{LimiterCeiling: -1},
+			Effects:        EffectsConfig{NoMaster: true},
 		})
 		if err != nil {
 			t.Fatalf("Render pedal case failed: %v", err)
@@ -145,7 +145,7 @@ func TestTrackStereoPanningAndEffects(t *testing.T) {
 	bufLeft, err := Render(scPan, RenderOptions{
 		SampleRate:     44100,
 		DisableEffects: true,
-		Effects:        EffectsConfig{LimiterCeiling: -1},
+		Effects:        EffectsConfig{NoMaster: true},
 	})
 	if err != nil {
 		t.Fatalf("Render left pan failed: %v", err)
@@ -159,7 +159,7 @@ func TestTrackStereoPanningAndEffects(t *testing.T) {
 	bufRight, err := Render(scPan, RenderOptions{
 		SampleRate:     44100,
 		DisableEffects: true,
-		Effects:        EffectsConfig{LimiterCeiling: -1},
+		Effects:        EffectsConfig{NoMaster: true},
 	})
 	if err != nil {
 		t.Fatalf("Render right pan failed: %v", err)
@@ -216,24 +216,6 @@ func TestTrackStereoPanningAndEffects(t *testing.T) {
 	}
 	if highPow >= lowPow*0.05 {
 		t.Fatalf("warmth LPF did not attenuate 8 kHz relative to 200 Hz: highPow=%f lowPow=%f", highPow, lowPow)
-	}
-
-	// 4. Soft limiter prevents digital clipping under heavy polyphonic overload.
-	scHot := score.NewScore("overload", 120, 1)
-	scHot.MasterVolume = 4.5
-	trHot := scHot.AddTrack("piano", "piano", 0)
-	trHot.Volume = 2.0
-	trHot.AddChord(0, 2.0, []int{36, 43, 48, 52, 55, 60, 64, 67, 72, 76, 79, 84}, 1.0)
-
-	hotBuf, err := Render(scHot, RenderOptions{
-		SampleRate:   44100,
-		MaxPolyphony: 16,
-	})
-	if err != nil {
-		t.Fatalf("Render hot chord failed: %v", err)
-	}
-	if peak := hotBuf.Peak(); peak > 0.985 || peak < 0.85 {
-		t.Fatalf("soft limiter peak = %f, want tightly limited in [0.85, 0.985]", peak)
 	}
 }
 

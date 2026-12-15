@@ -28,7 +28,7 @@ var (
 	left = &audio.Track{Name: "left", Instrument: audio.Piano, Volume: 0.76, Pan: -0.14, Reverb: 0.38,
 		Humanize: audio.Humanize{Timing: 0.018, Length: 0.015, Velocity: 0.04, Roll: 0.025, Accent: 0.05}}
 	right = &audio.Track{Name: "right", Instrument: audio.Piano, Volume: 0.94, Pan: 0.12, Reverb: 0.42,
-		Humanize: audio.Humanize{Timing: 0.022, Length: 0.02, Velocity: 0.045, Roll: 0.032, Accent: 0.04}}
+		Humanize: audio.Humanize{Timing: 0.022, Length: 0.02, Velocity: 0.045, Roll: 0.032, Accent: 0.04, Lead: 0.02}}
 )
 
 // note is a melody note: a degree of the key in octave 5, its length in
@@ -93,8 +93,9 @@ func rain() audio.Composition {
 
 	return audio.Composition{
 		Tempo: 74, Bars: 20,
-		Tracks: []*audio.Track{left, right},
-		FadeIn: 150 * time.Millisecond, Tail: 3500 * time.Millisecond,
+		Tracks:   []*audio.Track{left, right},
+		Phrasing: audio.Phrasing{Rubato: 0.04, Swell: 0.1},
+		FadeIn:   150 * time.Millisecond, Tail: 3500 * time.Millisecond,
 		Compose: func(s *audio.Sheet, b audio.Bar) {
 			b.Sequence(0, 8, func(b audio.Bar) { section(s, b, chordsA, phrasesA, 0.54, 0.6) })
 			b.Sequence(8, 8, func(b audio.Bar) { section(s, b, chordsB, phrasesB, 0.6, 0.68) })

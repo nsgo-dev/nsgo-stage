@@ -1,6 +1,6 @@
 # Recipes & Pitfalls
 
-Battle-tested patterns from `examples/launch`, `examples/rain`, and `examples/hello`.
+Battle-tested patterns from `examples/launch`, `examples/rain`, `examples/lanterns`, `examples/kites`, `examples/neon`, and `examples/hello`.
 
 ## 1. Render static screens and inspect key frames with `motion.Image`
 
@@ -89,10 +89,13 @@ And stagger each scene's inner elements starting near `overlap/2` so they enter 
 ## 6. Musical arrangement tips that sound natural
 
 - **Always voice-lead chord progressions** with `theory.VoiceLeadProgression(chords, theory.Note("D3"), theory.Note("A4"))` before `Render`; unvoiced root-position triads sound blocky.
-- **Keep `Humanize` subtle:** `Timing: 0.006–0.02`, `Velocity: 0.04–0.06`, `Roll: 0.02–0.03` on piano chords, `Accent: 0.05–0.08` on rhythm tracks.
+- **Keep `Humanize` subtle:** `Timing: 0.006–0.02`, `Velocity: 0.04–0.06`, `Roll: 0.02–0.03` on piano chords, `Accent: 0.05–0.08` on rhythm tracks, `Lead: 0.015–0.03` on a melody.
+- **Phrase music by default:** `Phrasing{Rubato: 0.03–0.05, Swell: 0.08–0.12}` with `Bars` matching the melody's phrases; phrases keep their timing, but leave `Rubato` at 0 when video cuts land on beats inside a phrase, and for a groove, which keeps its tempo (see `examples/kites/main.go`).
+- **Balance tracks with `Volume`, not the whole piece:** the master brings every piece to `Loudness`, so lower that instead, such as to `-20` under a voice-over.
 - **Give each track its own pan and reverb:** keep bass and kick centered with low reverb (`0.1–0.16`), spread accompaniment slightly left/right (`Pan: -0.2` to `+0.25`), and give melody/bells more reverb (`0.35–0.5`).
 - **Mark scene changes aurally:** trigger a subtle `audio.BellTree` or high `audio.Glockenspiel` note on the bar line where a new scene enters.
-- **Split left and right hands on piano** into two tracks (slightly panned left/right, different volumes and `Humanize`) for a richer solo piano sound (see `examples/rain/main.go`).
+- **Split left and right hands on piano** into two tracks (slightly panned left/right, different volumes and `Humanize`) for a richer solo piano sound (see `examples/rain/main.go`); add harp, cello and a strings pad section by section for an ensemble that grows (see `examples/lanterns/main.go`).
+- **Build electronic sounds from `audio/synth` parts** rather than General MIDI synth presets: detuned `Osc` saws through a `LowPass` an envelope sweeps make supersaws, plucks and basses; strike pads on every beat with a slow attack to pump like a sidechained mix; leave `Humanize` and `Rubato` off; and hold the build back so the drop lands (see `examples/neon`).
 - **Use `s.Pedal` with a small gap** (`b.Beats - 0.08`) before chord changes so harmonies do not blur together.
 
 ## 7. Multi-language videos

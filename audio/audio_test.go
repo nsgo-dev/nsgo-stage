@@ -79,6 +79,56 @@ func TestRenderIsDeterministicAndAudible(t *testing.T) {
 	}
 }
 
+// rms returns the samples' root mean square.
+func rms(samples []float32) float64 {
+	var sum float64
+	for _, s := range samples {
+		sum += float64(s) * float64(s)
+	}
+	return math.Sqrt(sum / float64(max(1, len(samples))))
+}
+
+func TestLoudness(t *testing.T) {
+	loud, quiet := song(), song()
+	quiet.Loudness = -24
+	if got := 20 * math.Log10(rms(render(t, quiet))/rms(render(t, loud))); math.Abs(got-(-8)) > 1 {
+		t.Errorf("-24 LUFS plays %.2f dB from -16, want -8", got)
+	}
+	// Tracks' volumes balance them, but the piece plays as loud.
+	soft := song()
+	for _, tr := range soft.Tracks {
+		tr.Volume = 0.1
+	}
+	if got := 20 * math.Log10(rms(render(t, soft))/rms(render(t, loud))); math.Abs(got) > 1 {
+		t.Errorf("quieter tracks play %.2f dB from the same piece, want 0", got)
+	}
+	for _, l := range []float64{-3, -80} {
+		c := song()
+		c.Loudness = l
+		if c.Validate() == nil {
+			t.Errorf("loudness %v is valid", l)
+		}
+	}
+}
+
+func TestPhrasing(t *testing.T) {
+	plain := render(t, song())
+	c := song()
+	c.Phrasing = Phrasing{Bars: 2, Rubato: 0.05, Swell: 0.1}
+	c.Tracks[1].Humanize.Lead = 0.02
+	shaped := render(t, c)
+	if slices.Equal(plain, shaped) || !slices.Equal(shaped, render(t, c)) {
+		t.Fatal("phrasing played the same as none, or differently twice")
+	}
+	for _, p := range []Phrasing{{Bars: -1}, {Rubato: 0.6}, {Swell: -0.1}} {
+		c := song()
+		c.Phrasing = p
+		if c.Validate() == nil {
+			t.Errorf("phrasing %+v is valid", p)
+		}
+	}
+}
+
 func TestEndings(t *testing.T) {
 	loop := song()
 	loop.Loop = true

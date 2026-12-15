@@ -70,6 +70,7 @@ func Render(ctx context.Context, comp Composition) (*Sound, error) {
 	}
 	ro := engine.DefaultRenderOptions()
 	ro.SampleRate = SampleRate
+	ro.Effects.Loudness = comp.Loudness
 	if comp.SoundFont != nil {
 		ro.SoundFont = comp.SoundFont.sf
 	} else if ro.SoundFont, err = generalMIDI(); err != nil {
@@ -128,8 +129,14 @@ func (c Composition) score() (*score.Score, error) {
 	}
 	sc.TailSeconds = c.Tail.Seconds()
 	sc.FadeIn, sc.FadeOut = c.FadeIn.Seconds(), c.FadeOut.Seconds()
-	if c.Volume > 0 {
-		sc.MasterVolume = c.Volume
+
+	// Phrasing shapes what the bars wrote, before players vary it.
+	phrase := float64(c.Phrasing.bars()) * beats
+	for _, tr := range sc.Tracks {
+		score.SwellTrack(tr, phrase, end, c.Phrasing.Swell)
+	}
+	if err := sc.ApplyRubato(phrase, end, c.Phrasing.Rubato); err != nil {
+		return nil, fmt.Errorf("audio: %w", err)
 	}
 
 	rng := score.NewRNG(int64(c.Seed))
@@ -140,7 +147,7 @@ func (c Composition) score() (*score.Score, error) {
 		}
 		opts := score.HumanizeOptions{
 			TimingJitter: h.Timing, DurationJitter: h.Length, VelocityJitter: h.Velocity,
-			ChordRoll: h.Roll, BeatAccent: h.Accent, BeatsPerBar: beats,
+			ChordRoll: h.Roll, Lead: h.Lead, BeatAccent: h.Accent, BeatsPerBar: beats,
 		}
 		if c.Loop {
 			opts.MaxEnd = end

@@ -12,6 +12,7 @@ type HumanizeOptions struct {
 	DurationJitter float64 // Max random duration shift in beats (symmetric around 0).
 	VelocityJitter float64 // Max random velocity shift in [0, 1] scale.
 	ChordRoll      float64 // Upward roll spacing in beats between simultaneous chord tones.
+	Lead           float64 // Onset shift in beats every note plays early by, as a melody leads its accompaniment.
 	BeatAccent     float64 // Subtle metric velocity boost on bar downbeats (e.g., 0.06).
 	BeatsPerBar    float64 // Bar length in beats used with BeatAccent; <= 0 defaults to 4.
 	MinStart       float64 // Lower clamp for humanized note start beats (default 0).
@@ -24,7 +25,7 @@ const (
 )
 
 // HumanizeNotes returns a deterministically humanized copy of notes using rng.
-// If rng is nil, only deterministic chord roll and metric accents are applied.
+// If rng is nil, only deterministic lead, chord roll and metric accents are applied.
 func HumanizeNotes(notes []NoteEvent, rng *RNG, opts HumanizeOptions) []NoteEvent {
 	if len(notes) == 0 {
 		return nil
@@ -62,6 +63,7 @@ func HumanizeNotes(notes []NoteEvent, rng *RNG, opts HumanizeOptions) []NoteEven
 				}
 			}
 
+			timeOffset -= opts.Lead
 			if opts.ChordRoll > 0 && len(group) > 1 {
 				timeOffset += float64(k) * opts.ChordRoll
 			}

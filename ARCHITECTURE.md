@@ -32,14 +32,14 @@ Paths without a module are under `motion/`.
 | `audio/composition.go`, `audio/bar.go` | The audio `Composition`, its tracks and instruments, and `Bar`, the time a composition reads |
 | `audio/sheet.go`, `audio/accompaniment.go` | What a bar writes: notes, melodies, pedal, tempo and piano accompaniment patterns |
 | `audio/sound.go` | `Sound`: made, decoded through `mediafile` or rendered, played by a `Sheet`, and the waveforms and spectra frames draw from |
-| `audio/render.go` | Records every bar into a score, humanizes it and synthesizes it; WAV here, AAC and MP3 through `mediafile` |
+| `audio/render.go` | Records every bar into a score, phrases and humanizes it and synthesizes it; WAV here, AAC and MP3 through `mediafile` |
 | `audio/theory` | Notes, scales, chords, progressions and voice leading |
-| `audio/internal/score` | The event IR the synthesizer plays, the beat-to-sample timeline and humanizing |
+| `audio/internal/score` | The event IR the synthesizer plays, the beat-to-sample timeline, phrasing and humanizing |
 | `audio/synth` | The synthesizer's public parts and its instruments' models: hammered, plucked and bowed strings, winds, choirs and struck modes |
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
-| `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb, warmth filter and limiter, and the loop, timed and natural endings |
+| `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb and warmth filter, the master that brings a mix to a loudness under a true-peak ceiling, and the loop, timed and natural endings |
 | `stage3d` | Optional module wrapping [Kiln](https://github.com/nsgo-dev/kiln-app)'s public Go API (`pkg/kiln` and `pkg/kiln/gpu`) to build and render scenes (`*.scene.yaml`), procedural sculpt/CAD/assembly assets (`*.sculpt.yaml`, `*.cad.yaml`, `*.assembly.yaml`), standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations into `motion` frames |
-| `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece, a 3D showcase and the launch film |
+| `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece, a chamber piece, a bright band piece, an electronic dance piece, a 3D showcase and the launch film |
 | `skills/stage` | Agent skill and references for creating videos and music with NSGo Stage |
 
 ## Boundaries
@@ -50,7 +50,7 @@ Paths without a module are under `motion/`.
 - The sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
 - A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
 - A bar depends only on its `Bar`, as a frame does on its `Frame`. Bars are recorded once in order today, but a composition must not rely on that, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
-- Humanizing is applied to the recorded score with `Composition.Seed`, after every bar, so a bar's own randomness comes from `Bar.Rand` and the same composition always renders the same samples.
+- Phrasing and humanizing are applied to the recorded score, after every bar, humanizing with `Composition.Seed`, so a bar's own randomness comes from `Bar.Rand` and the same composition always renders the same samples. Phrasing shapes tempo and dynamics by a fixed curve, as a player does, rather than by chance.
 - Import only NSGo's public packages and nsgo-media's public packages in `motion` and `audio`. Never import nsgo-game or an `internal` package of either there; headless 3D rendering lives in the separate `stage3d` module, which builds and renders assets solely through Kiln's public `pkg/kiln` and `pkg/kiln/gpu` APIs (using the hardware GPU by default and falling back to Kiln's CPU renderer when no hardware GPU is available or `DeviceCPU`/CPU lookdev modes are requested).
 - Never bind FFmpeg here. Encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
@@ -82,9 +82,11 @@ With motion blur, each frame records several samples at fractional times before 
 
 **Sound.** A video's sound is rendered before the video, as an `audio.Sound`; `Video` writes each frame's share of it to the writer right after the frame, for the muxer to interleave. Frames draw waveforms and spectra from the sound's samples in memory, by their own time, never from a file.
 
-**Music.** `Render` calls `Compose` for each bar, each `Sheet` offsetting beats by the bar's start, and the tracks' events form a score. A sound a `Sheet` plays becomes a voice of its track, so it goes through the track's mix, the reverb and the limiter as notes do, and the natural ending waits for it.
+**Music.** `Render` calls `Compose` for each bar, each `Sheet` offsetting beats by the bar's start, and the tracks' events form a score. A sound a `Sheet` plays becomes a voice of its track, so it goes through the track's mix, the reverb and the master as notes do, and the natural ending waits for it.
 
-A loop renders exactly its bars, then synthesizes release and reverb past the end and adds them over the start, so the seam is silent of clicks. A `Duration` renders exactly that long and fades out; otherwise the sound lasts the bars, or longer when notes ring past them, plus the tail. A soft limiter keeps every mix within full scale.
+A loop renders exactly its bars, then synthesizes release and reverb past the end and adds them over the start, so the seam is silent of clicks. A `Duration` renders exactly that long and fades out; otherwise the sound lasts the bars, or longer when notes ring past them, plus the tail.
+
+The master works on the whole rendered sound, a loop around its seam: it measures its integrated loudness as BS.1770 does, brings it to `Composition.Loudness` and holds its true peaks under -1 dBTP with a look-ahead limiter, so that every piece plays as loud however densely it is written, and a peak is lowered before it arrives rather than clipped.
 
 **Preview.** `Player` draws the current frame into an NSGo `Canvas`, fitted to the canvas's box, its pictures rasterized as they are drawn. While it plays, it asks for display frames and picks the frame the elapsed time falls on, so preview speed does not depend on drawing speed.
 
@@ -96,4 +98,4 @@ Video tests check what `Video` gives its writer with a fake one, and encode real
 
 Picture tests compare composited frames with the same drawn directly, within what resampling moves at edges, and skip compositing without a hardware GPU; the launch film's `BenchmarkFilm` measures a whole render both ways.
 
-Audio tests check lengths, endings, determinism, played sounds and the loop seam on samples, and encode AAC and MP3 where FFmpeg loads. Review a real render by eye, and music by ear, before a release.
+Audio tests check lengths, endings, determinism, loudness, phrasing, played sounds and the loop seam on samples, and encode AAC and MP3 where FFmpeg loads. Review a real render by eye, and music by ear, before a release.

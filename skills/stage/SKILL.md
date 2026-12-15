@@ -13,7 +13,7 @@ NSGo Stage turns Go compositions into video (`motion`) and its sound (`audio`), 
 
 ## Install and inspect source
 
-NSGo Stage is early; pin the latest version and check the module source and `examples/` (`hello`, `rain`, `launch`) rather than guessing:
+NSGo Stage is early; pin the latest version and check the module source and `examples/` (`hello`, `rain`, `lanterns`, `kites`, `neon`, `launch`) rather than guessing:
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion@latest
@@ -106,7 +106,7 @@ func main() {
 	// 1. Compose and render audio (120 BPM, 4/4 => 2s per bar, 4 bars = 8s).
 	key, _ := theory.NewScale("D", theory.ScaleMajor)
 	piano := &audio.Track{Name: "piano", Instrument: audio.Piano, Reverb: 0.35,
-		Humanize: audio.Humanize{Timing: 0.012, Velocity: 0.04}}
+		Humanize: audio.Humanize{Timing: 0.012, Velocity: 0.04, Lead: 0.02}}
 	chords := []theory.Chord{
 		key.DiatonicChord(0, 3, false),
 		key.DiatonicChord(4, 3, false),
@@ -118,6 +118,8 @@ func main() {
 	sound, err := audio.Render(ctx, audio.Composition{
 		Tempo: 120, Bars: 4, Duration: 8 * time.Second, FadeOut: 800 * time.Millisecond,
 		Tracks: []*audio.Track{piano}, Seed: 1,
+		// Phrases breathe as a player's do; phrase starts keep their time.
+		Phrasing: audio.Phrasing{Rubato: 0.04, Swell: 0.1},
 		Compose: func(s *audio.Sheet, b audio.Bar) {
 			s.Accompany(piano, 0, b.Beats, chords[b.Index%len(chords)], audio.Pattern{
 				Style: audio.Broken, Velocity: 0.65, Pedal: true,
