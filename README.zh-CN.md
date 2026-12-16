@@ -125,6 +125,7 @@ func main() {
 - `go run ./hello`：一张标题卡，下面有一个渐强的和弦。
 - `go run ./rain`：一首分[段落](examples/rain/main.go)写成的视频钢琴配乐。
 - `go run ./lanterns`：一首钢琴、竖琴、大提琴和弦乐的[室内乐小品](examples/lanterns/main.go)，像演奏者一样按乐句起伏，在尾声渐慢。
+- `go run ./heartbreak`：一首 D 小调四段式[失恋主题乐曲](examples/heartbreak/main.go)，由钢琴、大提琴、中提琴、小提琴和慢弦乐演奏，从稀疏独白推向全编制爆发后再渐慢消散。
 - `go run ./kites`：一首[轻快跳跃的乐曲](examples/kites/main.go)，钢琴配一支小乐队，主题每回来一次乐队就多几件乐器，速度始终稳定。
 - `go run ./neon`：一首[电子舞曲](examples/neon/main.go)，用 [`audio/synth` 的零件搭的合成器](examples/neon/synths.go)和舞曲鼓组演奏，从前奏、铺垫到两次落拍。
 - `go run ./model3d`：用 `stage3d` 和 [Kiln](https://github.com/nsgo-dev/kiln-app) 无窗口渲染的 3D 场景，以透明背景叠加在渐变和液态玻璃卡片之上。
