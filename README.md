@@ -125,6 +125,7 @@ From `examples`, each renders into `dist/`:
 - `go run ./hello`: a title card with a chord swelling under it.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
 - `go run ./lanterns`: a [chamber piece](examples/lanterns/main.go) for piano, harp, cello and strings, phrased as players would and slowing into its coda.
+- `go run ./heartbreak`: a four-part [heartbreak piece](examples/heartbreak/main.go) in D minor for piano, cello, viola, violin and slow strings, rising from sparse solitude to a full-ensemble climax before fading out.
 - `go run ./kites`: a [bright, bouncing piece](examples/kites/main.go) for piano and a small band that grows each time the tune comes round, at a steady tempo.
 - `go run ./neon`: an [electronic dance piece](examples/neon/main.go) on [synthesizers built from `audio/synth`'s parts](examples/neon/synths.go) and the dance drum kit, from intro and build to two drops.
 - `go run ./model3d`: a headless 3D scene rendered via `stage3d` and [Kiln](https://github.com/nsgo-dev/kiln-app), composited with a transparent background over a gradient and Liquid Glass card.
