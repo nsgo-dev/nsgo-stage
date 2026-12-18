@@ -5,23 +5,15 @@ group: 指南
 order: 22
 ---
 
-`stage3d`（`github.com/nsgo-dev/nsgo-stage/stage3d`）是一个可选模块，封装了 [Kiln](https://github.com/nsgo-dev/kiln-app) 的公开 Go API（`pkg/kiln` 和 `pkg/kiln/gpu`），用于将确定性的 3D 场景和模型无窗口渲染到 `motion` 帧中。
+安装可选模块 `stage3d`，将 [Kiln](https://github.com/nsgo-dev/kiln-app) 的 3D 场景、程序化资产、模型和过场动画无窗口渲染到 `motion` 帧中：
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/stage3d
 ```
 
-## 支持的资产格式
+## 打开 3D 资产
 
-`stage3d` 支持从磁盘、`fs.FS`（如 `embed.FS`）或内存字节打开 Kiln 支持的所有资产：
-
-- **场景：** `*.scene.yaml`（可绑定 `*.cutscene.yaml` 过场动画）
-- **程序化资产：** `*.sculpt.yaml`、`*.cad.yaml`、`*.assembly.yaml`
-- **独立 3D 模型：** `.glb`、`.gltf`、`.obj`、`.stl`
-
-## 在渲染前打开场景
-
-在渲染前打开一次 `*stage3d.Scene`，结束后关闭（`defer sc.Close()`）。默认情况下，`stage3d` 使用硬件 GPU 渲染（无硬件 GPU 时自动回退到 Kiln 的 CPU 渲染器），并保留透明背景与天空 IBL 光照，可直接叠加在 2D 渐变、文字和液态玻璃之上：
+在渲染前打开一次 `*stage3d.Scene`，用完关闭。支持 `*.scene.yaml`（可绑 `*.cutscene.yaml`）、程序化 `*.sculpt.yaml` / `*.cad.yaml` / `*.assembly.yaml`，以及独立 `.glb`、`.gltf`、`.obj` 和 `.stl` 模型：
 
 ```go
 //go:embed *.yaml
@@ -41,27 +33,31 @@ if err != nil {
 defer sc.Close()
 ```
 
-加载入口：
-
 | 函数 | 用途 |
 | --- | --- |
 | `stage3d.Open(assetPath, opts)` / `OpenContext` | 从磁盘加载场景、程序化资产或模型 |
 | `stage3d.OpenFS(fsys, assetPath, opts)` / `OpenFSContext` | 从 `fs.FS`（如 `embed.FS`）加载 |
 | `stage3d.OpenBytes(scenePath, data, fsys, opts)` | 从内存中的场景 YAML 加载，可选 `fsys` 解析引用文件 |
-| `stage3d.OpenModel(modelPath, opts)` / `OpenModelFS` | 直接加载独立模型 |
+| `stage3d.OpenModel(modelPath, opts)` / `OpenModelFS` | 直接加载独立 3D 模型 |
 | `stage3d.New(sc, cs, opts, loop...)` | 包装已有的 `*kiln.Scene` 和 `*kiln.Cutscene` |
 
-常用 `stage3d.Options` 字段：
+默认情况下，`stage3d` 使用硬件 GPU 渲染（不可用时自动回退到 Kiln 的 CPU 渲染器），并保留透明背景与天空 IBL 光照。
 
-- **输出与画质：** `Width`、`Height`、`Opaque`（`false` 保留透明背景）、`Device`（`kiln.DeviceAuto`、`kiln.DeviceGPU` 或 `kiln.DeviceCPU`）、`MSAA`（`0`、`1`、`4`）、`SS`（`1..3`）、`FXAA`、`ShadowRes`、`FogShadowSamples`、`Region`（保持整帧投影的局部裁剪）。
-- **外观与光照：** `Shading`（`kiln.ShadingLit`、`clay`、`unlit`、`depth`、`normal`、`id`、`face-orientation`、`uv`、`matcap`、`ao`、`weights`）、`Matcap`、`ExposureSet`/`ExposureEV`、`ToneMap`、`Gamma`、`Camera`、`StudioLighting`、`Isolate`、`Hide`、`BakeProbes`、`ProbeCacheDir`。
-- **非场景资产摆台：** `NoCenter`、`NoGround`、`Floor`、`NormalizeSize`。
-- **程序化构建与缓存：** `Quality`（`kiln.QualityFull` 或 `kiln.QualityDraft`）、`Params`、`Seed`、`CacheDir`、`CacheMaxBytes`。
-- **过场动画：** `CutscenePath`、`CutsceneLoop`、`CutsceneFPS`。
+## 配置渲染与光照
+
+`stage3d.Options` 控制输出分辨率、渲染设备、外观、程序化构建与过场动画：
+
+| 分组 | 常用字段 |
+| --- | --- |
+| 输出与画质 | `Width`、`Height`、`Opaque`、`Device`（`kiln.DeviceAuto`、`DeviceGPU`、`DeviceCPU`）、`MSAA`（`0`、`1`、`4`）、`SS`（`1..3`）、`FXAA`、`ShadowRes`、`FogShadowSamples`、`Region` |
+| 外观与光照 | `Shading`（`kiln.ShadingLit`、`clay`、`unlit`、`depth`、`normal`、`id`、`face-orientation`、`uv`、`matcap`、`ao`、`weights`）、`Matcap`、`ExposureSet`/`ExposureEV`、`ToneMap`、`Gamma`、`Camera`、`StudioLighting`、`Isolate`、`Hide`、`BakeProbes`、`ProbeCacheDir` |
+| 非场景资产摆台 | `NoCenter`、`NoGround`、`Floor`、`NormalizeSize` |
+| 程序化构建与缓存 | `Quality`（`kiln.QualityFull` 或 `QualityDraft`）、`Params`、`Seed`、`CacheDir`、`CacheMaxBytes` |
+| 过场动画 | `CutscenePath`、`CutsceneLoop`、`CutsceneFPS` |
 
 ## 在 motion.Composition.Draw 中绘制
 
-在 `motion.Composition.Draw` 里调用 `sc.Draw`（若需要直接拿到 `core.ImageSource`，例如交给 `f.Draw3D`，则调用 `sc.Image`）。`stage3d` 会缓存最近一次渲染姿态，并按 `f` 确定性地驱动过场动画：
+在 `motion.Composition.Draw` 里调用 `sc.Draw`；需要直接拿到 `core.ImageSource`（例如交给 `f.Draw3D`）时调用 `sc.Image`：
 
 ```go
 Draw: func(d *core.Drawing, f motion.Frame) {
@@ -82,12 +78,12 @@ Draw: func(d *core.Drawing, f motion.Frame) {
 }
 ```
 
-`stage3d.DrawOptions` 中的相机优先级：
+`stage3d.DrawOptions` 按以下优先级选择相机：
 
 1. `Camera`（`*kiln.Camera`）：直接指定相机。
-2. `Orbit`（`*stage3d.Orbit`）：围绕 `Target`（或整个场景）的球面轨道相机，支持 `AzimuthDeg`、`ElevationDeg`、`Distance`（`0` 自动框选包围盒）、`FOVDeg`、`FocalLengthMM` 或 `Ortho`。
+2. `Orbit`（`*stage3d.Orbit`）：围绕 `Target`（或整个场景）的球面轨道相机，支持 `AzimuthDeg`、`ElevationDeg`、`Distance`、`FOVDeg`、`FocalLengthMM` 或 `Ortho`。
 3. `View`：标准视角预设（`"front"`、`"back"`、`"right"`、`"left"`、`"top"`、`"bottom"`、`"iso"`），框选 `Target` 或可见场景。
-4. 已绑定的过场动画相机（由 `Start` 和 `Loop` 控制播放偏移与循环）。
+4. 已绑定的过场动画相机，按 `Start` 偏移并在 `Loop` 为 true 时循环。
 5. 场景默认的活动相机。
 
-完整可运行的叠加示例见 [`examples/model3d`](examples.md)，它将 Kiln 3D 场景合成在 2D 渐变与液态玻璃卡片之上。
+完整可运行的 2D 渐变、液态玻璃与 3D 合成示例见 [`examples/model3d`](examples.md#运行视频与-3d-示例)。

@@ -30,4 +30,4 @@ Run the commands in [README Development](README.md#development) and format with 
 - Do not keep roadmap files; track planned work in GitHub Issues.
 - Repair documents you touch instead of only appending to them.
 - Keep documentation on the code branch and reconcile it during merges.
-- Keep `README.md` and `README.zh-CN.md` equivalent; everything else, including code comments, is English.
+- Keep `README.md` and `docs/readme/README.zh-CN.md` equivalent; everything else, including code comments, is English.

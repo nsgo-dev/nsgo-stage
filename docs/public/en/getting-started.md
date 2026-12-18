@@ -5,7 +5,7 @@ group: Get started
 order: 10
 ---
 
-Install the modules you need in your Go module:
+Add the modules you need to your Go project:
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion
@@ -13,24 +13,29 @@ go get github.com/nsgo-dev/nsgo-stage/audio
 go get github.com/nsgo-dev/nsgo-stage/stage3d # optional: headless 3D via Kiln
 ```
 
-## Platform and FFmpeg requirements
+## Check platform and FFmpeg requirements
 
-- **Video rasterization (`motion`)** uses NSGo's windowless canvas player and runs on macOS, Windows, and Linux with desktop graphics libraries.
-- **Video and compressed audio encoding** uses [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg shared libraries. They are required for `motion.Video` (`.mp4`, `.mov`, `.webm`), `motion.OpenClip`, `audio.OpenSound`, and writing `.m4a`/`.aac`/`.mp3`.
-- **No FFmpeg needed** for pure-Go WAV (`audio.Audio` to `.wav`), `audio.Render`, single PNG/JPEG screens (`motion.Image`), image sequences (`motion.Images`), in-memory stills (`motion.Still`), and animated GIFs (`motion.GIF`).
+Video rasterization uses NSGo's windowless canvas player on macOS, Windows, and Linux with desktop graphics libraries. FFmpeg shared libraries are loaded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media) only for video and compressed audio:
 
-When building an NSGo app, `nsgo build` bundles the FFmpeg libraries automatically. During development or when running standalone Go programs:
+| Output or input | Requires FFmpeg |
+| --- | --- |
+| `motion.Image`, `motion.Images`, `motion.Still`, `motion.GIF` | No |
+| `audio.Render`, `audio.Audio` (`.wav`) | No |
+| `motion.Video` (`.mp4`, `.mov`, `.webm`), `motion.OpenClip` | Yes |
+| `audio.OpenSound`, `audio.Audio` (`.m4a`, `.aac`, `.mp3`) | Yes |
 
-- **macOS:** install FFmpeg via Homebrew (`brew install ffmpeg`); `nsgo-media` locates Homebrew's libraries automatically.
-- **Any platform / custom path:** point `NSGO_MEDIA_FFMPEG` to the directory containing the FFmpeg shared libraries.
+In NSGo apps, `nsgo build` bundles FFmpeg automatically. For standalone Go programs during development:
+
+- On macOS, run `brew install ffmpeg`; `nsgo-media` finds Homebrew's libraries automatically.
+- On any platform or custom location, set `NSGO_MEDIA_FFMPEG` to the directory holding the FFmpeg shared libraries:
 
 ```sh
 export NSGO_MEDIA_FFMPEG=/path/to/ffmpeg/lib
 ```
 
-## Render your first video with music
+## Render a video with music
 
-This program composes a four-bar piano progression at 120 BPM (8 seconds) in `audio`, then renders a 30 FPS portrait MP4 in `motion` with the soundtrack attached:
+Compose a four-bar piano progression at 120 BPM (8 seconds) in `audio`, then render a 30 FPS portrait MP4 in `motion` with that soundtrack:
 
 ```go
 package main
@@ -116,17 +121,17 @@ func main() {
 }
 ```
 
-Run it:
+Run it from your module root:
 
 ```sh
 go run .
 ```
 
-`Width` and `Height` are output pixels while `Scale` is pixels per point (`0` means `1`). With `Width: 1080, Height: 1512, Scale: 2`, all drawing coordinates use `f.Size` (`540×756` points).
+`Width` and `Height` are output pixels; `Scale` is pixels per point (`0` means `1`). With `Scale: 2`, draw in `f.Size` (`540×756` points).
 
-## Render a single static screen or key frame
+## Render a static screen or key frame
 
-To render a poster, cover, social card, or inspect a single frame of a video without FFmpeg, call `motion.Image`:
+Call `motion.Image` to export a poster, cover, social card, or a single video frame without FFmpeg:
 
 ```go
 comp := motion.Composition{
@@ -146,11 +151,11 @@ if err := motion.Image(context.Background(), comp, "dist/card.png", motion.Optio
 }
 ```
 
-- `motion.Image` treats a zero `Composition.Frames` as `1`, picks PNG or JPEG from the file extension, creates parent directories, and writes atomically.
-- Pass `motion.Options{From: frameIndex}` to export any frame of a multi-frame video for quick visual inspection before running a full encode.
+- `motion.Image` treats zero `Frames` as `1`, picks PNG or JPEG from the path extension, creates parent directories, and writes atomically.
+- Set `motion.Options{From: frameIndex}` to inspect any frame of a multi-frame video before encoding the whole file.
 
 ## Next steps
 
-- Learn the full `motion` API in [Video and motion](video.md).
-- Explore instruments, music theory, and synthesis in [Audio and music](audio.md).
-- Add headless 3D assets with [Headless 3D](stage3d.md).
+- Learn the `motion` API in [Video and motion](video.md).
+- Explore instruments, theory, and synthesis in [Audio and music](audio.md).
+- Composite 3D scenes with [Headless 3D](stage3d.md).

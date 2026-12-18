@@ -4,7 +4,7 @@ description: What NSGo Stage renders, how its three Go modules fit together, and
 order: 1
 ---
 
-NSGo Stage renders programmatic videos, static screens, and their music in Go with [NSGo](https://nsgo.dev/), without opening a window. A video draws each frame from its time into a `core.Drawing`, and a piece of music writes each bar from its place into a `Sheet`.
+NSGo Stage renders videos, static screens, and music in Go with [NSGo](https://nsgo.dev/), without opening a window. A video draws each frame from its time into a `core.Drawing`, and a piece of music writes each bar from its place into a `Sheet`:
 
 ```go
 comp := motion.Composition{
@@ -22,29 +22,30 @@ comp := motion.Composition{
 
 ## Choose a module
 
-NSGo Stage is split into three Go modules so programs only link what they use:
+NSGo Stage ships three Go modules so programs link only what they import:
 
 | Module | Import | Purpose |
 | --- | --- | --- |
 | Motion | `github.com/nsgo-dev/nsgo-stage/motion` | Windowless 2D/GPU video, static screens, GIFs, transitions, effects, captions, and preview |
-| Audio | `github.com/nsgo-dev/nsgo-stage/audio` | Pure-Go musical scores, built-in GeneralUser GS instruments, `audio/theory`, `audio/synth`, and mastering |
+| Audio | `github.com/nsgo-dev/nsgo-stage/audio` | Pure-Go scores, built-in GeneralUser GS instruments, `audio/theory`, `audio/synth`, and mastering |
 | Headless 3D | `github.com/nsgo-dev/nsgo-stage/stage3d` | Optional headless 3D scenes, procedural assets, models, and cutscenes via [Kiln](https://github.com/nsgo-dev/kiln-app) |
 
-All sound lives in `audio`: music, sound effects, and recorded clips are written on `audio.Track`s and rendered into one `*audio.Sound`, which `motion.Composition.Sound` accepts. `motion` imports `audio`, never the other way around.
+All sound lives in `audio`. Render music, effects, and clips into one `*audio.Sound`, then pass it to `motion.Composition.Sound`.
 
 ## Core principles
 
-- **Deterministic frames and bars.** Every frame depends only on its `motion.Frame`, and every bar depends only on its `audio.Bar`. Never read `time.Now`, global randomness, or load files inside `Draw` or `Compose`.
-- **Pure-Go audio.** `audio` renders WAV and in-memory `*audio.Sound` in pure Go with no cgo; FFmpeg is needed only to decode audio files or encode AAC and MP3.
-- **Same code for stills and video.** Render a single PNG/JPEG screen, a key-frame still, a GIF, an image sequence, a video file, or an interactive NSGo `Player` preview from the same `motion.Composition`.
+- Keep every frame and bar deterministic: read time and randomness only from `motion.Frame` or `audio.Bar`, never from `time.Now` or global `rand`.
+- Load fonts, images, video clips, audio files, SoundFonts, and 3D scenes before rendering starts.
+- Render WAV and `*audio.Sound` in pure Go with no cgo; FFmpeg is needed only for video encoding, clip decoding, or AAC/MP3 audio.
+- Reuse one `motion.Composition` across single PNG/JPEG screens, image sequences, GIFs, video files, and interactive NSGo `Player` previews.
 
 ## Where to start
 
 1. [Get started](getting-started.md): install the modules, set up FFmpeg, and render your first video with music.
-2. [Video and motion](video.md): `Composition`, `Frame` timing, scenes and transitions, effects, shaders, captions, and outputs.
-3. [Audio and music](audio.md): tracks, GeneralUser GS instruments, `audio/theory`, `audio/synth`, mastering, and seamless loops.
+2. [Video and motion](video.md): draw deterministic frames, animate with springs and transitions, and export video or images.
+3. [Audio and music](audio.md): compose tracks, use built-in instruments or `audio/synth`, and master or loop audio.
 4. [Headless 3D](stage3d.md): composite Kiln 3D scenes, models, and cutscenes over 2D motion graphics.
 5. [Coding agent skill](agent-skill.md): teach coding agents NSGo Stage with `bunx skills add nsgo-dev/nsgo-stage`.
-6. [Examples](examples.md): run and study the eight example programs in the repository.
+6. [Examples](examples.md): run the eight example programs in the repository.
 
-The Go package references list every exported type and function: [motion](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion), [audio](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio), and [stage3d](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/stage3d).
+Every exported type and function is documented in the Go references for [motion](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion), [audio](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio), and [stage3d](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/stage3d).
