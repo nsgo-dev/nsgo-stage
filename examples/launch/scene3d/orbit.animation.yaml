@@ -1,29 +1,8 @@
 type: animation
 version: 1
-name: OrbitalRibbons
+name: StudioCubeMotion
 length: 4
 tracks:
-  - target: ring_cyan
-    property: rotY
-    keys: [{time: 0, value: 0}, {time: 4, value: 6.283185}]
-  - target: ring_violet
-    property: rotY
-    keys: [{time: 0, value: 0}, {time: 4, value: -6.283185}]
-  - target: ring_violet
-    property: rotX
-    keys: [{time: 0, value: 0}, {time: 2, value: 0.42}, {time: 4, value: 0}]
-  - target: ring_pink
-    property: rotY
-    keys: [{time: 0, value: 0}, {time: 4, value: 12.566371}]
-  - target: ring_pink
-    property: rotZ
-    keys: [{time: 0, value: 0}, {time: 2, value: -0.55}, {time: 4, value: 0}]
-  - target: core_group
+  - target: cube_lid
     property: y
-    keys: [{time: 0, value: -0.05}, {time: 1, value: 0.06}, {time: 2, value: -0.05}, {time: 3, value: 0.06}, {time: 4, value: -0.05}]
-  - target: core_halo
-    property: rotY
-    keys: [{time: 0, value: 0}, {time: 4, value: -6.283185}]
-  - target: satellites
-    property: rotY
-    keys: [{time: 0, value: 0}, {time: 4, value: 6.283185}]
+    keys: [{time: 0, value: 0.56}, {time: 1.5, value: 0.63}, {time: 2.5, value: 0.63}, {time: 4, value: 0.56}]
