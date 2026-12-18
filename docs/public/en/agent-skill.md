@@ -5,17 +5,15 @@ group: Guides
 order: 23
 ---
 
-NSGo Stage ships an agent skill in `skills/stage/` so coding agents learn its APIs, determinism rules, creative workflow, and production patterns without guessing.
-
-## Install the skill
+Install the NSGo Stage skill so coding agents learn its APIs, determinism rules, and creative workflow:
 
 ```sh
 bunx skills add nsgo-dev/nsgo-stage
 ```
 
-The skill includes `SKILL.md` and three reference guides (`video.md`, `audio.md`, `recipes.md`) covering `motion`, `audio`, `audio/theory`, `audio/synth`, `stage3d`, and common layout and arrangement patterns.
+The skill lives in `skills/stage/` and bundles `SKILL.md` with references for `motion`, `audio`, `audio/theory`, `audio/synth`, `stage3d`, and production recipes.
 
-## Prompt an agent
+## Prompt a coding agent
 
 Open your own project's workspace and give your coding agent a prompt like this:
 
@@ -26,21 +24,21 @@ Use NSGo Stage (github.com/nsgo-dev/nsgo-stage) as the tool to make a promotiona
 - Check a few key frames before rendering the whole video.
 ```
 
-For a standalone static screen (poster, OG card, banner, or slide), tell the agent to render a single image with `motion.Image` instead of a full video and soundtrack.
+For a single static screen (poster, OG card, banner, or slide), ask the agent to render one image with `motion.Image` instead of a full video and soundtrack.
 
-## Recommended workflow
+## Follow the creative workflow
 
-The skill guides agents through a repeatable five-step workflow:
+The skill guides agents through five steps:
 
-1. **Lock the spec first:** aspect ratio, pixel dimensions, `Scale: 2`, `FPS` (`30` or `60`), tempo and bar count, palette, fonts, and languages.
-2. **Align scene transitions to bar lines:** pick a tempo whose bar duration divides cleanly into frames (for example, 120 BPM in 4/4 = 2.0 s = 60 frames at 30 FPS) and size `motion.Series` scenes so each transition midpoint lands on a bar line.
-3. **Check key frames before full renders:** export 4–8 representative frames with `motion.Image` (`motion.Options{From: frame}`) or `motion.Still` and inspect layout, text wrapping, contrast, and margins before running `motion.Video`.
-4. **Cache static elements with `f.Picture`:** wrap unchanging cards, shadows, pills, icons, and text blocks so they rasterize once and composite fast on the GPU.
-5. **Reuse one `*audio.Sound` across languages:** render the soundtrack once with `audio.Render`, then render each localized `motion.Composition` with the same `Sound`.
+1. Lock the spec first: aspect ratio, pixel size, `Scale: 2`, `FPS`, tempo and bar count, palette, fonts, and languages.
+2. Align scene transitions to bar lines by picking a tempo whose bar duration divides cleanly into frames (such as 120 BPM in 4/4 = 60 frames at 30 FPS).
+3. Export 4–8 representative key frames with `motion.Image` (`motion.Options{From: frame}`) or `motion.Still` and inspect layout before running `motion.Video`.
+4. Cache unchanging cards, shadows, icons, and text blocks with `f.Picture` so they rasterize once and composite on the GPU.
+5. Render the soundtrack once with `audio.Render` and reuse the same `*audio.Sound` across every language version.
 
 ## Inspect the installed modules
 
-Because NSGo Stage is evolving, agents are instructed to pin the latest version and inspect the actual module source when checking details:
+Pin the latest module versions and inspect their local source directories when checking API details:
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion@latest

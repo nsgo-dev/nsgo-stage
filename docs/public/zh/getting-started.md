@@ -5,7 +5,7 @@ group: 入门
 order: 10
 ---
 
-在你的 Go 模块里安装需要的包：
+在你的 Go 项目里添加需要的模块：
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion
@@ -13,24 +13,29 @@ go get github.com/nsgo-dev/nsgo-stage/audio
 go get github.com/nsgo-dev/nsgo-stage/stage3d # 可选：通过 Kiln 无窗口渲染 3D
 ```
 
-## 平台与 FFmpeg 要求
+## 检查平台与 FFmpeg 要求
 
-- **视频光栅化（`motion`）** 使用 NSGo 的无窗口画布播放器，支持具备桌面图形库的 macOS、Windows 和 Linux。
-- **视频与压缩音频编码** 使用 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 加载的 FFmpeg 动态库。调用 `motion.Video`（`.mp4`、`.mov`、`.webm`）、`motion.OpenClip`、`audio.OpenSound` 以及写出 `.m4a`/`.aac`/`.mp3` 时需要它们。
-- **无需 FFmpeg** 即可使用纯 Go WAV（`audio.Audio` 输出 `.wav`）、`audio.Render`、单张 PNG/JPEG 画面（`motion.Image`）、图片序列（`motion.Images`）、内存静帧（`motion.Still`）以及动图 GIF（`motion.GIF`）。
+视频光栅化使用 NSGo 的无窗口画布播放器，支持具备桌面图形库的 macOS、Windows 和 Linux。仅在视频与压缩音频场景下通过 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 加载 FFmpeg 动态库：
 
-构建 NSGo 应用时，`nsgo build` 会自动打包 FFmpeg 库。开发阶段或运行独立 Go 程序时：
+| 输出或输入 | 是否需要 FFmpeg |
+| --- | --- |
+| `motion.Image`、`motion.Images`、`motion.Still`、`motion.GIF` | 否 |
+| `audio.Render`、`audio.Audio`（`.wav`） | 否 |
+| `motion.Video`（`.mp4`、`.mov`、`.webm`）、`motion.OpenClip` | 是 |
+| `audio.OpenSound`、`audio.Audio`（`.m4a`、`.aac`、`.mp3`） | 是 |
 
-- **macOS：** 通过 Homebrew 安装 FFmpeg（`brew install ffmpeg`），`nsgo-media` 会自动定位 Homebrew 的库。
-- **任意平台 / 自定义路径：** 将 `NSGO_MEDIA_FFMPEG` 指向存放 FFmpeg 动态库的目录。
+在 NSGo 应用中，`nsgo build` 会自动打包 FFmpeg。开发阶段运行独立 Go 程序时：
+
+- 在 macOS 上运行 `brew install ffmpeg`，`nsgo-media` 会自动定位 Homebrew 的库。
+- 在任意平台或自定义路径下，将 `NSGO_MEDIA_FFMPEG` 指向存放 FFmpeg 动态库的目录：
 
 ```sh
 export NSGO_MEDIA_FFMPEG=/path/to/ffmpeg/lib
 ```
 
-## 渲染第一个带配乐的视频
+## 渲染带配乐的视频
 
-下面的程序先用 `audio` 写一段 120 BPM 的四小节钢琴进行（8 秒），再用 `motion` 渲染带配乐的 30 FPS 竖版 MP4：
+先用 `audio` 编写一段 120 BPM 的四小节钢琴进行（8 秒），再用 `motion` 渲染带该配乐的 30 FPS 竖版 MP4：
 
 ```go
 package main
@@ -116,17 +121,17 @@ func main() {
 }
 ```
 
-运行程序：
+在模块根目录运行：
 
 ```sh
 go run .
 ```
 
-`Width` 和 `Height` 是输出像素尺寸，`Scale` 是每点对应的像素数（`0` 表示 `1`）。设置 `Width: 1080, Height: 1512, Scale: 2` 后，所有绘制坐标都使用 `f.Size`（`540×756` 点）。
+`Width` 和 `Height` 是输出像素尺寸，`Scale` 是每点像素数（`0` 表示 `1`）。设置 `Scale: 2` 后，所有绘制坐标使用 `f.Size`（`540×756` 点）。
 
-## 渲染单张静态画面或关键帧
+## 渲染静态画面或关键帧
 
-想渲染海报、封面、分享卡片，或在不依赖 FFmpeg 的情况下抽查视频单帧，直接调用 `motion.Image`：
+调用 `motion.Image` 可在不依赖 FFmpeg 的情况下导出海报、封面、分享卡片或视频单帧：
 
 ```go
 comp := motion.Composition{
@@ -146,11 +151,11 @@ if err := motion.Image(context.Background(), comp, "dist/card.png", motion.Optio
 }
 ```
 
-- `motion.Image` 会把零值 `Composition.Frames` 当作 `1`，按文件扩展名选择 PNG 或 JPEG，自动创建父目录并原子写入。
-- 传入 `motion.Options{From: frameIndex}` 可以导出多帧视频里的任意一帧，在完整编码前快速检查排版。
+- `motion.Image` 将零值 `Frames` 视为 `1`，按扩展名选择 PNG 或 JPEG，自动创建父目录并原子写入。
+- 设置 `motion.Options{From: frameIndex}` 可在整片编码前抽查多帧视频的任意一帧。
 
 ## 下一步
 
-- 在[视频与动效](video.md)里了解完整的 `motion` API。
-- 在[音频与音乐](audio.md)里了解乐器、乐理和合成器。
-- 在[无窗口 3D](stage3d.md)里叠加 Kiln 3D 资产。
+- 在[视频与动效](video.md)中了解 `motion` API。
+- 在[音频与音乐](audio.md)中了解乐器、乐理和合成器。
+- 在[无窗口 3D](stage3d.md)中合成 3D 场景。

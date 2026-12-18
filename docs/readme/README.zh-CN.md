@@ -1,26 +1,23 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/zh-dark.webp">
-    <img src=".github/banner/zh-light.webp" alt="NSGo Stage：用 Go 写视频，也写它的音乐" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/zh-dark.webp">
+    <img src="../../.github/banner/zh-light.webp" alt="NSGo Stage：用 Go 写视频，也写它的音乐" width="100%">
   </picture>
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <strong>简体中文</strong>
 </p>
 
 <p align="center">
-  <a href="https://nsgo.dev/zh/stage/"><img alt="官网" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-nsgo.dev%2Fzh%2Fstage-0969da"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion"><img alt="Go 文档" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo-stage/motion.svg"></a>
-  <a href="LICENSE"><img alt="许可证" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="许可证" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/oneo-me"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-oneo--me-181717?logo=github&logoColor=white"></a>
-  <a href="https://oneo.me"><img alt="博客" src="https://img.shields.io/badge/%E5%8D%9A%E5%AE%A2-oneo.me-0969da"></a>
-  <a href="https://x.com/oneo666"><img alt="X" src="https://img.shields.io/badge/X-%40oneo666-000000?logo=x&logoColor=white"></a>
-  <a href="https://github.com/sponsors/oneo-me"><img alt="GitHub 赞助" src="https://img.shields.io/badge/GitHub%20%E8%B5%9E%E5%8A%A9-ea4aaa?logo=githubsponsors&logoColor=white"></a>
+  <a href="https://nsgo.dev/zh/stage/"><img alt="官网" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-nsgo.dev%2Fzh%2Fstage-0969da"></a>
+  <a href="https://nsgo.dev/sponsors/"><img alt="赞助" src="https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9-nsgo.dev-ea4aaa?logo=githubsponsors&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -124,13 +121,13 @@ func main() {
 在 `examples` 目录下，每个示例都渲染到 `dist/`：
 
 - `go run ./hello`：一张标题卡，下面有一个渐强的和弦。
-- `go run ./rain`：一首分[段落](examples/rain/main.go)写成的视频钢琴配乐。
-- `go run ./lanterns`：一首钢琴、竖琴、大提琴和弦乐的[室内乐小品](examples/lanterns/main.go)，像演奏者一样按乐句起伏，在尾声渐慢。
-- `go run ./heartbreak`：一首 D 小调四段式[失恋主题乐曲](examples/heartbreak/main.go)，由钢琴、大提琴、中提琴、小提琴和慢弦乐演奏，从稀疏独白推向全编制爆发后再渐慢消散。
-- `go run ./kites`：一首[轻快跳跃的乐曲](examples/kites/main.go)，钢琴配一支小乐队，主题每回来一次乐队就多几件乐器，速度始终稳定。
-- `go run ./neon`：一首[电子舞曲](examples/neon/main.go)，用 [`audio/synth` 的零件搭的合成器](examples/neon/synths.go)和舞曲鼓组演奏，从前奏、铺垫到两次落拍。
+- `go run ./rain`：一首分[段落](../../examples/rain/main.go)写成的视频钢琴配乐。
+- `go run ./lanterns`：一首钢琴、竖琴、大提琴和弦乐的[室内乐小品](../../examples/lanterns/main.go)，像演奏者一样按乐句起伏，在尾声渐慢。
+- `go run ./heartbreak`：一首 D 小调四段式[失恋主题乐曲](../../examples/heartbreak/main.go)，由钢琴、大提琴、中提琴、小提琴和慢弦乐演奏，从稀疏独白推向全编制爆发后再渐慢消散。
+- `go run ./kites`：一首[轻快跳跃的乐曲](../../examples/kites/main.go)，钢琴配一支小乐队，主题每回来一次乐队就多几件乐器，速度始终稳定。
+- `go run ./neon`：一首[电子舞曲](../../examples/neon/main.go)，用 [`audio/synth` 的零件搭的合成器](../../examples/neon/synths.go)和舞曲鼓组演奏，从前奏、铺垫到两次落拍。
 - `go run ./model3d`：用 `stage3d` 和 [Kiln](https://github.com/nsgo-dev/kiln-app) 无窗口渲染的 3D 场景，以透明背景叠加在渐变和液态玻璃卡片之上。
-- `go run ./launch`：NSGo Stage 的首发宣传片，[七个场景](examples/launch/scenes.go)配上八件乐器演奏的[配乐](examples/launch/music.go)，按 [NSGo 语言目录](examples/launch/locales)的每种语言各出一个文件。
+- `go run ./launch`：NSGo Stage 的首发宣传片，[七个场景](../../examples/launch/scenes.go)配上八件乐器演奏的[配乐](../../examples/launch/music.go)，按 [NSGo 语言目录](../../examples/launch/locales)的每种语言各出一个文件。
 
 ## 开发
 
@@ -142,8 +139,8 @@ go test ./motion/... ./audio/... ./stage3d/... ./examples/...
 go vet ./motion/... ./audio/... ./stage3d/... ./examples/...
 ```
 
-视频测试不开窗口渲染帧，需要 macOS、Windows 或 Linux。改代码前读 [ARCHITECTURE.md](ARCHITECTURE.md)，和 Agent 协作前读 [AGENTS.md](AGENTS.md)。
+视频测试不开窗口渲染帧，需要 macOS、Windows 或 Linux。改代码前读 [ARCHITECTURE.md](../../ARCHITECTURE.md)，和 Agent 协作前读 [AGENTS.md](../../AGENTS.md)。
 
 ## 许可证
 
-Apache License 2.0，见 [LICENSE](LICENSE)。内置音色库是 S. Christian Collins 的 GeneralUser GS，可免费用于任何音乐创作，无论个人还是商业，适用[它自己的许可证](audio/internal/gm/LICENSE.txt)。
+Apache License 2.0，见 [LICENSE](../../LICENSE)。内置音色库是 S. Christian Collins 的 GeneralUser GS，可免费用于任何音乐创作，无论个人还是商业，适用[它自己的许可证](../../audio/internal/gm/LICENSE.txt)。
