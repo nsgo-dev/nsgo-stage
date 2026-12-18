@@ -1,6 +1,6 @@
 type: material
 version: 1
-name: PearlCore
-baseColor: '#f8f6ff'
-metallic: 0.30
-roughness: 0.10
+name: PearlMatte
+baseColor: '#f0eef8'
+metallic: 0.18
+roughness: 0.16

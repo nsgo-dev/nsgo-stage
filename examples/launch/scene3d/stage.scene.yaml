@@ -1,131 +1,155 @@
 version: 4
-name: StageOrbitalRibbons
+name: StageStudioCube
 environment:
   sky:
     kind: gradient
-  ambientIntensity: 0.62
+  ambientIntensity: 0.65
   tonemapping: aces
-  exposure: 1.08
+  exposure: 1.06
 layers:
   - name: main
     objects:
       - id: cam
         "y": 0.35
-        posZ: 4.1
+        posZ: 4.0
         camera:
           fov: 36
           current: true
 
       - id: sculpture
         children:
-          # Outer cyan ribbon ring with two accent beads.
-          - id: ring_cyan_tilt
-            rotX: 0.52
-            rotZ: -0.32
+          # Main pearl-white rounded studio cube body (1.42 x 1.08 x 1.42, corner radius 0.13).
+          # Inner spans: dx=1.16 (±0.58), dy=0.82 (±0.41), dz=1.16 (±0.58). Centered at y=-0.16.
+          - id: cube_body
+            "y": -0.16
             children:
-              - id: ring_cyan
-                children:
-                  - id: ring_cyan_mesh
-                    material: cyan.material.yaml
-                    csg: {op: union}
-                    children:
-                      - id: ring_cyan_s
-                        csg: {shape: torus, radius: 1.18, tubeRadius: 0.082, segments: 48, rings: 16}
-                  - id: cyan_bead_a
-                    x: 1.18
-                    scaleX: 0.22
-                    scaleY: 0.22
-                    scaleZ: 0.22
-                    mesh: sphere
-                    material: pearl.material.yaml
-                  - id: cyan_bead_b
-                    x: -1.18
-                    scaleX: 0.17
-                    scaleY: 0.17
-                    scaleZ: 0.17
-                    mesh: sphere
-                    material: gold.material.yaml
-
-          # Middle violet ribbon ring.
-          - id: ring_violet_tilt
-            rotX: -0.68
-            rotZ: 0.58
-            children:
-              - id: ring_violet
-                children:
-                  - id: ring_violet_mesh
-                    material: violet.material.yaml
-                    csg: {op: union}
-                    children:
-                      - id: ring_violet_s
-                        csg: {shape: torus, radius: 0.88, tubeRadius: 0.088, segments: 48, rings: 16}
-                  - id: violet_bead
-                    posZ: 0.88
-                    scaleX: 0.20
-                    scaleY: 0.20
-                    scaleZ: 0.20
-                    mesh: sphere
-                    material: pearl.material.yaml
-
-          # Inner pink ribbon ring.
-          - id: ring_pink_tilt
-            rotX: 1.12
-            rotZ: 0.88
-            children:
-              - id: ring_pink
-                children:
-                  - id: ring_pink_mesh
-                    material: pink.material.yaml
-                    csg: {op: union}
-                    children:
-                      - id: ring_pink_s
-                        csg: {shape: torus, radius: 0.58, tubeRadius: 0.080, segments: 44, rings: 16}
-
-          # Central pearl core with champagne-gold equatorial ring.
-          - id: core_group
-            children:
-              - id: core_gem
-                scaleX: 0.52
-                scaleY: 0.52
-                scaleZ: 0.52
-                mesh: sphere
+              - id: body_box_x
+                scaleX: 1.42
+                scaleY: 0.82
+                scaleZ: 1.16
+                mesh: box
                 material: pearl.material.yaml
-              - id: core_halo
-                rotX: 0.45
-                rotZ: -0.25
-                material: gold.material.yaml
-                csg: {op: union}
-                children:
-                  - id: core_halo_s
-                    csg: {shape: torus, radius: 0.36, tubeRadius: 0.024, segments: 40, rings: 12}
+              - id: body_box_y
+                scaleX: 1.16
+                scaleY: 1.08
+                scaleZ: 1.16
+                mesh: box
+                material: pearl.material.yaml
+              - id: body_box_z
+                scaleX: 1.16
+                scaleY: 0.82
+                scaleZ: 1.42
+                mesh: box
+                material: pearl.material.yaml
 
-          # Floating satellite orbs outside the rings.
-          - id: satellites
+              # 4 vertical edge cylinders (along Y, length 0.82, diameter 0.26).
+              - {id: be_y1, x: 0.58, posZ: 0.58, scaleX: 0.26, scaleY: 0.82, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_y2, x: -0.58, posZ: 0.58, scaleX: 0.26, scaleY: 0.82, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_y3, x: 0.58, posZ: -0.58, scaleX: 0.26, scaleY: 0.82, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_y4, x: -0.58, posZ: -0.58, scaleX: 0.26, scaleY: 0.82, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+
+              # 4 X-axis edge cylinders (rotZ: pi/2, length 1.16, diameter 0.26).
+              - {id: be_x1, "y": 0.41, posZ: 0.58, rotZ: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_x2, "y": -0.41, posZ: 0.58, rotZ: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_x3, "y": 0.41, posZ: -0.58, rotZ: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_x4, "y": -0.41, posZ: -0.58, rotZ: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+
+              # 4 Z-axis edge cylinders (rotX: pi/2, length 1.16, diameter 0.26).
+              - {id: be_z1, x: 0.58, "y": 0.41, rotX: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_z2, x: -0.58, "y": 0.41, rotX: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_z3, x: 0.58, "y": -0.41, rotX: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+              - {id: be_z4, x: -0.58, "y": -0.41, rotX: 1.570796, scaleX: 0.26, scaleY: 1.16, scaleZ: 0.26, mesh: cylinder, material: pearl.material.yaml}
+
+              # 8 corner spheres (diameter 0.26).
+              - {id: bc1, x: 0.58, "y": 0.41, posZ: 0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+              - {id: bc2, x: -0.58, "y": 0.41, posZ: 0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+              - {id: bc3, x: 0.58, "y": -0.41, posZ: 0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+              - {id: bc4, x: -0.58, "y": -0.41, posZ: 0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+              - {id: bc5, x: 0.58, "y": 0.41, posZ: -0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+              - {id: bc6, x: -0.58, "y": 0.41, posZ: -0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+              - {id: bc7, x: 0.58, "y": -0.41, posZ: -0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+              - {id: bc8, x: -0.58, "y": -0.41, posZ: -0.58, scaleX: 0.26, scaleY: 0.26, scaleZ: 0.26, mesh: sphere, material: pearl.material.yaml}
+
+              # Subtle Stage tri-color accent tiles embedded cleanly on the +Z and +X faces.
+              - {id: badge_z_pink, x: -0.26, "y": -0.02, posZ: 0.715, scaleX: 0.20, scaleY: 0.42, scaleZ: 0.035, mesh: box, material: pink.material.yaml}
+              - {id: badge_z_violet, x: 0.0, "y": -0.02, posZ: 0.715, scaleX: 0.20, scaleY: 0.54, scaleZ: 0.035, mesh: box, material: violet.material.yaml}
+              - {id: badge_z_cyan, x: 0.26, "y": -0.02, posZ: 0.715, scaleX: 0.20, scaleY: 0.34, scaleZ: 0.035, mesh: box, material: cyan.material.yaml}
+
+              - {id: badge_x_cyan, x: 0.715, "y": -0.02, posZ: -0.26, scaleX: 0.035, scaleY: 0.34, scaleZ: 0.20, mesh: box, material: cyan.material.yaml}
+              - {id: badge_x_violet, x: 0.715, "y": -0.02, posZ: 0.0, scaleX: 0.035, scaleY: 0.54, scaleZ: 0.20, mesh: box, material: violet.material.yaml}
+              - {id: badge_x_pink, x: 0.715, "y": -0.02, posZ: 0.26, scaleX: 0.035, scaleY: 0.42, scaleZ: 0.20, mesh: box, material: pink.material.yaml}
+
+              - {id: badge_nz_cyan, x: -0.26, "y": -0.02, posZ: -0.715, scaleX: 0.20, scaleY: 0.34, scaleZ: 0.035, mesh: box, material: cyan.material.yaml}
+              - {id: badge_nz_violet, x: 0.0, "y": -0.02, posZ: -0.715, scaleX: 0.20, scaleY: 0.54, scaleZ: 0.035, mesh: box, material: violet.material.yaml}
+              - {id: badge_nz_pink, x: 0.26, "y": -0.02, posZ: -0.715, scaleX: 0.20, scaleY: 0.42, scaleZ: 0.035, mesh: box, material: pink.material.yaml}
+
+              - {id: badge_nx_pink, x: -0.715, "y": -0.02, posZ: -0.26, scaleX: 0.035, scaleY: 0.42, scaleZ: 0.20, mesh: box, material: pink.material.yaml}
+              - {id: badge_nx_violet, x: -0.715, "y": -0.02, posZ: 0.0, scaleX: 0.035, scaleY: 0.54, scaleZ: 0.20, mesh: box, material: violet.material.yaml}
+              - {id: badge_nx_cyan, x: -0.715, "y": -0.02, posZ: 0.26, scaleX: 0.035, scaleY: 0.34, scaleZ: 0.20, mesh: box, material: cyan.material.yaml}
+
+          # Anodized luminous inner collar neatly recessed inside the architectural reveal gap.
+          - id: cube_core
+            "y": 0.41
             children:
-              - id: sat_pink
-                x: 1.24
-                "y": 0.36
-                posZ: 0.24
-                scaleX: 0.16
-                scaleY: 0.16
-                scaleZ: 0.16
-                mesh: sphere
-                material: pink.material.yaml
-              - id: sat_cyan
-                x: -1.18
-                "y": -0.34
-                posZ: 0.38
-                scaleX: 0.18
+              - id: core_collar
+                scaleX: 1.14
                 scaleY: 0.18
-                scaleZ: 0.18
-                mesh: sphere
-                material: cyan.material.yaml
-              - id: sat_violet
-                x: 0.20
-                "y": 1.04
-                posZ: -0.34
-                scaleX: 0.15
-                scaleY: 0.15
-                scaleZ: 0.15
-                mesh: sphere
+                scaleZ: 1.14
+                mesh: box
                 material: violet.material.yaml
+              - id: core_trim_gold
+                "y": 0.01
+                scaleX: 1.18
+                scaleY: 0.045
+                scaleZ: 1.18
+                mesh: box
+                material: gold.material.yaml
+
+          # Floating pearl-white rounded top lid (1.42 x 0.28 x 1.42, corner radius 0.12).
+          # Inner spans: dx=1.18 (±0.59), dy=0.04 (±0.02), dz=1.18 (±0.59).
+          - id: cube_lid
+            "y": 0.60
+            children:
+              - id: lid_box_x
+                scaleX: 1.42
+                scaleY: 0.04
+                scaleZ: 1.18
+                mesh: box
+                material: pearl.material.yaml
+              - id: lid_box_y
+                scaleX: 1.18
+                scaleY: 0.28
+                scaleZ: 1.18
+                mesh: box
+                material: pearl.material.yaml
+              - id: lid_box_z
+                scaleX: 1.18
+                scaleY: 0.04
+                scaleZ: 1.42
+                mesh: box
+                material: pearl.material.yaml
+
+              # 4 X-axis lid edge cylinders (diameter 0.24, length 1.18).
+              - {id: le_x1, "y": 0.02, posZ: 0.59, rotZ: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+              - {id: le_x2, "y": -0.02, posZ: 0.59, rotZ: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+              - {id: le_x3, "y": 0.02, posZ: -0.59, rotZ: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+              - {id: le_x4, "y": -0.02, posZ: -0.59, rotZ: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+
+              # 4 Z-axis lid edge cylinders (diameter 0.24, length 1.18).
+              - {id: le_z1, x: 0.59, "y": 0.02, rotX: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+              - {id: le_z2, x: -0.59, "y": 0.02, rotX: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+              - {id: le_z3, x: 0.59, "y": -0.02, rotX: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+              - {id: le_z4, x: -0.59, "y": -0.02, rotX: 1.570796, scaleX: 0.24, scaleY: 1.18, scaleZ: 0.24, mesh: cylinder, material: pearl.material.yaml}
+
+              # 4 lid corner spheres (diameter 0.24).
+              - {id: lc1, x: 0.59, "y": 0.02, posZ: 0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+              - {id: lc2, x: -0.59, "y": 0.02, posZ: 0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+              - {id: lc3, x: 0.59, "y": 0.02, posZ: -0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+              - {id: lc4, x: -0.59, "y": 0.02, posZ: -0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+              - {id: lc5, x: 0.59, "y": -0.02, posZ: 0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+              - {id: lc6, x: -0.59, "y": -0.02, posZ: 0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+              - {id: lc7, x: 0.59, "y": -0.02, posZ: -0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+              - {id: lc8, x: -0.59, "y": -0.02, posZ: -0.59, scaleX: 0.24, scaleY: 0.24, scaleZ: 0.24, mesh: sphere, material: pearl.material.yaml}
+
+              # Minimalist metallic accent dot on the clean pearl top face.
+              - {id: lid_inlay_ring, "y": 0.142, scaleX: 0.22, scaleY: 0.012, scaleZ: 0.22, mesh: cylinder, material: gold.material.yaml}

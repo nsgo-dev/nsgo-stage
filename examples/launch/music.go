@@ -18,24 +18,24 @@ const (
 )
 
 var (
-	musicBox = &audio.Track{Name: "music box", Instrument: audio.MusicBox, Volume: 0.6, Pan: 0.2, Reverb: 0.5,
+	musicBox = &audio.Track{Name: "music box", Instrument: audio.MusicBox, Volume: 0.54, Pan: 0.18, Reverb: 0.52,
 		Humanize: audio.Humanize{Timing: 0.006, Velocity: 0.04}}
-	piano = &audio.Track{Name: "piano", Instrument: audio.Piano, Volume: 0.85, Pan: 0.06, Reverb: 0.32,
+	piano = &audio.Track{Name: "piano", Instrument: audio.Piano, Volume: 0.85, Pan: 0.06, Reverb: 0.34,
 		Humanize: audio.Humanize{Timing: 0.008, Velocity: 0.05}}
-	keys = &audio.Track{Name: "piano chords", Instrument: audio.Piano, Volume: 0.5, Pan: -0.12, Reverb: 0.3,
+	keys = &audio.Track{Name: "piano chords", Instrument: audio.Piano, Volume: 0.50, Pan: -0.12, Reverb: 0.32,
 		Humanize: audio.Humanize{Timing: 0.008, Velocity: 0.06, Accent: 0.08}}
-	glock = &audio.Track{Name: "glockenspiel", Instrument: audio.Glockenspiel, Volume: 0.36, Pan: 0.28, Reverb: 0.5,
-		Humanize: audio.Humanize{Timing: 0.006, Velocity: 0.05}}
-	flute = &audio.Track{Name: "flute", Instrument: audio.Flute, Volume: 0.62, Pan: 0.16, Reverb: 0.42,
-		Humanize: audio.Humanize{Timing: 0.008, Velocity: 0.04}}
-	harp = &audio.Track{Name: "harp", Instrument: audio.Harp, Volume: 0.5, Pan: -0.26, Reverb: 0.42,
-		Humanize: audio.Humanize{Timing: 0.006, Velocity: 0.05}}
-	bowed = &audio.Track{Name: "strings", Instrument: audio.Strings, Volume: 0.4, Reverb: 0.45,
+	glock = &audio.Track{Name: "glockenspiel", Instrument: audio.Glockenspiel, Volume: 0.28, Pan: 0.26, Reverb: 0.54,
 		Humanize: audio.Humanize{Timing: 0.006, Velocity: 0.04}}
-	bass = &audio.Track{Name: "bass", Instrument: audio.Bass, Volume: 0.62, Reverb: 0.1,
+	flute = &audio.Track{Name: "flute", Instrument: audio.Flute, Volume: 0.62, Pan: 0.14, Reverb: 0.44,
+		Humanize: audio.Humanize{Timing: 0.008, Velocity: 0.04}}
+	harp = &audio.Track{Name: "harp", Instrument: audio.Harp, Volume: 0.52, Pan: -0.24, Reverb: 0.45,
+		Humanize: audio.Humanize{Timing: 0.006, Velocity: 0.05}}
+	bowed = &audio.Track{Name: "strings", Instrument: audio.Strings, Volume: 0.44, Reverb: 0.48,
+		Humanize: audio.Humanize{Timing: 0.006, Velocity: 0.04}}
+	bass = &audio.Track{Name: "bass", Instrument: audio.Bass, Volume: 0.64, Reverb: 0.1,
 		Humanize: audio.Humanize{Timing: 0.006, Velocity: 0.06, Accent: 0.06}}
-	drums = &audio.Track{Name: "drums", Instrument: audio.Drums, Volume: 0.5, Reverb: 0.16,
-		Humanize: audio.Humanize{Timing: 0.005, Velocity: 0.06}}
+	drums = &audio.Track{Name: "drums", Instrument: audio.Drums, Volume: 0.44, Reverb: 0.18,
+		Humanize: audio.Humanize{Timing: 0.005, Velocity: 0.05}}
 )
 
 // harmony is the chords of each bar, two to a bar as anime songs move:
@@ -134,8 +134,10 @@ func soundtrack(d time.Duration) audio.Composition {
 	return audio.Composition{
 		Tempo: tempo, Bars: bars,
 		Tracks:   []*audio.Track{musicBox, piano, keys, glock, flute, harp, bowed, bass, drums},
-		Duration: d, FadeIn: 30 * time.Millisecond, FadeOut: 1800 * time.Millisecond,
-		Seed: 11,
+		Duration: d, FadeIn: 40 * time.Millisecond, FadeOut: 1800 * time.Millisecond,
+		Loudness: -14,
+		Phrasing: audio.Phrasing{Swell: 0.12},
+		Seed:     11,
 		Compose: func(s *audio.Sheet, b audio.Bar) {
 			i := b.Index
 			harmony := mid[i]
@@ -158,16 +160,36 @@ func soundtrack(d time.Duration) audio.Composition {
 				}
 			}
 
-			// Harp arpeggios in sixteenths under the hook and the chorus.
-			if intro(i) || chorus(i) {
+			// Harp arpeggios in sixteenths under the hook, build, and chorus.
+			if intro(i) || build(i) || chorus(i) {
 				v := 0.5
-				if chorus(i) {
+				switch {
+				case build(i):
+					v = 0.34
+				case chorus(i):
 					v = 0.4
 				}
 				for k, c := range harmony {
 					s.Accompany(harp, float64(k)*half, half, c, audio.Pattern{
 						Style: audio.Arpeggio, Direction: audio.UpDown, Step: 0.25, Velocity: v, Gate: 1,
 					})
+				}
+			}
+
+			// Gentle music-box sparkle echoes and delicate rising glockenspiel
+			// chimes during the build so all eight instruments lift into the chorus.
+			if build(i) {
+				boxNotes := notes("E6", "B6", "G6", "A6")
+				glockNotes := notes("B6", "D7", "C#7", "E7")
+				if i == 7 {
+					boxNotes = notes("D6", "G6", "E6", "A6")
+					glockNotes = notes("D7", "F#7", "E7")
+				}
+				for k, n := range boxNotes {
+					s.Note(musicBox, 0.5+float64(k), 0.75, n, 0.42)
+				}
+				for k, n := range glockNotes {
+					s.Note(glock, float64(k), 0.9, n, 0.36+0.03*float64(k))
 				}
 			}
 
@@ -220,10 +242,10 @@ func soundtrack(d time.Duration) audio.Composition {
 
 			drumsFor(s, i)
 
-			// A glockenspiel sparkle before each new scene.
+			// A soft glockenspiel sparkle before each new scene.
 			if i%2 == 1 && i < bars-2 {
 				for k, n := range notes("A6", "D7", "F#7", "A7") {
-					s.Note(glock, 3.25+0.18*float64(k), 1, n, 0.4+0.06*float64(k))
+					s.Note(glock, 3.25+0.18*float64(k), 1, n, 0.28+0.04*float64(k))
 				}
 			}
 
@@ -249,51 +271,51 @@ func soundtrack(d time.Duration) audio.Composition {
 // chorus and a crash on the last chord.
 func drumsFor(s *audio.Sheet, i int) {
 	if i%2 == 0 && i < bars-1 {
-		s.Note(drums, 0, 2, audio.BellTree, 0.5)
+		s.Note(drums, 0, 2, audio.BellTree, 0.26)
 	}
 	switch {
 	case verse(i):
 		for e := 0.0; e < 4; e += 0.5 {
-			s.Note(drums, e, 0.25, audio.ClosedHiHat, 0.3+0.12*float64(int(e*2+1)%2))
+			s.Note(drums, e, 0.25, audio.ClosedHiHat, 0.24+0.09*float64(int(e*2+1)%2))
 		}
-		s.Note(drums, 0, 0.5, audio.Kick, 0.68)
-		s.Note(drums, 2.5, 0.5, audio.Kick, 0.55)
-		s.Note(drums, 1, 0.5, audio.SideStick, 0.45)
-		s.Note(drums, 3, 0.5, audio.SideStick, 0.45)
+		s.Note(drums, 0, 0.5, audio.Kick, 0.66)
+		s.Note(drums, 2.5, 0.5, audio.Kick, 0.54)
+		s.Note(drums, 1, 0.5, audio.SideStick, 0.42)
+		s.Note(drums, 3, 0.5, audio.SideStick, 0.42)
 	case i == 6:
 		for e := 0.0; e < 4; e++ {
-			s.Note(drums, e, 0.5, audio.Kick, 0.66)
-			s.Note(drums, e+0.5, 0.25, audio.OpenHiHat, 0.32)
+			s.Note(drums, e, 0.5, audio.Kick, 0.64)
+			s.Note(drums, e+0.5, 0.25, audio.OpenHiHat, 0.24)
 		}
-		s.Note(drums, 1, 0.5, audio.Snare, 0.5)
-		s.Note(drums, 3, 0.5, audio.Snare, 0.5)
+		s.Note(drums, 1, 0.5, audio.Snare, 0.46)
+		s.Note(drums, 3, 0.5, audio.Snare, 0.46)
 	case i == 7:
-		s.Note(drums, 0, 0.5, audio.Kick, 0.7)
-		s.Note(drums, 1, 0.5, audio.Snare, 0.5)
+		s.Note(drums, 0, 0.5, audio.Kick, 0.66)
+		s.Note(drums, 1, 0.5, audio.Snare, 0.46)
 		for k := range 8 {
-			s.Note(drums, 2+0.25*float64(k), 0.25, audio.Snare, 0.36+0.06*float64(k))
+			s.Note(drums, 2+0.25*float64(k), 0.25, audio.Snare, 0.28+0.045*float64(k))
 		}
 	case chorus(i):
 		if i == 8 {
-			s.Note(drums, 0, 2, audio.Crash, 0.66)
+			s.Note(drums, 0, 2, audio.Crash, 0.46)
 		}
 		for e := 0.0; e < 4; e += 0.5 {
 			hat := audio.ClosedHiHat
 			if e == 3.5 {
 				hat = audio.OpenHiHat
 			}
-			s.Note(drums, e, 0.25, hat, 0.32+0.12*float64(int(e*2+1)%2))
+			s.Note(drums, e, 0.25, hat, 0.24+0.09*float64(int(e*2+1)%2))
 		}
 		for _, k := range []float64{0, 1.5, 2.5} {
-			s.Note(drums, k, 0.5, audio.Kick, 0.74)
+			s.Note(drums, k, 0.5, audio.Kick, 0.72)
 		}
 		for _, k := range []float64{1, 3} {
-			s.Note(drums, k, 0.5, audio.Snare, 0.56)
-			s.Note(drums, k, 0.5, audio.Clap, 0.4)
+			s.Note(drums, k, 0.5, audio.Snare, 0.50)
+			s.Note(drums, k, 0.5, audio.Clap, 0.28)
 		}
 	case i == bars-1:
-		s.Note(drums, 0, 2, audio.Crash, 0.6)
-		s.Note(drums, 0, 1, audio.Kick, 0.7)
+		s.Note(drums, 0, 2, audio.Crash, 0.44)
+		s.Note(drums, 0, 1, audio.Kick, 0.66)
 	}
 }
 

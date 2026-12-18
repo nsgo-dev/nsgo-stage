@@ -7,12 +7,15 @@ package main
 import (
 	"context"
 	"embed"
+	"flag"
 	"fmt"
+	"image/png"
 	"io/fs"
 	"log"
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/audio"
@@ -33,8 +36,8 @@ func openStage3D() (*stage3d.Scene, error) {
 		return nil, err
 	}
 	return stage3d.OpenFS(sub, "stage.scene.yaml", stage3d.Options{
-		Width:          480,
-		Height:         480,
+		Width:          640,
+		Height:         640,
 		MSAA:           4,
 		StudioLighting: true,
 		CutscenePath:   "stage.cutscene.yaml",
@@ -48,14 +51,53 @@ const (
 	scale = 2
 )
 
+// stillFrames are representative key frames across all seven scenes for
+// visual QA (poster frame 0, then one settled frame inside each scene).
+var stillFrames = []struct {
+	name  string
+	index int
+}{
+	{"01-cover", 0},
+	{"02-frames", 185},
+	{"03-music", 310},
+	{"04-instruments", 425},
+	{"05-stage3d", 545},
+	{"06-features", 665},
+	{"07-ending", 865},
+}
+
 func main() {
+	langsFlag := flag.String("langs", "", "comma-separated subset of languages to render (default all)")
+	stillsDir := flag.String("stills", "", "optional directory to export key-frame PNGs for every scene")
+	flag.Parse()
+
 	dir := "dist"
-	if len(os.Args) > 1 {
-		dir = os.Args[1]
+	if flag.NArg() > 0 {
+		dir = flag.Arg(0)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		log.Fatal(err)
+
+	langs := locales.Catalog.Languages()
+	if *langsFlag != "" {
+		allowed := make(map[string]bool, len(langs))
+		for _, l := range langs {
+			allowed[l] = true
+		}
+		var picked []string
+		for _, raw := range strings.Split(*langsFlag, ",") {
+			l := strings.TrimSpace(raw)
+			if l == "" {
+				continue
+			}
+			if !allowed[l] {
+				log.Fatalf("unknown language %q (available: %s)", l, strings.Join(langs, ", "))
+			}
+			picked = append(picked, l)
+		}
+		if len(picked) > 0 {
+			langs = picked
+		}
 	}
+
 	sound, err := audio.Render(context.Background(), soundtrack(length()))
 	if err != nil {
 		log.Fatal(err)
@@ -65,7 +107,43 @@ func main() {
 		log.Fatal(err)
 	}
 	defer sc3d.Close()
-	for _, lang := range locales.Catalog.Languages() {
+
+	if *stillsDir != "" {
+		for _, lang := range langs {
+			outDir := filepath.Join(*stillsDir, lang)
+			if err := os.MkdirAll(outDir, 0o755); err != nil {
+				log.Fatal(err)
+			}
+			comp := film(sound, sc3d, locales.In(lang))
+			for _, sf := range stillFrames {
+				path := filepath.Join(outDir, sf.name+".png")
+				fmt.Println(path)
+				img, err := motion.Still(comp, sf.index, motion.Options{})
+				if err != nil {
+					log.Fatal(err)
+				}
+				f, err := os.Create(path)
+				if err != nil {
+					log.Fatal(err)
+				}
+				if err := png.Encode(f, img); err != nil {
+					f.Close()
+					log.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					log.Fatal(err)
+				}
+			}
+		}
+		if flag.NArg() == 0 {
+			return
+		}
+	}
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	for _, lang := range langs {
 		path := filepath.Join(dir, "launch-"+lang+".mp4")
 		fmt.Println(path)
 		err = motion.Video(context.Background(), film(sound, sc3d, locales.In(lang)), path, motion.Options{
@@ -110,7 +188,7 @@ const (
 // starts are the frames the scenes start on.
 var starts = []int{0, 110, 230, 350, 470, 590, 710}
 
-// series is the seven scenes joined by GPU-composited transitions.
+// series is the seven scenes joined by silky GPU-composited transitions.
 func series(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motion.Series {
 	in := func(scene func(*core.Drawing, motion.Frame, locales.Messages)) func(*core.Drawing, motion.Frame) {
 		return func(d *core.Drawing, f motion.Frame) { scene(d, f, say) }
@@ -126,11 +204,11 @@ func series(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motio
 	}
 	presents := []motion.Presentation{
 		motion.BlurFade(18),
+		motion.SoftWipe(motion.FromRight, 0.22),
+		motion.BlurFade(16),
 		motion.Cube(motion.FromRight),
-		motion.SoftWipe(motion.FromBottom, 0.2),
-		motion.Flip(motion.FromLeft),
-		motion.Doorway(),
-		motion.Iris(0.12),
+		motion.SoftWipe(motion.FromBottom, 0.22),
+		motion.BlurFade(20),
 	}
 	transitions := make([]motion.Transition, len(presents))
 	for i, present := range presents {
@@ -141,10 +219,10 @@ func series(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motio
 	return motion.Series{Scenes: scenes, Transitions: transitions}
 }
 
-// look is a scene's backdrop: a vertical gradient and two soft glows.
+// look is a scene's backdrop: a vertical gradient and three luminous radial glow clouds.
 type look struct {
 	top, bottom core.Color
-	glows       [2]glow
+	glows       [3]glow
 }
 
 // glow is a soft light at a fraction of the frame's size.
@@ -154,13 +232,48 @@ type glow struct {
 }
 
 var looks = []look{
-	{core.RGB(0xf8f6ff), core.RGB(0xfff0f6), [2]glow{{0.12, 0.16, 330, pinkSoft}, {0.92, 0.7, 360, violetSoft}}},
-	{core.RGB(0xf0f5ff), core.RGB(0xf5f0ff), [2]glow{{0.9, 0.12, 330, cyanSoft}, {0.08, 0.82, 360, violetSoft}}},
-	{core.RGB(0xfff3f7), core.RGB(0xfff6ee), [2]glow{{0.15, 0.1, 330, pinkSoft}, {0.88, 0.86, 360, core.RGB(0xffd2a8)}}},
-	{core.RGB(0xf4f1ff), core.RGB(0xecf7ff), [2]glow{{0.86, 0.2, 330, violetSoft}, {0.12, 0.84, 360, cyanSoft}}},
-	{core.RGB(0xf2efff), core.RGB(0xfceeff), [2]glow{{0.18, 0.34, 340, cyanSoft}, {0.84, 0.66, 360, pinkSoft}}},
-	{core.RGB(0xeffaf6), core.RGB(0xf2f4ff), [2]glow{{0.1, 0.24, 330, core.RGB(0xa6ebd6)}, {0.9, 0.86, 360, cyanSoft}}},
-	{core.RGB(0xfbfaff), core.RGB(0xf3f1fb), [2]glow{{0.5, 0.06, 360, violetSoft}, {0.5, 0.98, 380, pinkSoft}}},
+	// 1. Cover: luminous pearl with rose, violet, and airy cyan clouds.
+	{core.RGB(0xf9f6ff), core.RGB(0xfff1f7), [3]glow{
+		{0.10, 0.14, 340, pinkSoft},
+		{0.92, 0.62, 370, violetSoft},
+		{0.18, 0.88, 320, cyanSoft},
+	}},
+	// 2. Frames (Motion Studio): cool sky & indigo studio light.
+	{core.RGB(0xeef5ff), core.RGB(0xf4f0ff), [3]glow{
+		{0.88, 0.12, 350, cyanSoft},
+		{0.08, 0.78, 370, violetSoft},
+		{0.85, 0.88, 300, mintSoft},
+	}},
+	// 3. Music: warm coral rose & sunset peach over soft lavender.
+	{core.RGB(0xfff2f7), core.RGB(0xfff5ec), [3]glow{
+		{0.14, 0.12, 350, pinkSoft},
+		{0.88, 0.82, 370, amberSoft},
+		{0.86, 0.24, 310, violetSoft},
+	}},
+	// 4. Instruments: electric violet & crisp cyan console glow.
+	{core.RGB(0xf2efff), core.RGB(0xebf7ff), [3]glow{
+		{0.86, 0.18, 350, violetSoft},
+		{0.10, 0.80, 370, cyanSoft},
+		{0.78, 0.90, 310, mintSoft},
+	}},
+	// 5. Stage3D: sculpted lavender, icy cyan, and coral rim light.
+	{core.RGB(0xf0eeff), core.RGB(0xfceeff), [3]glow{
+		{0.16, 0.30, 360, cyanSoft},
+		{0.86, 0.64, 370, pinkSoft},
+		{0.50, 0.12, 320, violetSoft},
+	}},
+	// 6. Features: fresh mint & airy sky atmosphere.
+	{core.RGB(0xecfbf6), core.RGB(0xf1f4ff), [3]glow{
+		{0.12, 0.20, 350, mintSoft},
+		{0.90, 0.84, 370, cyanSoft},
+		{0.84, 0.18, 290, amberSoft},
+	}},
+	// 7. Ending: serene luminous pearl with balanced violet, rose, and cyan clouds.
+	{core.RGB(0xfaf8ff), core.RGB(0xf4f1fc), [3]glow{
+		{0.50, 0.08, 370, violetSoft},
+		{0.88, 0.84, 370, pinkSoft},
+		{0.12, 0.76, 330, cyanSoft},
+	}},
 }
 
 // noise moves the glows.
@@ -201,11 +314,11 @@ func backdrop(d *core.Drawing, f motion.Frame) {
 		d.Restore()
 	}
 	t := f.Seconds()
-	for j := range 2 {
+	for j := range 3 {
 		g, n := a.glows[j], b.glows[j]
-		x := lerp(g.x, n.x)*w + 24*noise.At2(t*0.25, float64(j))
-		y := lerp(g.y, n.y)*h + 24*noise.At2(float64(j)+5, t*0.25)
-		r := float32(lerp(g.r, n.r) * (1 + 0.04*math.Sin(t*1.3+float64(j))))
+		x := lerp(g.x, n.x)*w + 26*noise.At2(t*0.25, float64(j))
+		y := lerp(g.y, n.y)*h + 26*noise.At2(float64(j)+5, t*0.25)
+		r := float32(lerp(g.r, n.r) * (1 + 0.045*math.Sin(t*1.3+float64(j))))
 		glowAt(d, f, float32(x), float32(y), r, mix(g.color, n.color))
 	}
 }
@@ -217,7 +330,11 @@ const glowR = 400
 // a white glow tinted, so that one picture serves every color and size.
 func glowAt(d *core.Drawing, f motion.Frame, x, y, r float32, c core.Color) {
 	stops := func(c core.Color) []core.GradientStop {
-		return []core.GradientStop{{Offset: 0, Color: c.Faded(0.55)}, {Offset: 0.55, Color: c.Faded(0.22)}, {Offset: 1, Color: c.Faded(0)}}
+		return []core.GradientStop{
+			{Offset: 0, Color: c.Faded(0.62)},
+			{Offset: 0.52, Color: c.Faded(0.26)},
+			{Offset: 1, Color: c.Faded(0)},
+		}
 	}
 	if drawDirectly {
 		d.SetFillGradient(core.CanvasRadial(x, y, 0, x, y, r, stops(c)...)).FillRect(x-r, y-r, 2*r, 2*r)
