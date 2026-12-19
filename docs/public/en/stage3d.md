@@ -5,7 +5,7 @@ group: Guides
 order: 22
 ---
 
-Install the optional `stage3d` module to render [Kiln](https://github.com/nsgo-dev/kiln-app) 3D scenes, procedural assets, models, and cutscenes headlessly into `motion` frames:
+Install the optional `stage3d` module to render [Kiln](https://github.com/nsgo-dev/headless-kiln) 3D scenes, procedural assets, models, and cutscenes headlessly into `motion` frames:
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/stage3d

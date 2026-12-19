@@ -24,8 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/nsgo-dev/kiln-app/apps/kiln/pkg/kiln"
-	_ "github.com/nsgo-dev/kiln-app/apps/kiln/pkg/kiln/gpu"
+	"github.com/nsgo-dev/headless-kiln/apps/kiln/pkg/kiln"
+	_ "github.com/nsgo-dev/headless-kiln/apps/kiln/pkg/kiln/gpu"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
 )

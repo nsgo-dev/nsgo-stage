@@ -1,4 +1,4 @@
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa h1:/6qWh8/VpUHqxEFL5vu/Kgkvu5j6QNCZS0zYZRADM8g=
-github.com/nsgo-dev/nsgo-media v0.1.1-0.20261130123330-114e180a60fa/go.mod h1:+7Itl+jKl8TkY1A9nxzw0qAa/45EoexMES7G7ZsfP+4=
+github.com/nsgo-dev/nsgo-media v0.2.1-0.20261218154852-30751cf94ff5 h1:DqBkM093oIp2Q7+JMOg3VpSFySz9NrPgGdV+QgnGpig=
+github.com/nsgo-dev/nsgo-media v0.2.1-0.20261218154852-30751cf94ff5/go.mod h1:hlRVyPrt9sulTNmjmbbKG+9sT/5mxoVt80Z9/V1Ldl0=

@@ -28,7 +28,7 @@ NSGo Stage ships three Go modules so programs link only what they import:
 | --- | --- | --- |
 | Motion | `github.com/nsgo-dev/nsgo-stage/motion` | Windowless 2D/GPU video, static screens, GIFs, transitions, effects, captions, and preview |
 | Audio | `github.com/nsgo-dev/nsgo-stage/audio` | Pure-Go scores, built-in GeneralUser GS instruments, `audio/theory`, `audio/synth`, and mastering |
-| Headless 3D | `github.com/nsgo-dev/nsgo-stage/stage3d` | Optional headless 3D scenes, procedural assets, models, and cutscenes via [Kiln](https://github.com/nsgo-dev/kiln-app) |
+| Headless 3D | `github.com/nsgo-dev/nsgo-stage/stage3d` | Optional headless 3D scenes, procedural assets, models, and cutscenes via [Kiln](https://github.com/nsgo-dev/headless-kiln) |
 
 All sound lives in `audio`. Render music, effects, and clips into one `*audio.Sound`, then pass it to `motion.Composition.Sound`.
 
