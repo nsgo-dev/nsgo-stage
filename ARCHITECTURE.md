@@ -12,19 +12,14 @@ Paths without a module are under `motion/`.
 
 | Path | Responsibility |
 | --- | --- |
-| `composition.go` | `Composition`, its validation and its size in points |
-| `frame.go`, `interpolate.go`, `spring.go` | `Frame` and the time helpers a composition reads: interpolation, springs, sequences, loops |
-| `transition.go`, `transition_shaders.go` | `Series` of scenes, their timings, 2D/3D and WGSL transitions |
-| `shapes.go`, `paths.go` | Shapes as `core.Path`s, and morphing between paths; NSGo measures and trims them |
-| `noise.go` | Seeded noise and random numbers |
-| `captions.go` | Captions from SRT, WebVTT or word timings, grouped into pages, and what shows at a time |
+| `composition.go`, `frame.go`, `interpolate.go`, `spring.go` | `Composition` and `Frame`, with the time helpers a frame reads |
+| `transition.go`, `transition_shaders.go` | `Series` of scenes and their 2D, 3D and WGSL transitions |
+| `shapes.go`, `paths.go`, `noise.go`, `captions.go` | Shapes and path morphing, seeded noise, and captions paged before rendering |
 | `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes or composites them on several goroutines, with motion blur and the background |
 | `picture.go` | `Frame.Picture`: drawings rasterized once, found again by their content |
 | `effects.go` | `Frame.BackdropBlur`, `Frame.Glass` and `Frame.Draw3D`: backdrop blur, Liquid Glass and 3D transforms |
-| `composite.go`, `gpu2d.go` | GPU compositor and 2D vector shaders: shapes, gradients, strokes, clips, blends, cached pictures/images/text, effects and transitions on a worker's GPU |
-| `progress.go` | The progress bar a render draws on a terminal or a log |
-| `images.go` | Single static images and image sequences in PNG or JPEG, and writing a file whole or not at all |
-| `gif.go` | Animated GIFs through Go's `image/gif`, dithered to a palette |
+| `composite.go`, `gpu2d.go` | The GPU compositor and its 2D vector shaders |
+| `images.go`, `gif.go` | Stills, image sequences and GIFs, written in Go |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
 | `video.go` | Video files through nsgo-media's `mediafile`, with the composition's `Sound` written beside each frame |
@@ -35,11 +30,11 @@ Paths without a module are under `motion/`.
 | `audio/render.go` | Records every bar into a score, phrases and humanizes it and synthesizes it; WAV here, AAC and MP3 through `mediafile` |
 | `audio/theory` | Notes, scales, chords, progressions and voice leading |
 | `audio/internal/score` | The event IR the synthesizer plays, the beat-to-sample timeline, phrasing and humanizing |
-| `audio/synth` | The synthesizer's public parts and its instruments' models: hammered, plucked and bowed strings, winds, choirs and struck modes |
+| `audio/synth` | The synthesizer's public parts and its instruments' models |
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
-| `audio/internal/engine` | SF2 sampler with its modulators, LFOs and envelopes, `synth` voices and recorded sounds as voices, the hall reverb and warmth filter, the master that brings a mix to a loudness under a true-peak ceiling, and the loop, timed and natural endings |
-| `stage3d` | Optional module wrapping [Kiln](https://github.com/nsgo-dev/kiln-app)'s public Go API (`pkg/kiln` and `pkg/kiln/gpu`) to build and render scenes (`*.scene.yaml`), procedural sculpt/CAD/assembly assets (`*.sculpt.yaml`, `*.cad.yaml`, `*.assembly.yaml`), standalone 3D models (`.glb`, `.gltf`, `.obj`, `.stl`), and `*.cutscene.yaml` animations into `motion` frames |
-| `examples` | Its own module, so that the libraries carry none of the examples' code: a title card, a piano piece, a chamber piece, a bright band piece, an electronic dance piece, a 3D showcase and the launch film |
+| `audio/internal/engine` | The SF2 sampler, `synth` and recorded voices, reverb, the master and the loop, timed and natural endings |
+| `stage3d` | Optional module rendering [Kiln](https://github.com/nsgo-dev/kiln-app) scenes, procedural assets, models and cutscenes into images `motion` frames draw |
+| `examples` | Its own module, so that the libraries carry none of the examples' code |
 | `skills/stage` | Agent skill and references for creating videos and music with NSGo Stage |
 
 ## Boundaries
@@ -50,8 +45,9 @@ Paths without a module are under `motion/`.
 - The sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
 - A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
 - A bar depends only on its `Bar`, as a frame does on its `Frame`. Bars are recorded once in order today, but a composition must not rely on that, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
-- Phrasing and humanizing are applied to the recorded score, after every bar, humanizing with `Composition.Seed`, so a bar's own randomness comes from `Bar.Rand` and the same composition always renders the same samples. Phrasing shapes tempo and dynamics by a fixed curve, as a player does, rather than by chance.
-- Import only NSGo's public packages and nsgo-media's public packages in `motion` and `audio`. Never import nsgo-game or an `internal` package of either there; headless 3D rendering lives in the separate `stage3d` module, which builds and renders assets solely through Kiln's public `pkg/kiln` and `pkg/kiln/gpu` APIs (using the hardware GPU by default and falling back to Kiln's CPU renderer when no hardware GPU is available or `DeviceCPU`/CPU lookdev modes are requested).
+- Phrasing and humanizing apply to the recorded score after every bar, humanizing with `Composition.Seed`, so a bar's randomness comes from `Bar.Rand` and a composition always renders the same samples. Phrasing follows a fixed curve, as a player does, not chance.
+- Import only NSGo's and nsgo-media's public packages in `motion` and `audio`, never nsgo-game or an `internal` package.
+- 3D lives in the separate `stage3d` module, so `motion` users never pull in Kiln. It uses only Kiln's public `pkg/kiln` and `pkg/kiln/gpu`, rendering on the hardware GPU and falling back to Kiln's CPU renderer.
 - Never bind FFmpeg here. Encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. NSGo's `ui` uses native views that cannot be captured on a virtual clock, so an app's existing views cannot become video.
 - A frame depends only on its `Frame`. The renderer records a frame's drawing more than once (for motion blur, for preview seeks), so `Draw` must neither read the wall clock nor load anything.
@@ -63,16 +59,16 @@ Paths without a module are under `motion/`.
 - Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
-- Built-in GPU transitions (including `Fade`, blur, 3D and WGSL transitions) composite each scene into its own transparent offscreen target before blending, so overlapping shapes within a scene fade as one; custom 2D `Layer` calls still multiply alphas recorded in `core.Drawing`.
+- Built-in GPU transitions composite each scene into its own offscreen target before blending, so a scene's overlapping shapes fade as one; custom 2D transitions still multiply alphas in `core.Drawing`.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
 - A video, GIF or audio file appears only when it is whole. Each is written under a temporary name and renamed once done; what `mediafile` encodes it writes so itself, and the writer is aborted on an error or a canceled context.
 - GIF and WAV are encoded in Go because they need no codec; AAC and MP3 go through `mediafile`. Each output picks its format from the path's extension, so a program chooses one by naming the file.
 
 ## Core flows
 
-**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Frames and the preview draw text with geometric precision rather than snapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump and slip off their outlines. Workers render the drawings on a hardware GPU (falling back to `nsgotest.Render` when none is available, or `gpu.SoftwareRenderer` when effects are used), and a reorder buffer hands the images on in order.
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Text is drawn unsnapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump. Workers render the drawings on a hardware GPU (falling back to `nsgotest.Render` when none is available, or `gpu.SoftwareRenderer` when effects are used), and a reorder buffer hands the images on in order.
 
-On the GPU, a worker plans each sample into analytic SDF shapes, triangulated polygons and strokes (with solid or multi-stop linear, radial and conic gradients), hardware scissor clips, supported blend modes, cached pictures, raw pixel images, cached text runs, backdrop blur, Liquid Glass, 3D transforms and offscreen scene transitions. Only operations requiring native rasterization (such as shadows, complex clips or custom canvas shaders) rasterize tightly in the boxes they cover before compositing; samples average on the GPU before readback.
+On the GPU, a worker plans each sample into SDF shapes, polygons, strokes, gradients, clips, blends, cached pictures, images and text runs, and effects. Only what needs native rasterization (shadows, complex clips, canvas shaders) rasterizes in the boxes it covers before compositing; samples average on the GPU before readback.
 
 Each picture, versioned pixel image and text run uploads once per worker and is forgotten once no frame has drawn it for a while.
 

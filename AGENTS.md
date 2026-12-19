@@ -1,6 +1,6 @@
 # NSGo Stage
 
-Go compositions rendered to video with NSGo (`motion`) and to its sound in pure Go (`audio`), two modules in one repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) before coding.
+Go compositions rendered to video with NSGo (`motion`), to its sound in pure Go (`audio`) and, optionally, with headless 3D through Kiln (`stage3d`), as modules in one repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) before coding.
 
 ## Principles
 
