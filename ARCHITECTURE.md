@@ -33,7 +33,7 @@ Paths without a module are under `motion/`.
 | `audio/synth` | The synthesizer's public parts and its instruments' models |
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
 | `audio/internal/engine` | The SF2 sampler, `synth` and recorded voices, reverb, the master and the loop, timed and natural endings |
-| `stage3d` | Optional module rendering [Kiln](https://github.com/nsgo-dev/kiln-app) scenes, procedural assets, models and cutscenes into images `motion` frames draw |
+| `stage3d` | Optional module rendering [Kiln](https://github.com/nsgo-dev/headless-kiln) scenes, procedural assets, models and cutscenes into images `motion` frames draw |
 | `examples` | Its own module, so that the libraries carry none of the examples' code |
 | `skills/stage` | Agent skill and references for creating videos and music with NSGo Stage |
 

@@ -28,7 +28,7 @@ NSGo Stage 提供三个 Go 模块，程序只链接实际导入的部分：
 | --- | --- | --- |
 | 视频与动效 | `github.com/nsgo-dev/nsgo-stage/motion` | 无窗口 2D/GPU 视频、静态画面、GIF、转场、特效、字幕与预览 |
 | 音频与音乐 | `github.com/nsgo-dev/nsgo-stage/audio` | 纯 Go 乐谱、内置 GeneralUser GS 乐器、`audio/theory`、`audio/synth` 与母带处理 |
-| 无窗口 3D | `github.com/nsgo-dev/nsgo-stage/stage3d` | 可选模块，通过 [Kiln](https://github.com/nsgo-dev/kiln-app) 无窗口渲染 3D 场景、程序化资产、模型与过场动画 |
+| 无窗口 3D | `github.com/nsgo-dev/nsgo-stage/stage3d` | 可选模块，通过 [Kiln](https://github.com/nsgo-dev/headless-kiln) 无窗口渲染 3D 场景、程序化资产、模型与过场动画 |
 
 所有声音都归 `audio` 管理。把音乐、音效和录音渲染成单个 `*audio.Sound`，再传给 `motion.Composition.Sound`。
 

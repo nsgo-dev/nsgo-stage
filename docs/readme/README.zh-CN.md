@@ -126,7 +126,7 @@ func main() {
 - `go run ./heartbreak`：一首 D 小调四段式[失恋主题乐曲](../../examples/heartbreak/main.go)，由钢琴、大提琴、中提琴、小提琴和慢弦乐演奏，从稀疏独白推向全编制爆发后再渐慢消散。
 - `go run ./kites`：一首[轻快跳跃的乐曲](../../examples/kites/main.go)，钢琴配一支小乐队，主题每回来一次乐队就多几件乐器，速度始终稳定。
 - `go run ./neon`：一首[电子舞曲](../../examples/neon/main.go)，用 [`audio/synth` 的零件搭的合成器](../../examples/neon/synths.go)和舞曲鼓组演奏，从前奏、铺垫到两次落拍。
-- `go run ./model3d`：用 `stage3d` 和 [Kiln](https://github.com/nsgo-dev/kiln-app) 无窗口渲染的 3D 场景，以透明背景叠加在渐变和液态玻璃卡片之上。
+- `go run ./model3d`：用 `stage3d` 和 [Kiln](https://github.com/nsgo-dev/headless-kiln) 无窗口渲染的 3D 场景，以透明背景叠加在渐变和液态玻璃卡片之上。
 - `go run ./launch`：NSGo Stage 的首发宣传片，[七个场景](../../examples/launch/scenes.go)配上八件乐器演奏的[配乐](../../examples/launch/music.go)，按 [NSGo 语言目录](../../examples/launch/locales)的每种语言各出一个文件。
 
 ## 开发
