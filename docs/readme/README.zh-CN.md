@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/zh-dark.webp">
-    <img src="../../.github/banner/zh-light.webp" alt="NSGo Stage：用 Go 写视频，也写它的音乐" width="100%">
+    <img src="../../.github/banner/zh-light.webp" alt="NSGo Stage：用 Go 写视频、音乐与 3D 场景" width="100%">
   </picture>
 </p>
 

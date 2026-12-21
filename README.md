@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo Stage: videos and their music, written in Go" width="100%">
+    <img src=".github/banner/en-light.webp" alt="NSGo Stage: videos, music, and 3D — written in Go" width="100%">
   </picture>
 </p>
 
