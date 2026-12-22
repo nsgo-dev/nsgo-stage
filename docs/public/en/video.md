@@ -50,6 +50,7 @@ Frames can be recorded multiple times for motion blur or preview seeks, so every
 | `f.Spring(core.SpringConfig{...})` | Physics spring from `0` toward `1` starting at frame `0` of `f` |
 | `f.Sequence(from, count, fn)` | Runs `fn` with a `0`-based shifted `Frame` inside `[from, from+count)` (`count == 0` runs to end) |
 | `f.Shift(from, count)` | Returns `(shiftedFrame, ok)` without a callback |
+| `f.Stagger(i, gap)` | The `Frame` item `i` of several sees, each starting `gap` frames after the one before |
 | `f.Loop(n)` | Wraps `f` into a repeating cycle of `n` frames |
 | `f.Rand(seed)` | Deterministic `*rand.Rand` for the frame and seed |
 | `motion.Random(seed)`, `motion.NewNoise(seed)` | Deterministic hash random (`[0, 1)`) and simplex noise (`At2`, `At3`, `At4` in `[-1, 1]`) |
@@ -85,6 +86,30 @@ s := motion.Series{
 | Custom 2D | `motion.Presentation` (`func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer)`) |
 
 Edges are `FromLeft`, `FromRight`, `FromTop`, and `FromBottom`. A transition with `Frames: 0` (or omitted) hard-cuts.
+
+## Animate text by character, word, or line
+
+`motion.SplitText` splits a line and `motion.SplitTextBox` text wrapped at a width. `Fill` draws them where `FillText` and `FillTextBox` would, following the drawing's alignment, baseline, fill, and alpha, and asks your function how to draw each piece:
+
+```go
+title := motion.SplitText("Made in Go", font, motion.ByCharacter)
+
+// Inside Draw:
+d.SetTextAlign(core.TextAlignCenter).SetFillColor(core.RGB(0xffffff))
+title.Fill(d, x, y, func(p motion.TextPiece, s *motion.PieceStyle) {
+	in := float32(f.Stagger(p.Index, 1.5).Spring(core.SpringConfig{Damping: 14}))
+	s.Y = 60 * (1 - in) // Rises from below...
+	s.Mask = p.Row()    // ...and shows only inside its line
+})
+```
+
+- A `PieceStyle` starts at rest, where the text looks as `FillText` draws it. Set only what moves: `X`, `Y`, `Scale`, `Rotate`, `OriginX`, `OriginY`, `Alpha`, `Color`, `Space`, or `Mask`.
+- The same `Space` for every character is letter spacing; the line keeps its alignment.
+- `p.Index`, `p.Word`, and `p.Line` are what to stagger by. `f.Stagger` works for cards and shapes as well.
+- `Mask` is a box that stays at the piece's place: `p.Row()` for pieces that rise or fall, `p.Bounds()` for those that slide sideways.
+- Emoji sequences, ligatures, and accented letters stay whole. Chinese and Japanese split into characters with their punctuation, also by word. Arabic, Hebrew, Devanagari, and other joined scripts split into words, and a line mixing directions may stay whole.
+- Use `motion.ByWord` for script fonts whose letters connect. On Linux, give text mixing Chinese and Latin one family that has both, such as `Noto Sans CJK SC`, or its pieces may sit off the line's baseline.
+- Moving and fading many characters costs about as much as drawing the text whole. Scaling or turning each differently costs several times more.
 
 ## Draw shapes and morph paths
 

@@ -35,6 +35,7 @@ comp := motion.Composition{
 - `f.Spring(c core.SpringConfig) float64` (and `motion.Spring(t, c)`): physics spring from `0` toward `1` starting at frame `0` of `f`.
 - `f.Sequence(from, count int, draw func(motion.Frame))`: runs `draw` only while `f` is inside `[from, from+count)` (`count == 0` runs to the end), passing a shifted `Frame` whose `Index` starts at `0`.
 - `f.Shift(from, count int) (motion.Frame, bool)`: same shift without a callback.
+- `f.Stagger(i int, gap float64) motion.Frame`: the frame item `i` sees when each item starts `gap` frames after the one before; use it for text pieces, cards and shapes alike.
 - `f.Loop(n int) motion.Frame`: wraps `f` into a repeating cycle of `n` frames.
 - `f.Rand(seed uint64) *rand.Rand`: deterministic PRNG per frame/seed.
 - `motion.Random(seed uint64) float64` and `motion.NewNoise(seed uint64)` (`At2`, `At3`, `At4` returning `[-1, 1]`): deterministic simplex noise for organic motion.
@@ -156,6 +157,29 @@ d.DrawShader(prog.Paint(core.Uniforms{"Time": f.Seconds()}), x, y, w, h)
 - Frames use NSGo's `PlatformTextEngine` with geometric glyph precision (no pixel snapping jitter during motion).
 - Measure text inside `Draw` with `d.MeasureText(s, font)` and `d.TextMetrics(s, font)` (`Width`, `Ascent`, `Descent`).
 - Load custom TTF/OTF fonts **before** rendering with `motion.RegisterFont(fontBytes)`. Calling it during a render returns `motion.ErrRendering`.
+
+### Animated text
+
+Animate titles by character, word or line instead of moving them as one block:
+
+```go
+title := motion.SplitText("Made in Go", font, motion.ByCharacter)
+
+// Inside Draw:
+d.SetTextAlign(core.TextAlignCenter).SetFillColor(core.RGB(0xffffff))
+title.Fill(d, x, y, func(p motion.TextPiece, s *motion.PieceStyle) {
+    in := float32(f.Stagger(p.Index, 1.5).Spring(core.SpringConfig{Damping: 14}))
+    s.Y = 60 * (1 - in) // rises from below...
+    s.Mask = p.Row()    // ...from behind its own line
+})
+```
+
+- `motion.SplitText(text, font, by)` is one line placed as `FillText`; `motion.SplitTextBox(text, width, font, by)` is wrapped and placed as `FillTextBox`. `by` is `motion.ByCharacter`, `motion.ByWord` or `motion.ByLine`. Split after `RegisterFont`, before rendering or inside `Draw` (results are cached).
+- The style function gets `p` (`Text`, `Index`, `Word`, `Line`, `X`, `Y`, `Width`, `Ascent`, `Descent`) and sets only what moves: `X`, `Y`, `Scale`, `Rotate`, `OriginX`, `OriginY`, `Alpha`, `Color`, `Space`, `Mask`. Untouched, the text looks as `FillText` draws it.
+- Letter spacing: the same `s.Space` for every character. Reveal: `s.Mask = p.Row()` for vertical moves, `p.Bounds()` for sideways ones.
+- Total stagger is `gap * float64(title.Len()-1)` frames; leave time for the last piece to settle.
+- Arabic, Hebrew, Devanagari and other joined scripts split into words. Use `motion.ByWord` for connected script fonts. On Linux, set one family for mixed Chinese and Latin text (`Noto Sans CJK SC`), or pieces may sit off the baseline.
+- Scaling or rotating each character differently renders several times slower than moving and fading; prefer words for those, or fewer motion blur samples.
 
 ## Video Clips (`Clip`)
 

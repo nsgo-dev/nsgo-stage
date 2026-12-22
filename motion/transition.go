@@ -149,6 +149,11 @@ func (s Series) Draw(d *core.Drawing, f Frame) {
 	}
 }
 
+// sceneAlpha marks, in the W of a DrawAlpha it has no other use for, the
+// alpha a Layer draws a scene at. The scene does not see it: to the scene
+// its alpha is 1, as the Layer multiplies those the scene sets.
+const sceneAlpha = 1
+
 // layer returns the Layer drawing a scene at f.
 func layer(draw func(*core.Drawing, Frame), f Frame) Layer {
 	return func(d *core.Drawing, alpha float64) {
@@ -158,6 +163,7 @@ func layer(draw func(*core.Drawing, Frame), f Frame) Layer {
 		a := float32(min(max(alpha, 0), 1))
 		d.Save().SetAlpha(a)
 		from := len(d.Ops)
+		d.Ops[from-1].W = sceneAlpha
 		draw(d, f)
 		if a < 1 {
 			for i := from; i < len(d.Ops); i++ {

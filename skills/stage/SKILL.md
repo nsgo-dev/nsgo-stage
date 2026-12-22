@@ -157,6 +157,6 @@ func main() {
 ## References
 
 Read these as needed:
-- [references/video.md](references/video.md): `motion` API — `Composition`, `Frame`, interpolation, springs, `Series` & transitions, shapes & path morphing, `Frame.Picture`, effects & canvas shaders, clips, captions, waveforms/spectra, fonts, outputs & preview `Player`.
+- [references/video.md](references/video.md): `motion` API — `Composition`, `Frame`, interpolation, springs, `Series` & transitions, shapes & path morphing, `Frame.Picture`, effects & canvas shaders, text animated by character, word or line, clips, captions, waveforms/spectra, fonts, outputs & preview `Player`.
 - [references/audio.md](references/audio.md): `audio`, `audio/theory`, and `audio/synth` — tracks, built-in instruments & drum pitches, `Sheet` methods, `Pattern`, `Humanize`, chords & voice leading, loops vs. timed soundtracks, custom SoundFonts & synthesizers.
 - [references/recipes.md](references/recipes.md): Production patterns & pitfalls — key-frame inspection with `Still`, bar-aligned scene transitions, `Frame.Picture` for crisp text and clean card fades, CJK/custom font handling, audio-reactive visuals, and multi-language rendering.

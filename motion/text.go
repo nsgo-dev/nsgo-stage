@@ -156,6 +156,7 @@ func RegisterFont(data []byte) error {
 	err := nsgotest.RegisterFont(data)
 	if err == nil {
 		textCache.clear()
+		splits.clear()
 		fontGeneration.Add(1)
 	}
 	return err

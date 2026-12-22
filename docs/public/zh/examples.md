@@ -16,7 +16,7 @@ go run ./hello
 
 | 示例 | 命令 | 默认输出 | 展示内容 |
 | --- | --- | --- | --- |
-| `hello` | `go run ./hello [out.mp4]` | `dist/hello.mp4` | 3 秒标题卡：弹簧动效与渐强和弦 |
+| `hello` | `go run ./hello [out.mp4]` | `dist/hello.mp4` | 3 秒标题卡：字母以弹簧动效依次升起（`motion.SplitText`），伴随渐强和弦 |
 | `model3d` | `go run ./model3d [out.mp4\|out.png]` | `dist/model3d.mp4` | 用 `stage3d` 渲染透明背景 Kiln 3D 场景，叠加在 2D 渐变与液态玻璃卡片（`f.Glass`）上；`.png` 仅出单帧静图 |
 | `launch` | `go run ./launch [outDir]` | `dist/launch-<lang>.mp4` | 七场景首发宣传片：小节线转场、八乐器配乐、内嵌 `stage3d` 过场动画及 NSGo `locales` 多语言目录 |
 

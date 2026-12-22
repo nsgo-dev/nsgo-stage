@@ -98,6 +98,19 @@ func (f Frame) Sequence(from, count int, draw func(Frame)) {
 	}
 }
 
+// Stagger returns the frame as item i of several sees it, each starting
+// gap frames after the one before: the item animates by the frame it gets,
+// counting from 0 at its own start. Before that Exact is negative, where
+// Interpolate clamps and Spring is 0.
+func (f Frame) Stagger(i int, gap float64) Frame {
+	late := float64(i) * gap
+	g := f
+	g.Exact = f.Exact - late
+	g.Index = int(math.Floor(g.Exact + 1e-9))
+	g.Count = max(f.Count-int(math.Ceil(late)), 1)
+	return g
+}
+
 // Loop returns the frame as a clip going round every n frames sees it.
 func (f Frame) Loop(n int) Frame {
 	if n <= 0 {

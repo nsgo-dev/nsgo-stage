@@ -53,6 +53,7 @@ func chime() audio.Composition {
 
 // titleCard is the composition, playing sound under its title.
 func titleCard(sound *audio.Sound) motion.Composition {
+	title := motion.SplitText("NSGo Stage", core.Font{Size: 56, Weight: core.FontWeightBold}, motion.ByCharacter)
 	return motion.Composition{
 		Width: 1280, Height: 720, FPS: 30, Frames: 90, Scale: 2,
 		Sound:      sound,
@@ -60,18 +61,19 @@ func titleCard(sound *audio.Sound) motion.Composition {
 		MotionBlur: motion.MotionBlur{Samples: 4},
 		Draw: func(d *core.Drawing, f motion.Frame) {
 			w, h := float32(f.Size.Width), float32(f.Size.Height)
-			// A bar sweeping in, then the title rising on a spring.
+			// A bar sweeping in, then the title's letters rising
+			// one after another on springs, from behind their line.
 			bar := float32(f.Interpolate([]float64{0, 20}, []float64{0, 1}, motion.Interpolation{
 				Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeOut},
 			}))
 			d.SetFillColor(f.InterpolateColor([]float64{0, 89}, []core.Color{core.RGB(0xf0b040), core.RGB(0x40b0f0)})).
 				FillRect(0, h/2+40, w*bar, 6)
 			f.Sequence(10, 0, func(f motion.Frame) {
-				s := float32(f.Spring(core.SpringConfig{Damping: 12}))
-				d.SetAlpha(min(s, 1)).
-					SetTextAlign(core.TextAlignCenter).
-					SetFillColor(core.RGB(0xffffff)).
-					FillText("NSGo Stage", w/2, h/2+20-40*(1-s), core.Font{Size: 56, Weight: core.FontWeightBold})
+				d.SetTextAlign(core.TextAlignCenter).SetFillColor(core.RGB(0xffffff))
+				title.Fill(d, w/2, h/2+20, func(p motion.TextPiece, s *motion.PieceStyle) {
+					in := float32(f.Stagger(p.Index, 1.5).Spring(core.SpringConfig{Damping: 12}))
+					s.Y, s.Mask = 70*(1-in), p.Row()
+				})
 			})
 		},
 	}
