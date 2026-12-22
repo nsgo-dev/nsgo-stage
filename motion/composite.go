@@ -1143,6 +1143,13 @@ func (c Composition) rasterResolved(d *core.Drawing, pics map[uint64]*picture) (
 // rasterize pictures without trying again (and use SoftwareRenderer for effects).
 var noGPU atomic.Bool
 
+// gpuDraws is set once a hardware GPU drew, and gpuTrial is held while the
+// first tries to.
+var (
+	gpuDraws atomic.Bool
+	gpuTrial sync.Mutex
+)
+
 // gpuRenderer is implemented by both gpu.HardwareRenderer and gpu.SoftwareRenderer.
 type gpuRenderer interface {
 	Device() *gpu.Device
