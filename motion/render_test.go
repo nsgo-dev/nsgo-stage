@@ -124,6 +124,35 @@ func TestMotionBlurFirstFrame(t *testing.T) {
 	}
 }
 
+// TestMotionBlurKeepsStills checks that averaging the samples of a picture
+// that does not move leaves its pixels where they were.
+func TestMotionBlurKeepsStills(t *testing.T) {
+	needRenderer(t)
+	comp := Composition{
+		Width: 8, Height: 8, Frames: 1,
+		Draw: func(d *core.Drawing, f Frame) {
+			d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 8, 2)
+			d.SetFillColor(core.RGB(0x0000ff)).FillRect(0, 2, 3, 6)
+		},
+	}
+	want, err := Still(comp, 0, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp.MotionBlur = MotionBlur{Samples: 3}
+	got, err := Still(comp, 0, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := range 8 {
+		for x := range 8 {
+			if g, w := at(got, x, y), at(want, x, y); g != w {
+				t.Fatalf("pixel (%d, %d) = %v blurred, want %v", x, y, g, w)
+			}
+		}
+	}
+}
+
 // fakeRasterizer rasterizes a drawing into a frame whose first pixel's red
 // is the drawing's op count, after a random pause.
 func fakeRasterizer(t *testing.T) {

@@ -1635,7 +1635,8 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 // newCompositor makes a compositor of frames width by height pixels
 // averaging samples samples over clear. When software is true it uses
 // gpu.NewSoftwareRenderer; otherwise it tries gpu.NewHardwareRenderer and
-// returns an error wrapping gpu.ErrUnsupported where there is no GPU.
+// returns an error wrapping gpu.ErrUnsupported where there is no GPU that
+// draws.
 func newCompositor(width, height, samples int, clear core.Color, software bool) (*compositor, error) {
 	var r gpuRenderer
 	if software {
@@ -1655,7 +1656,15 @@ func newCompositor(width, height, samples int, clear core.Color, software bool) 
 		textTextures: map[textTexKey]*texture{},
 		bgCache:      map[bgCacheKey]*gpu.BindGroup{},
 	}
-	if err := c.init(); err != nil {
+	err := c.init()
+	if err == nil {
+		// NSGo's headless Vulkan device computes but cannot draw, and says so
+		// only once a submission hands it the pipelines.
+		c.dev.Submit(c.dev.BeginEncoder().Finish())
+		r.WaitIdle()
+		err = r.LastError()
+	}
+	if err != nil {
 		r.Close()
 		return nil, err
 	}
