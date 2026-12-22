@@ -43,7 +43,7 @@ When asked to make a video or music piece with NSGo Stage:
 
 1. **Lock the spec first**: aspect ratio, pixel dimensions, `Scale: 2`, `FPS` (typically `30` or `60`), tempo & bar count, palette, fonts, and languages.
 2. **Align scenes to musical bars**: pick a tempo whose bar duration divides cleanly into frames (e.g., 120 BPM in 4/4 = 2.0 s = 60 frames at 30 FPS). Size each `motion.Scene` so the midpoint of every `motion.Transition` lands on a bar line.
-3. **Verify key frames with `motion.Image` or `motion.Still` before rendering full video**: render 4–8 representative frames (opening cover, mid-scene peaks, transitions, ending) to PNGs and visually inspect them for layout, text wrapping, contrast, and margins before spending time on a full `motion.Video` render.
+3. **Look before rendering the full video**: write one `motion.ContactSheet` of 8–12 frames (opening cover, mid-scene peaks, transitions, ending) and inspect it, then run `motion.Check` for text outside the frame, too faint, or gone too soon. Look at each finding's frame with `motion.Image`, fix what is real, and repeat for every language before spending time on `motion.Video`.
 4. **Cache static elements with `f.Picture`**: wrap unchanging cards, shadows, pills, icons, and text blocks in `f.Picture` so they rasterize once and composite on the GPU across frames and motion-blur samples.
 5. **Reuse one `*audio.Sound` across languages**: render the soundtrack once, then render each localized `motion.Composition` with the same `Sound`.
 

@@ -138,7 +138,11 @@ func (s Series) Draw(d *core.Drawing, f Frame) {
 					bindEffects(d, f.effects)
 					defer unbindEffects(d)
 				}
+				from := len(d.Ops)
 				present(d, f.Size, timing(tf), layer(s.Scenes[i].Draw, g), layer(s.Scenes[i+1].Draw, next))
+				if f.effects != nil {
+					f.effects.joins = append(f.effects.joins, opSpan{d, from, len(d.Ops)})
+				}
 				return
 			}
 		}

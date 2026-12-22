@@ -127,6 +127,8 @@ type pictures struct {
 	frame     int
 	// drawn are the pictures recorded since the last call to take.
 	drawn map[uint64]*picture
+	// repaint, when set, changes each drawing recorded before it is kept.
+	repaint func(d *core.Drawing)
 }
 
 func newPictures(scale float64, immediate bool) *pictures {
@@ -148,6 +150,9 @@ func (s *pictures) add(w, h float32, draw func(d *core.Drawing)) (core.ImageSour
 	d.SetTextRendering(core.TextRenderingGeometricPrecision)
 	if draw != nil {
 		draw(d)
+	}
+	if s.repaint != nil {
+		s.repaint(d)
 	}
 	var hash maphash.Hash
 	hash.SetSeed(s.seed)

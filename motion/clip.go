@@ -99,6 +99,9 @@ func (f Frame) Clip(d *core.Drawing, c *Clip, x, y, w, h float32, opts ...ClipOp
 	if c == nil {
 		return
 	}
+	if f.unseen {
+		return
+	}
 	var o ClipOptions
 	if len(opts) > 0 {
 		o = opts[0]

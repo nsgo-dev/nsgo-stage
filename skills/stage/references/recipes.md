@@ -18,6 +18,19 @@ Check:
 - Mid-transition frames: do leaving and entering text blocks avoid colliding?
 - Final frame: does the CTA / URL / QR code read cleanly?
 
+For a video, look at all of it at once and let `motion.Check` measure the text you cannot watch play:
+
+```go
+err := motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310, 425}})
+
+found, err := motion.Check(ctx, comp, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
+for _, f := range found {
+	fmt.Println(f) // frame 681: "AND MORE" at (234, 78) 71×18 has contrast 1.92, under 3.00
+}
+```
+
+A finding is a measurement, not a verdict: open its frame before changing anything, and leave decoration that is meant to bleed or fade.
+
 ## 2. Align scene transitions to musical bar lines
 
 Pick a tempo where one bar is an exact integer number of frames:

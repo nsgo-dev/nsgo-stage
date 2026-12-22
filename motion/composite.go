@@ -149,10 +149,17 @@ type box struct{ x0, y0, x1, y1 float64 }
 
 var nothing = box{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
 
+// everything is the box without edges.
+var everything = box{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}
+
 func (b box) empty() bool { return !(b.x0 < b.x1 && b.y0 < b.y1) }
 
 func (b box) union(o box) box {
 	return box{min(b.x0, o.x0), min(b.y0, o.y0), max(b.x1, o.x1), max(b.y1, o.y1)}
+}
+
+func (b box) intersect(o box) box {
+	return box{max(b.x0, o.x0), max(b.y0, o.y0), min(b.x1, o.x1), min(b.y1, o.y1)}
 }
 
 func (b box) add(x, y float64) box { return b.union(box{x, y, x, y}) }
@@ -192,6 +199,8 @@ type drawState struct {
 	strokeGrad     *core.CanvasGradient
 	dash           []float32
 	dashOffset     float64
+	// clipBounds bounds what every clip lets through, in points.
+	clipBounds box
 }
 
 func (st drawState) scissorRect(w, h int) ([4]int32, bool, bool) {
@@ -264,13 +273,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 	scale := c.scale()
 	frame := box{0, 0, float64(c.Width), float64(c.Height)}
 	px := matrix{scale, 0, 0, scale, 0, 0}
-	st := drawState{
-		m: identity, alpha: 1, lineWidth: 1, miterLimit: 10,
-		fillColor: core.RGB(0), strokeColor: core.RGB(0),
-	}
-	var stack []drawState
-	path := nothing
-	var tp trackedPath
+	w := newOpWalker(scale, frame)
 	var steps []step
 	var segs []*run
 	cur := &run{box: nothing}
@@ -328,140 +331,11 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 	}
 	for i, op := range d.Ops {
 		k := op.Kind
-		if k.BuildsPath() {
-			tol := 0.25 / max(st.m.norm()*scale, 1e-3)
-			switch k {
-			case core.DrawMoveTo:
-				path = path.add(st.m.apply(float64(op.X), float64(op.Y)))
-				tp.moveTo(float64(op.X), float64(op.Y))
-			case core.DrawLineTo:
-				path = path.add(st.m.apply(float64(op.X), float64(op.Y)))
-				tp.lineTo(float64(op.X), float64(op.Y))
-			case core.DrawQuadTo:
-				path = path.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X), float64(op.Y)))
-				tp.quadTo(float64(op.X1), float64(op.Y1), float64(op.X), float64(op.Y), tol)
-			case core.DrawCubicTo:
-				path = path.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X2), float64(op.Y2))).
-					add(st.m.apply(float64(op.X), float64(op.Y)))
-				tp.cubicTo(float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y), tol)
-			case core.DrawArc:
-				r := float64(op.R)
-				path = path.union(rect(st.m, float64(op.X)-r, float64(op.Y)-r, 2*r, 2*r))
-				tp.arc(float64(op.X), float64(op.Y), r, float64(op.A0), float64(op.A1), op.CCW, tol)
-			case core.DrawClosePath:
-				tp.closePath()
-			case core.DrawRect:
-				path = path.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
-				if tp.kind == pathEmpty {
-					tp.kind = pathRect
-					tp.x, tp.y, tp.w, tp.h = float64(op.X), float64(op.Y), float64(op.W), float64(op.H)
-				} else if tp.kind != pathComplex {
-					tp.ensurePoly(tol)
-					x, y, w, h := float64(op.X), float64(op.Y), float64(op.W), float64(op.H)
-					tp.subs = append(tp.subs, pathSub{
-						pts:    [][2]float64{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}},
-						closed: true,
-					})
-					tp.curX, tp.curY, tp.hasCur = x, y, true
-				}
-			case core.DrawRoundRect:
-				path = path.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
-				if tp.kind == pathEmpty {
-					tp.kind = pathRoundRect
-					tp.x, tp.y, tp.w, tp.h, tp.r = float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R)
-				} else if tp.kind != pathComplex {
-					tp.ensurePoly(tol)
-					pts := flattenRoundRect(float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R), tol)
-					if len(pts) > 0 {
-						tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
-						tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
-					}
-				}
-			case core.DrawEllipse:
-				path = path.union(rect(st.m, float64(op.X-op.R), float64(op.Y-op.RY), 2*float64(op.R), 2*float64(op.RY)))
-				if tp.kind == pathEmpty {
-					tp.kind = pathEllipse
-					tp.x, tp.y, tp.rx, tp.ry = float64(op.X), float64(op.Y), float64(op.R), float64(op.RY)
-				} else if tp.kind != pathComplex {
-					tp.ensurePoly(tol)
-					pts := flattenEllipse(float64(op.X), float64(op.Y), float64(op.R), float64(op.RY), tol)
-					if len(pts) > 0 {
-						tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
-						tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
-					}
-				}
-			}
-			continue
-		}
-		switch k {
-		case core.DrawBeginPath:
-			path = nothing
-			tp.reset()
-		case core.DrawSave:
-			stack = append(stack, st)
-		case core.DrawRestore:
-			if n := len(stack); n > 0 {
-				st, stack = stack[n-1], stack[:n-1]
-			}
-		case core.DrawTranslate:
-			st.m = st.m.mul(matrix{1, 0, 0, 1, float64(op.X), float64(op.Y)})
-		case core.DrawScale:
-			st.m = st.m.mul(matrix{float64(op.X), 0, 0, float64(op.Y), 0, 0})
-		case core.DrawRotate:
-			s, c := math.Sincos(float64(op.A))
-			st.m = st.m.mul(matrix{c, s, -s, c, 0, 0})
-		case core.DrawTransform:
-			st.m = st.m.mul(matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)})
-		case core.DrawSetTransform:
-			st.m = matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)}
-		case core.DrawAlpha:
-			st.alpha = op.A
-		case core.DrawClip:
-			if !st.clippedComplex && tp.kind == pathRect && axisAlignedTransform(st.m) {
-				r := rect(px.mul(st.m), tp.x, tp.y, tp.w, tp.h)
-				r = box{max(r.x0, frame.x0), max(r.y0, frame.y0), min(r.x1, frame.x1), min(r.y1, frame.y1)}
-				if st.hasClipRect {
-					r = box{max(r.x0, st.clipRect.x0), max(r.y0, st.clipRect.y0), min(r.x1, st.clipRect.x1), min(r.y1, st.clipRect.y1)}
-				}
-				st.hasClipRect = true
-				st.clipRect = r
-			} else {
-				st.clippedComplex = true
-			}
-		case core.DrawShadow:
-			st.shadow = op
-		case core.DrawComposite:
-			st.composite = op.Composite
-		case core.DrawLineWidth:
-			st.lineWidth = float64(op.W)
-		case core.DrawLineCap:
-			st.lineCap = op.Cap
-		case core.DrawLineJoin:
-			st.lineJoin = op.Join
-		case core.DrawMiterLimit:
-			st.miterLimit = float64(op.W)
-		case core.DrawFillColor:
-			st.fillColor = op.Color
-			st.fillGrad = nil
-		case core.DrawFillGradient:
-			st.fillGrad = op.Gradient
-		case core.DrawStrokeColor:
-			st.strokeColor = op.Color
-			st.strokeGrad = nil
-		case core.DrawStrokeGradient:
-			st.strokeGrad = op.Gradient
-		case core.DrawLineDash:
-			if op.Dash != nil && len(*op.Dash) > 0 {
-				st.dash = *op.Dash
-			} else {
-				st.dash = nil
-			}
-		case core.DrawLineDashOffset:
-			st.dashOffset = float64(op.X)
-		}
+		w.apply(op)
 		if !k.Paints() || i < skip {
 			continue
 		}
+		st, tp, path := w.st, w.path, w.box
 		if !hasFX && (k == core.DrawClear || !gpuBlendSupported(st.composite)) {
 			return whole()
 		}

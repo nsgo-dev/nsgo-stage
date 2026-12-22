@@ -193,6 +193,9 @@ func effectsOf(d *core.Drawing) *effects {
 type effects struct {
 	next  uint64
 	drawn map[uint64]*effectEntry
+	// joins are the ops transitions between scenes drew, for finding
+	// what is on its way.
+	joins []opSpan
 }
 
 func newEffects() *effects { return &effects{} }
@@ -209,7 +212,7 @@ func (e *effects) add(entry *effectEntry) uint64 {
 
 func (e *effects) take() map[uint64]*effectEntry {
 	out := e.drawn
-	e.drawn = nil
+	e.drawn, e.joins = nil, nil
 	return out
 }
 
@@ -432,18 +435,9 @@ func computeGlassUniforms(g Glass, w, h float32, scale float64) (radii, p0, p1, 
 	return radii, p0, p1, p2, p3, blur
 }
 
-// project3DQuad computes the 4 clip-space homogeneous vertices (TL, TR, BR, BL)
-// and 2D screen bounding box for a rectangle (x, y, w, h) in points with a
-// 1-pixel transparent border (bw, bh in points), transformed by opts.Transform
-// and the current 2D canvas state st.m. Returns visible=false if culled or
-// behind the camera.
-func project3DQuad(
-	x, y, w, h, bw, bh float64,
-	opts Draw3DOptions,
-	stM matrix,
-	scale float64,
-	frameW, frameH float64,
-) (clip [4][4]float32, bounds box, visible bool) {
+// place3D returns the matrix from points of the rectangle (x, y, w, h), from
+// its top left, to pixels: opts.Transform, then the canvas state stM.
+func place3D(x, y, w, h float64, opts Draw3DOptions, stM matrix, scale float64) core.Matrix3D {
 	ox, oy := w/2, h/2
 	if opts.Origin != (core.ObjectPosition{}) {
 		at := opts.Origin.Place(core.Size{Width: core.Points(w), Height: core.Points(h)}, core.Size{})
@@ -458,8 +452,22 @@ func project3DQuad(
 		0, 0, 1, 0,
 		px2d[4], px2d[5], 0, 1,
 	}
-	m := mpx.Mul(m3d)
+	return mpx.Mul(m3d)
+}
 
+// project3DQuad computes the 4 clip-space homogeneous vertices (TL, TR, BR, BL)
+// and 2D screen bounding box for a rectangle (x, y, w, h) in points with a
+// 1-pixel transparent border (bw, bh in points), transformed by opts.Transform
+// and the current 2D canvas state st.m. Returns visible=false if culled or
+// behind the camera.
+func project3DQuad(
+	x, y, w, h, bw, bh float64,
+	opts Draw3DOptions,
+	stM matrix,
+	scale float64,
+	frameW, frameH float64,
+) (clip [4][4]float32, bounds box, visible bool) {
+	m := place3D(x, y, w, h, opts, stM, scale)
 	corners := [4][2]float64{
 		{-bw, -bh},
 		{w + bw, -bh},

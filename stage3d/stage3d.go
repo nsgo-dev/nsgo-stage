@@ -668,6 +668,11 @@ func (s *Scene) Image(f motion.Frame, opts ...DrawOptions) (core.ImageSource, er
 		return core.ImageSource{}, err
 	}
 
+	size := core.Size{Width: core.Points(s.width), Height: core.Points(s.height)}
+	if f.Unseen() {
+		return core.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 1, 1)), Version: imageVersion.Add(1), Size: size}, nil
+	}
+
 	rgba, st, err := s.sess.Render(cam)
 	if err != nil && (!kiln.IsEmptyRender(err) || rgba == nil) {
 		return core.ImageSource{}, fmt.Errorf("stage3d: render: %w", err)
@@ -677,7 +682,7 @@ func (s *Scene) Image(f motion.Frame, opts ...DrawOptions) (core.ImageSource, er
 	src := core.ImageSource{
 		Pixels:  rgba,
 		Version: imageVersion.Add(1),
-		Size:    core.Size{Width: core.Points(s.width), Height: core.Points(s.height)},
+		Size:    size,
 	}
 	if cacheable {
 		s.lastKey = key

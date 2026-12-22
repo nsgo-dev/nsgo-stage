@@ -29,7 +29,15 @@ type Frame struct {
 	pics *pictures
 	// effects are the frame's GPU effects (backdrop blur, glass, 3D), nil outside a render.
 	effects *effects
+	// unseen is what Unseen reports.
+	unseen bool
 }
+
+// Unseen reports that the frame is drawn only to find its text, as Check
+// does, and its pixels are never looked at. A source of images that takes
+// long to make one, as a 3D renderer does, may then draw an empty image in
+// its place; the text drawn and where it goes must stay the same.
+func (f Frame) Unseen() bool { return f.unseen }
 
 // Fail records an error drawing the frame, stopping the render with it.
 // External frame sources such as 3D renderers call Fail when a frame cannot

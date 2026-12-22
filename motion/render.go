@@ -101,6 +101,12 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 	if err != nil {
 		return err
 	}
+	return renderEach(ctx, comp, opts, start, to-from, func(i int) int { return from + i }, fn)
+}
+
+// renderEach renders total frames of a valid composition, the i-th the one
+// at(i) names.
+func renderEach(ctx context.Context, comp Composition, opts Options, start time.Time, total int, at func(i int) int, fn func(index int, img *image.RGBA) error) error {
 	// rendered clocks the frames alone, so the estimate of the rest
 	// ignores what a video spent before them.
 	rendered := time.Now()
@@ -154,15 +160,15 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 	fx := newEffects()
 
 	pending := map[int]*image.RGBA{}
-	next, deliver, inflight := from, from, 0
-	for deliver < to {
+	next, deliver, inflight := 0, 0, 0
+	for deliver < total {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if next < to && inflight < limit {
-			drawings, err := comp.record(next, pics, fx)
+		if next < total && inflight < limit {
+			drawings, err := comp.record(at(next), pics, fx)
 			if err != nil {
-				return fmt.Errorf("motion: frame %d: %w", next, err)
+				return fmt.Errorf("motion: frame %d: %w", at(next), err)
 			}
 			jobs <- job{next, drawings, pics.take(next + 1), fx.take()}
 			next++
@@ -177,7 +183,7 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 		}
 		inflight--
 		if r.err != nil {
-			return fmt.Errorf("motion: frame %d: %w", r.index, r.err)
+			return fmt.Errorf("motion: frame %d: %w", at(r.index), r.err)
 		}
 		pending[r.index] = r.img
 		for img, ok := pending[deliver]; ok; img, ok = pending[deliver] {
@@ -185,18 +191,18 @@ func renderFrames(ctx context.Context, comp Composition, opts Options, start tim
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := fn(deliver, img); err != nil {
+			if err := fn(at(deliver), img); err != nil {
 				return err
 			}
 			if opts.Progress != nil {
-				done, total := deliver-from+1, to-from
+				done := deliver + 1
 				elapsed := time.Since(start)
 				var remaining time.Duration
 				if done < total {
 					remaining = time.Duration(float64(time.Since(rendered)) * float64(total-done) / float64(done))
 				}
 				opts.Progress(Progress{
-					Frame: deliver, Done: done, Total: total,
+					Frame: at(deliver), Done: done, Total: total,
 					Elapsed: elapsed, Remaining: remaining,
 				})
 			}

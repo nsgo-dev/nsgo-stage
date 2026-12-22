@@ -19,7 +19,9 @@ Paths without a module are under `motion/`.
 | `picture.go` | `Frame.Picture`: drawings rasterized once, found again by their content |
 | `effects.go` | `Frame.BackdropBlur`, `Frame.Glass` and `Frame.Draw3D`: backdrop blur, Liquid Glass and 3D transforms |
 | `composite.go`, `gpu2d.go` | The GPU compositor and its 2D vector shaders |
-| `images.go`, `gif.go` | Stills, image sequences and GIFs, written in Go |
+| `walk.go` | Where a drawing's ops land, for the compositor and `Check` |
+| `check.go`, `glyphs.go` | `Check`: texts followed over frames, measured in pixels |
+| `images.go`, `sheet.go`, `gif.go` | Stills, image sequences, contact sheets and GIFs, written in Go |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `textpieces.go`, `textsplit.go` | Text split into characters, words or lines, each drawn in a style of its own |
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
@@ -42,10 +44,10 @@ Paths without a module are under `motion/`.
 
 - `audio` never imports `motion`, and depends on nsgo-media alone, only to decode and encode audio files. `motion` requires `audio` through a `replace` of `../audio`, so a release tags `audio` before `motion`.
 - Rendering stays pure Go: no cgo and no audio libraries. A track is a Go program, never a script in an engine, and music has no UI; a program renders it and a person listens.
-- Instruments sound real because they play recordings: synthesis alone, which we tried first, kept sounding electronic. So `audio` embeds one General MIDI SoundFont, about 31 MB, whose license allows any use and bundling, and parses it once, the first time a piece plays it.
+- Instruments play recordings, since synthesis alone sounds electronic: `audio` embeds one General MIDI SoundFont, about 31 MB, whose license allows any use and bundling, and parses it once, the first time a piece plays it.
 - The sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
 - A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
-- A bar depends only on its `Bar`, as a frame does on its `Frame`. Bars are recorded once in order today, but a composition must not rely on that, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
+- A bar depends only on its `Bar`, as a frame does on its `Frame`. A composition must not rely on bars being recorded once and in order, so that a render may start at any bar. State that spans bars, such as voice-led chords, is computed before rendering.
 - Phrasing and humanizing apply to the recorded score after every bar, humanizing with `Composition.Seed`, so a bar's randomness comes from `Bar.Rand` and a composition always renders the same samples. Phrasing follows a fixed curve, as a player does, not chance.
 - Import only NSGo's and nsgo-media's public packages in `motion` and `audio`, never nsgo-game or an `internal` package.
 - 3D lives in the separate `stage3d` module, so `motion` users never pull in Kiln. It uses only Kiln's public `pkg/kiln` and `pkg/kiln/gpu`, rendering on the hardware GPU and falling back to Kiln's CPU renderer.
@@ -60,6 +62,7 @@ Paths without a module are under `motion/`.
 - Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames lay text out as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Split text takes its places from that engine too, and keeps whole what would draw differently apart.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
+- `Check` reports measurements, and its caller sets the limits. False alarms cost more than misses, so text is judged only at rest, at its best.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
 - Built-in GPU transitions composite each scene into its own offscreen target before blending, so a scene's overlapping shapes fade as one; custom 2D transitions still multiply alphas in `core.Drawing`.
 - Frames reach writers in index order, whatever order the rasterizers finish in.
@@ -76,7 +79,7 @@ Each picture, versioned pixel image and text run uploads once per worker and is 
 
 With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
-`Options.Progress` hears each frame once it is written, with the time since the render began; the clock read there never reaches a frame.
+`Options.Progress` reads a clock, which never reaches a frame.
 
 **Sound.** A video's sound is rendered before the video, as an `audio.Sound`; `Video` writes each frame's share of it to the writer right after the frame, for the muxer to interleave. Frames draw waveforms and spectra from the sound's samples in memory, by their own time, never from a file.
 

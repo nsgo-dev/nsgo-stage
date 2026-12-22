@@ -1,0 +1,378 @@
+package motion
+
+import (
+	"math"
+
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// opWalker follows the state of a drawing through its ops: what decides
+// where each paint lands, whoever asks.
+type opWalker struct {
+	// scale is pixels per point, and bounds the pixels clips are cut to.
+	scale  float64
+	bounds box
+	st     drawState
+	stack  []drawState
+	// path is the current path in its own points, and box bounds it in
+	// the drawing's.
+	path trackedPath
+	box  box
+}
+
+func newOpWalker(scale float64, bounds box) *opWalker {
+	return &opWalker{
+		scale: scale, bounds: bounds, box: nothing,
+		st: drawState{
+			m: identity, alpha: 1, lineWidth: 1, miterLimit: 10,
+			fillColor: core.RGB(0), strokeColor: core.RGB(0),
+			clipBounds: everything,
+		},
+	}
+}
+
+// apply takes the state op leaves; an op that paints leaves it alone.
+func (w *opWalker) apply(op core.DrawOp) {
+	k, st, tp := op.Kind, &w.st, &w.path
+	if k.BuildsPath() {
+		tol := 0.25 / max(st.m.norm()*w.scale, 1e-3)
+		switch k {
+		case core.DrawMoveTo:
+			w.box = w.box.add(st.m.apply(float64(op.X), float64(op.Y)))
+			tp.moveTo(float64(op.X), float64(op.Y))
+		case core.DrawLineTo:
+			w.box = w.box.add(st.m.apply(float64(op.X), float64(op.Y)))
+			tp.lineTo(float64(op.X), float64(op.Y))
+		case core.DrawQuadTo:
+			w.box = w.box.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X), float64(op.Y)))
+			tp.quadTo(float64(op.X1), float64(op.Y1), float64(op.X), float64(op.Y), tol)
+		case core.DrawCubicTo:
+			w.box = w.box.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X2), float64(op.Y2))).
+				add(st.m.apply(float64(op.X), float64(op.Y)))
+			tp.cubicTo(float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y), tol)
+		case core.DrawArc:
+			r := float64(op.R)
+			w.box = w.box.union(rect(st.m, float64(op.X)-r, float64(op.Y)-r, 2*r, 2*r))
+			tp.arc(float64(op.X), float64(op.Y), r, float64(op.A0), float64(op.A1), op.CCW, tol)
+		case core.DrawClosePath:
+			tp.closePath()
+		case core.DrawRect:
+			w.box = w.box.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
+			if tp.kind == pathEmpty {
+				tp.kind = pathRect
+				tp.x, tp.y, tp.w, tp.h = float64(op.X), float64(op.Y), float64(op.W), float64(op.H)
+			} else if tp.kind != pathComplex {
+				tp.ensurePoly(tol)
+				x, y := float64(op.X), float64(op.Y)
+				x1, y1 := x+float64(op.W), y+float64(op.H)
+				tp.subs = append(tp.subs, pathSub{
+					pts:    [][2]float64{{x, y}, {x1, y}, {x1, y1}, {x, y1}},
+					closed: true,
+				})
+				tp.curX, tp.curY, tp.hasCur = x, y, true
+			}
+		case core.DrawRoundRect:
+			w.box = w.box.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
+			if tp.kind == pathEmpty {
+				tp.kind = pathRoundRect
+				tp.x, tp.y, tp.w, tp.h, tp.r = float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R)
+			} else if tp.kind != pathComplex {
+				tp.ensurePoly(tol)
+				pts := flattenRoundRect(float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R), tol)
+				if len(pts) > 0 {
+					tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
+					tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
+				}
+			}
+		case core.DrawEllipse:
+			w.box = w.box.union(rect(st.m, float64(op.X-op.R), float64(op.Y-op.RY), 2*float64(op.R), 2*float64(op.RY)))
+			if tp.kind == pathEmpty {
+				tp.kind = pathEllipse
+				tp.x, tp.y, tp.rx, tp.ry = float64(op.X), float64(op.Y), float64(op.R), float64(op.RY)
+			} else if tp.kind != pathComplex {
+				tp.ensurePoly(tol)
+				pts := flattenEllipse(float64(op.X), float64(op.Y), float64(op.R), float64(op.RY), tol)
+				if len(pts) > 0 {
+					tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
+					tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
+				}
+			}
+		}
+		return
+	}
+	switch k {
+	case core.DrawBeginPath:
+		w.box = nothing
+		tp.reset()
+	case core.DrawSave:
+		w.stack = append(w.stack, *st)
+	case core.DrawRestore:
+		if n := len(w.stack); n > 0 {
+			*st, w.stack = w.stack[n-1], w.stack[:n-1]
+		}
+	case core.DrawTranslate:
+		st.m = st.m.mul(matrix{1, 0, 0, 1, float64(op.X), float64(op.Y)})
+	case core.DrawScale:
+		st.m = st.m.mul(matrix{float64(op.X), 0, 0, float64(op.Y), 0, 0})
+	case core.DrawRotate:
+		s, c := math.Sincos(float64(op.A))
+		st.m = st.m.mul(matrix{c, s, -s, c, 0, 0})
+	case core.DrawTransform:
+		st.m = st.m.mul(matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)})
+	case core.DrawSetTransform:
+		st.m = matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)}
+	case core.DrawAlpha:
+		st.alpha = op.A
+	case core.DrawClip:
+		st.clipBounds = st.clipBounds.intersect(w.box)
+		if !st.clippedComplex && tp.kind == pathRect && axisAlignedTransform(st.m) {
+			r := rect(matrix{w.scale, 0, 0, w.scale, 0, 0}.mul(st.m), tp.x, tp.y, tp.w, tp.h).intersect(w.bounds)
+			if st.hasClipRect {
+				r = r.intersect(st.clipRect)
+			}
+			st.hasClipRect = true
+			st.clipRect = r
+		} else {
+			st.clippedComplex = true
+		}
+	case core.DrawShadow:
+		st.shadow = op
+	case core.DrawComposite:
+		st.composite = op.Composite
+	case core.DrawLineWidth:
+		st.lineWidth = float64(op.W)
+	case core.DrawLineCap:
+		st.lineCap = op.Cap
+	case core.DrawLineJoin:
+		st.lineJoin = op.Join
+	case core.DrawMiterLimit:
+		st.miterLimit = float64(op.W)
+	case core.DrawFillColor:
+		st.fillColor = op.Color
+		st.fillGrad = nil
+	case core.DrawFillGradient:
+		st.fillGrad = op.Gradient
+	case core.DrawStrokeColor:
+		st.strokeColor = op.Color
+		st.strokeGrad = nil
+	case core.DrawStrokeGradient:
+		st.strokeGrad = op.Gradient
+	case core.DrawLineDash:
+		if op.Dash != nil && len(*op.Dash) > 0 {
+			st.dash = *op.Dash
+		} else {
+			st.dash = nil
+		}
+	case core.DrawLineDashOffset:
+		st.dashOffset = float64(op.X)
+	}
+}
+
+// projection maps points of a drawing to pixels of the frame, through
+// whatever pictures and 3D transforms stand between them: (x, y) maps to
+// the first two rows' sums over the third's.
+type projection [9]float64
+
+func projectionOf(m matrix) projection {
+	return projection{m[0], m[2], m[4], m[1], m[3], m[5], 0, 0, 1}
+}
+
+// mul returns p after q: q applied first.
+func (p projection) mul(q projection) projection {
+	var out projection
+	for r := range 3 {
+		for c := range 3 {
+			out[3*r+c] = p[3*r]*q[c] + p[3*r+1]*q[3+c] + p[3*r+2]*q[6+c]
+		}
+	}
+	return out
+}
+
+// apply reports false for a point behind the viewer.
+func (p projection) apply(x, y float64) (px, py float64, ok bool) {
+	w := p[6]*x + p[7]*y + p[8]
+	if w <= 1e-4 {
+		return 0, 0, false
+	}
+	return (p[0]*x + p[1]*y + p[2]) / w, (p[3]*x + p[4]*y + p[5]) / w, true
+}
+
+// rect returns the box covering the rectangle x, y, w, h, and false when
+// part of it is behind the viewer.
+func (p projection) rect(x, y, w, h float64) (box, bool) {
+	b := nothing
+	for _, c := range [4][2]float64{{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}} {
+		px, py, ok := p.apply(c[0], c[1])
+		if !ok {
+			return nothing, false
+		}
+		b = b.add(px, py)
+	}
+	return b, true
+}
+
+// textRun is a text a frame draws and where it lands.
+type textRun struct {
+	op        core.DrawOp
+	lineWidth float64
+	// x, y is where its baseline starts, w its width, ascent and descent
+	// its line's reach from the baseline, in points that to maps to the
+	// frame's pixels.
+	x, y, w, ascent, descent float64
+	to                       projection
+	// box covers its line in pixels, em is its font size in them, and
+	// clip bounds what clips and pictures' edges let through.
+	box  box
+	em   float64
+	clip box
+	// alpha is how opaque it is drawn, its color's alpha included.
+	alpha float64
+	// joining means a transition between scenes draws it.
+	joining bool
+}
+
+// textWalk finds the texts of a frame's drawing, those inside pictures,
+// 3D transforms and transitions included.
+type textWalk struct {
+	pics map[uint64]*picture
+	fx   map[uint64]*effectEntry
+	// spans are the ops transitions drew.
+	spans []opSpan
+	runs  []textRun
+}
+
+// opSpan is a run of a drawing's ops, from up to before to.
+type opSpan struct {
+	d        *core.Drawing
+	from, to int
+}
+
+func (t *textWalk) joining(d *core.Drawing, op int) bool {
+	for _, s := range t.spans {
+		if s.d == d && s.from <= op && op < s.to {
+			return true
+		}
+	}
+	return false
+}
+
+// drawing walks d, whose points to maps to pixels, drawn at alpha within
+// clip.
+func (t *textWalk) drawing(d *core.Drawing, to projection, clip box, alpha float64, joining bool) {
+	if d == nil {
+		return
+	}
+	w := newOpWalker(1, everything)
+	for i, op := range d.Ops {
+		w.apply(op)
+		k := op.Kind
+		if k != core.DrawFillText && k != core.DrawStrokeText && k != core.DrawImage {
+			continue
+		}
+		st := &w.st
+		at := to.mul(projectionOf(st.m))
+		a := alpha * float64(min(max(st.alpha, 0), 1))
+		within := clip
+		if st.clipBounds != everything {
+			c := st.clipBounds
+			if c.empty() {
+				continue
+			}
+			if b, ok := to.rect(c.x0, c.y0, c.x1-c.x0, c.y1-c.y0); ok {
+				within = within.intersect(b)
+			}
+		}
+		joins := joining || t.joining(d, i)
+		if k != core.DrawImage {
+			t.text(d, op, st, at, within, a, joins)
+			continue
+		}
+		if op.Tinted {
+			a *= float64(op.Color&0xff) / 255
+		}
+		if p := pictureOf(d, op, t.pics); p != nil {
+			t.picture(p, op, at, within, a, joins)
+			continue
+		}
+		e := effectOf(d, op, t.fx)
+		if e == nil {
+			continue
+		}
+		switch e.kind {
+		case effect3D:
+			if e.img.URI != pictureURI || t.pics[e.img.Version] == nil {
+				continue
+			}
+			x, y, ew, eh := float64(op.X), float64(op.Y), float64(e.w), float64(e.h)
+			if _, _, visible := project3DQuad(x, y, ew, eh, 0, 0, e.tr3d, st.m, 1, 1, 1); !visible {
+				continue
+			}
+			m := place3D(x, y, ew, eh, e.tr3d, st.m, 1)
+			flat := projection{m[0], m[4], m[12], m[1], m[5], m[13], m[3], m[7], m[15]}
+			if e.tr3d.Tint != 0 {
+				a *= float64(e.tr3d.Tint&0xff) / 255
+			}
+			t.picture(t.pics[e.img.Version], core.DrawOp{W: e.w, H: e.h}, to.mul(flat), within, a, joins)
+		case effectTransition:
+			// A shader bends the scenes on their way; where they rest is
+			// where their texts belong.
+			at := at.mul(projectionOf(matrix{1, 0, 0, 1, float64(op.X), float64(op.Y)}))
+			t.drawing(e.transition.from, at, within, a, true)
+			t.drawing(e.transition.to, at, within, a, true)
+		}
+	}
+}
+
+// picture walks p as op draws it, to mapping op's points to pixels.
+func (t *textWalk) picture(p *picture, op core.DrawOp, to projection, clip box, alpha float64, joining bool) {
+	pw, ph := float64(p.size.Width), float64(p.size.Height)
+	w, h := float64(op.W), float64(op.H)
+	if w == 0 && h == 0 {
+		w, h = pw, ph
+	}
+	// The part of the picture drawn.
+	sx, sy, sw, sh := float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2)
+	if sw == 0 && sh == 0 {
+		sx, sy, sw, sh = 0, 0, pw, ph
+	}
+	if sw <= 0 || sh <= 0 {
+		return
+	}
+	b, ok := to.rect(float64(op.X), float64(op.Y), w, h)
+	if !ok {
+		return
+	}
+	kx, ky := w/sw, h/sh
+	at := to.mul(projectionOf(matrix{kx, 0, 0, ky, float64(op.X) - sx*kx, float64(op.Y) - sy*ky}))
+	t.drawing(p.drawing, at, clip.intersect(b), alpha, joining)
+}
+
+func (t *textWalk) text(d *core.Drawing, op core.DrawOp, st *drawState, to projection, clip box, alpha float64, joining bool) {
+	color, plain := st.fillColor, st.fillGrad == nil
+	if op.Kind == core.DrawStrokeText {
+		color, plain = st.strokeColor, st.strokeGrad == nil
+	}
+	if plain {
+		alpha *= float64(color&0xff) / 255
+	}
+	if op.Font.Size <= 0 {
+		return
+	}
+	m := d.TextMetrics(op.Text, op.Font)
+	r := textRun{
+		op: op, lineWidth: st.lineWidth, to: to, clip: clip, alpha: alpha, joining: joining,
+		x: float64(op.X + op.X1), y: float64(op.Y + op.Y1),
+		w: float64(m.Width), ascent: float64(m.Ascent), descent: float64(m.Descent),
+	}
+	var ok bool
+	if r.box, ok = to.rect(r.x, r.y-r.ascent, r.w, r.ascent+r.descent); !ok {
+		return
+	}
+	// The font size where the line's middle lands.
+	x0, y0, ok0 := to.apply(r.x+r.w/2, r.y)
+	x1, y1, ok1 := to.apply(r.x+r.w/2, r.y-float64(op.Font.Size))
+	if r.em = math.Hypot(x1-x0, y1-y0); !ok0 || !ok1 || !(r.em > 0) {
+		return
+	}
+	t.runs = append(t.runs, r)
+}
