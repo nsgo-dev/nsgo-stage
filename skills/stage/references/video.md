@@ -224,6 +224,8 @@ All file writers write atomically (temporary file renamed on completion).
   - `opts.Bitrate` or `opts.Quality` (1–100), `opts.AudioBitrate`.
 - **Single static screen / key frame file:** `motion.Image(ctx, comp, "dist/screen.png", opts)` — writes one frame atomically as `.png` or `.jpg`/`.jpeg` (`opts.Quality`, default `90`). Renders frame `opts.From` (default `0`), treats a zero `Composition.Frames` as `1` for static screens, and needs no FFmpeg.
 - **Single key frame in memory:** `img, err := motion.Still(comp, frameIndex, opts)` returns `*image.RGBA` (also treats zero `Composition.Frames` as `1`).
+- **Contact sheet:** `motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames, Columns, Width})` — chosen frames (default: 12 spread over the video) in one image, each labeled with its index and time.
+- **Text check:** `found, err := motion.Check(ctx, comp, motion.CheckOptions{...})` returns `[]motion.Finding` (`Problem`, `Text`, `Frame`, `Box` in points, `Value`, `Limit`) for `TextOutside` (`SafeArea`; negative edges allow bleed), `TextFaint` (`MinContrast`, WCAG ratio, default `2`) and `TextBrief` (`WordsPerSecond`, default `5`; `CharactersPerSecond` for Chinese and Japanese, default `12`). Moving, fading, transitioning and covered text is not judged.
 - **Image sequence:** `motion.Images(ctx, comp, "frames/%04d.png", opts)` (`.png`, `.jpg`/`.jpeg` with `opts.Quality`).
 - **Animated GIF:** `motion.GIF(ctx, comp, "dist/out.gif", opts)` (`opts.Palette`, `opts.Plays`).
 - **Custom consumer:** `motion.Frames(ctx, comp, opts, func(index int, img *image.RGBA) error { ... })`.

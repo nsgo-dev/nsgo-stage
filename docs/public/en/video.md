@@ -202,6 +202,29 @@ For shader effects between two scenes, use `motion.ShaderTransition` instead.
 
 A video clip's audio is not played automatically; decode it with `audio.OpenSound` and trigger it on an `audio.Sheet`.
 
+## Check frames before rendering
+
+Look a video over in one image, and measure the text a still does not show to be wrong:
+
+```go
+err := motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310}})
+
+found, err := motion.Check(ctx, comp, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
+for _, f := range found {
+	fmt.Println(f)
+}
+```
+
+| Finding | Measured | Limit |
+| --- | --- | --- |
+| `TextOutside` | Points past the frame or safe area | `SafeArea`; a negative edge allows bleed |
+| `TextFaint` | WCAG contrast of the glyphs' pixels with those around them | `MinContrast`, default `2`; WCAG asks `3` of large text and `4.5` of other text |
+| `TextBrief` | Seconds the text shows | Seconds to read it at `WordsPerSecond` (default `5`), or `CharactersPerSecond` (default `12`) in Chinese and Japanese |
+
+- Position and contrast are judged only at rest: text that moves, fades, is in a transition or is covered is not a finding.
+- `Check` never fails a render for what it finds; decide from each finding's `Frame`, `Text` and `Box`.
+- A slow image source of your own can skip its work while `f.Unseen()` reports that only the frame's text is wanted, as `stage3d` and `f.Clip` do.
+
 ## Export video, images, or preview
 
 All file writers write atomically through a temporary file renamed on completion:

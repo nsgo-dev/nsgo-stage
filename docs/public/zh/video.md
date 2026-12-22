@@ -202,6 +202,29 @@ d.DrawShader(prog.Paint(core.Uniforms{"Time": f.Seconds()}), x, y, w, h)
 
 视频片段的音轨不会自动播放，需用 `audio.OpenSound` 解码后在 `audio.Sheet` 上触发。
 
+## 渲染前检查画面
+
+用一张图通览整段视频，并测量静帧看不出的文字问题：
+
+```go
+err := motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310}})
+
+found, err := motion.Check(ctx, comp, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
+for _, f := range found {
+	fmt.Println(f)
+}
+```
+
+| 结果 | 测量值 | 限值 |
+| --- | --- | --- |
+| `TextOutside` | 超出画面或安全区的点数 | `SafeArea`；负值允许出血 |
+| `TextFaint` | 字形像素与其周围像素的 WCAG 对比度 | `MinContrast`，默认 `2`；WCAG 对大字要求 `3`，其他文字 `4.5` |
+| `TextBrief` | 文字显示的秒数 | 按 `WordsPerSecond`（默认 `5`）读完所需的秒数，中文和日文按 `CharactersPerSecond`（默认 `12`） |
+
+- 位置和对比度只在文字静止时判断：移动、淡入淡出、转场中或被遮住的文字不会报告。
+- `Check` 不会因检查结果让渲染失败，由你根据每条结果的 `Frame`、`Text` 和 `Box` 决定。
+- 自己写的慢速图像源可在 `f.Unseen()` 为真（只需要这一帧的文字）时跳过绘制，`stage3d` 和 `f.Clip` 就是这样做的。
+
 ## 导出视频、图片或预览
 
 所有文件写出函数都先写临时文件，完成后原子重命名：

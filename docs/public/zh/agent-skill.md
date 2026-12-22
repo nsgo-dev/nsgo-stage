@@ -32,7 +32,7 @@ bunx skills add nsgo-dev/nsgo-stage
 
 1. 先锁定规格：画面比例、像素尺寸、`Scale: 2`、`FPS`、速度与小节数、配色、字体和语言。
 2. 选择单小节时长能整除帧数的速度（如 4/4 拍 120 BPM = 30 FPS 下的 60 帧），让场景转场对齐小节线。
-3. 跑 `motion.Video` 前，先用 `motion.Image`（`motion.Options{From: frame}`）或 `motion.Still` 导出 4–8 张代表帧检查排版。
+3. 跑 `motion.Video` 前，先看 `motion.ContactSheet` 拼图和 `motion.Check` 的检查结果，并用 `motion.Image` 逐帧核对。
 4. 用 `f.Picture` 缓存不变的卡片、阴影、图标和文字块，只光栅化一次并走 GPU 合成。
 5. 用 `audio.Render` 渲染一次配乐，并在所有语言版本间复用同一份 `*audio.Sound`。
 

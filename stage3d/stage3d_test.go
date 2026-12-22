@@ -423,6 +423,50 @@ func TestOpenBytes(t *testing.T) {
 	}
 }
 
+// TestUnseenFrames checks that a frame drawn only for its text costs no 3D
+// render and gets an image of the same size.
+func TestUnseenFrames(t *testing.T) {
+	sc, err := stage3d.OpenBytes("inline.scene.yaml", []byte(testBoxSceneYAML), nil, stage3d.Options{Width: 48, Height: 48})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	size := core.Size{Width: 48, Height: 48}
+	var unseen, seen int
+	comp := motion.Composition{Width: 64, Height: 64, Frames: 12, Draw: func(d *core.Drawing, f motion.Frame) {
+		img, err := sc.Image(f)
+		if err != nil {
+			f.Fail(err)
+			return
+		}
+		b := img.Pixels.Bounds()
+		if f.Unseen() {
+			unseen++
+			if b.Dx() != 1 || b.Dy() != 1 {
+				t.Errorf("unseen frame %d rendered %v", f.Index, b)
+			}
+		} else {
+			seen++
+			if b.Dx() == 1 {
+				t.Errorf("frame %d was not rendered", f.Index)
+			}
+		}
+		if img.Size != size {
+			t.Errorf("frame %d is %v, want %v", f.Index, img.Size, size)
+		}
+		d.DrawImageIn(img, 0, 0, 64, 64)
+		d.SetFillColor(core.RGB(0xffffff)).FillText("Text", 8, 40, core.Font{Size: 16})
+	}}
+	if _, err := motion.Check(context.Background(), comp, motion.CheckOptions{}); errors.Is(err, motion.ErrNoRenderer) {
+		t.Skip(err)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if unseen == 0 || seen == 0 {
+		t.Errorf("%d frames unseen and %d seen", unseen, seen)
+	}
+}
+
 func TestOrbitOrthoFocalLengthAndView(t *testing.T) {
 	fsys := fstest.MapFS{
 		"box.scene.yaml": {Data: []byte(testBoxSceneYAML)},

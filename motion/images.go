@@ -62,18 +62,26 @@ func Images(ctx context.Context, comp Composition, pattern string, opts Options)
 // opts.workers() goroutines at once, while the next frames draw. It
 // returns once every fn has, with the first error.
 func framesOnWorkers(ctx context.Context, comp Composition, opts Options, fn func(index int, img *image.RGBA) error) error {
+	return eachOnWorkers(opts.workers(), func(run func(int, *image.RGBA) error) error {
+		return Frames(ctx, comp, opts, run)
+	}, fn)
+}
+
+// eachOnWorkers calls render with a function that runs fn on up to workers
+// goroutines at once, and returns once every fn has, with the first error.
+func eachOnWorkers(workers int, render func(run func(int, *image.RGBA) error) error, fn func(index int, img *image.RGBA) error) error {
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
 		first error
-		slots = make(chan struct{}, opts.workers())
+		slots = make(chan struct{}, workers)
 	)
 	failed := func() error {
 		mu.Lock()
 		defer mu.Unlock()
 		return first
 	}
-	err := Frames(ctx, comp, opts, func(index int, img *image.RGBA) error {
+	err := render(func(index int, img *image.RGBA) error {
 		if err := failed(); err != nil {
 			return err
 		}
