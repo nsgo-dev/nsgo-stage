@@ -241,4 +241,12 @@ for _, f := range found {
 
 `motion.Options` 还支持局部帧范围（`From`、`To`）、并行 worker 数（`Workers`）和进度条（`Progress: motion.ProgressBar(os.Stdout)`）。
 
-柔和的渐变和模糊在画面里经过抖动，不会出现色带。压缩可能让一部分色带重新出现，8 位 H.264 最明显：可以提高 `Quality` 或 `Bitrate`，或导出 `ProRes`，它能保持平滑，但文件大得多。
+柔和的渐变和模糊在画面里经过抖动，不会出现色带，但视频用默认的 `Quality`（80）编码时会丢掉抖动。下面是能让渐变保持平滑的最低设置，以及三秒发布影片相对默认设置的文件大小：
+
+| 编码器 | `H264` | `HEVC` |
+| --- | --- | --- |
+| VideoToolbox（Apple M4） | `Quality: 85`，1.6 倍 | `Quality: 92`，4 倍 |
+| VAAPI（Intel，Linux） | `Quality: 95`，2.3 倍 | `Quality: 95`，2.2 倍 |
+| libopenh264（没有 VAAPI 的 Linux） | 任何 `Quality` 或 `Bitrate` 都会留下色带 | 不可用 |
+
+各编码器对 `Quality` 的理解不同，所以用其他编码器时（例如 Windows 上的），请在成品文件里检查一段渐变。`ProRes` 能保持渐变平滑，但文件大得多。

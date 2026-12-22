@@ -58,9 +58,9 @@ Paths without a module are under `motion/`.
 - A clip is the exception: it is opened before rendering, and its picture at a time is the same however often or in whatever order it is read, as `mediafile` promises.
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing and compositing run in parallel, so a composition needs no locks.
 - A picture depends only on its drawing: a render finds it by the content of the ops its `draw` records, never by the frame, so frames reuse it in any order with the pixels drawing it again would give.
-- A picture fades as one, its pixels times the alpha, so a card covers its own shadow while it fades.
+- A picture fades as one, its pixels times the alpha, so a card covers its own shadow as it fades.
 - Frames render through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine.
-- Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames lay text out as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
+- Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames lay text out as a canvas does. Rich runs wait for NSGo's `Drawing` to have them.
 - Split text takes its places from that engine too, and keeps whole what would draw differently apart.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - `Check` reports measurements, and its caller sets the limits. False alarms cost more than misses, so text is judged only at rest, at its best.
@@ -77,7 +77,7 @@ Paths without a module are under `motion/`.
 
 On the GPU, a worker plans each sample into SDF shapes, polygons, strokes, gradients, clips, blends, cached pictures, images and text runs, and effects. Only what needs native rasterization (shadows, complex clips, canvas shaders) rasterizes in the boxes it covers before compositing; samples average on a hardware GPU before readback.
 
-Each picture, versioned pixel image and text run uploads once per worker and is forgotten once no frame has drawn it for a while.
+Each picture, versioned pixel image and text run uploads once per worker, until no frame has drawn it for a while.
 
 With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
