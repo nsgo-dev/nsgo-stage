@@ -240,3 +240,5 @@ All file writers write atomically through a temporary file renamed on completion
 | Window preview | `motion.NewPlayer(cx, comp)` | NSGo canvas preview: `Canvas()`, `Play()`, `Pause()`, `Seek(i)`, `Frame()`, `Playing()` |
 
 `motion.Options` also accepts partial ranges (`From`, `To`), worker count (`Workers`), and progress reporting (`Progress: motion.ProgressBar(os.Stdout)`).
+
+Frames dither soft gradients and blurs so that they show no steps. Compression may bring some back, most of all in 8-bit H.264: raise `Quality` or `Bitrate`, or export `ProRes`, which keeps them smooth in a much larger file.

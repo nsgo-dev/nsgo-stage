@@ -297,7 +297,7 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 	}
 	defaultRaster := usingDefaultRasterizer()
 	if !drawnPics && !drawnFX && (!defaultRaster || noGPU.Load()) {
-		return c.rasterize(drawings)
+		return c.rasterize(drawings, pics)
 	}
 	if *gpu == nil && !noGPU.Load() {
 		comp, err := c.hardwareCompositor(len(drawings))
@@ -327,15 +327,7 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 			}
 			*gpu = comp
 		} else {
-			resolved := make([]*core.Drawing, len(drawings))
-			for i, d := range drawings {
-				r, err := resolvePictures(d, pics)
-				if err != nil {
-					return nil, err
-				}
-				resolved[i] = r
-			}
-			return c.rasterize(resolved)
+			return c.rasterize(drawings, pics)
 		}
 	}
 	samples := make([][]step, len(drawings))
@@ -374,16 +366,17 @@ func (c Composition) hardwareCompositor(samples int) (*compositor, error) {
 	return comp, nil
 }
 
-// rasterize plays a frame's drawings and averages them.
-func (c Composition) rasterize(drawings []*core.Drawing) (*image.RGBA, error) {
+// rasterize plays a frame's drawings, the pictures they draw as their
+// pixels, and averages them.
+func (c Composition) rasterize(drawings []*core.Drawing, pics map[uint64]*picture) (*image.RGBA, error) {
 	size, scale := c.Size(), c.scale()
 	if len(drawings) == 1 {
-		return c.pixels(drawings[0], size, scale)
+		return c.pixels(drawings[0], pics, size, scale)
 	}
 	var sum []uint32
 	var out *image.RGBA
 	for _, d := range drawings {
-		img, err := c.pixels(d, size, scale)
+		img, err := c.pixels(d, pics, size, scale)
 		if err != nil {
 			return nil, err
 		}
@@ -402,8 +395,8 @@ func (c Composition) rasterize(drawings []*core.Drawing) (*image.RGBA, error) {
 }
 
 // pixels rasterizes d and checks it came out at the composition's size.
-func (c Composition) pixels(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
-	img, err := rasterize(d, size, scale)
+func (c Composition) pixels(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale float64) (*image.RGBA, error) {
+	img, err := rasterizeSoft(d, pics, size, scale, image.Point{})
 	if err != nil {
 		return nil, err
 	}

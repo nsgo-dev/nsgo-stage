@@ -35,29 +35,23 @@ func newOpWalker(scale float64, bounds box) *opWalker {
 func (w *opWalker) apply(op core.DrawOp) {
 	k, st, tp := op.Kind, &w.st, &w.path
 	if k.BuildsPath() {
+		w.box = w.box.trace(st.m, op)
 		tol := 0.25 / max(st.m.norm()*w.scale, 1e-3)
 		switch k {
 		case core.DrawMoveTo:
-			w.box = w.box.add(st.m.apply(float64(op.X), float64(op.Y)))
 			tp.moveTo(float64(op.X), float64(op.Y))
 		case core.DrawLineTo:
-			w.box = w.box.add(st.m.apply(float64(op.X), float64(op.Y)))
 			tp.lineTo(float64(op.X), float64(op.Y))
 		case core.DrawQuadTo:
-			w.box = w.box.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X), float64(op.Y)))
 			tp.quadTo(float64(op.X1), float64(op.Y1), float64(op.X), float64(op.Y), tol)
 		case core.DrawCubicTo:
-			w.box = w.box.add(st.m.apply(float64(op.X1), float64(op.Y1))).add(st.m.apply(float64(op.X2), float64(op.Y2))).
-				add(st.m.apply(float64(op.X), float64(op.Y)))
 			tp.cubicTo(float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y), tol)
 		case core.DrawArc:
 			r := float64(op.R)
-			w.box = w.box.union(rect(st.m, float64(op.X)-r, float64(op.Y)-r, 2*r, 2*r))
 			tp.arc(float64(op.X), float64(op.Y), r, float64(op.A0), float64(op.A1), op.CCW, tol)
 		case core.DrawClosePath:
 			tp.closePath()
 		case core.DrawRect:
-			w.box = w.box.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
 			if tp.kind == pathEmpty {
 				tp.kind = pathRect
 				tp.x, tp.y, tp.w, tp.h = float64(op.X), float64(op.Y), float64(op.W), float64(op.H)
@@ -72,7 +66,6 @@ func (w *opWalker) apply(op core.DrawOp) {
 				tp.curX, tp.curY, tp.hasCur = x, y, true
 			}
 		case core.DrawRoundRect:
-			w.box = w.box.union(rect(st.m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
 			if tp.kind == pathEmpty {
 				tp.kind = pathRoundRect
 				tp.x, tp.y, tp.w, tp.h, tp.r = float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R)
@@ -85,7 +78,6 @@ func (w *opWalker) apply(op core.DrawOp) {
 				}
 			}
 		case core.DrawEllipse:
-			w.box = w.box.union(rect(st.m, float64(op.X-op.R), float64(op.Y-op.RY), 2*float64(op.R), 2*float64(op.RY)))
 			if tp.kind == pathEmpty {
 				tp.kind = pathEllipse
 				tp.x, tp.y, tp.rx, tp.ry = float64(op.X), float64(op.Y), float64(op.R), float64(op.RY)
@@ -110,17 +102,8 @@ func (w *opWalker) apply(op core.DrawOp) {
 		if n := len(w.stack); n > 0 {
 			*st, w.stack = w.stack[n-1], w.stack[:n-1]
 		}
-	case core.DrawTranslate:
-		st.m = st.m.mul(matrix{1, 0, 0, 1, float64(op.X), float64(op.Y)})
-	case core.DrawScale:
-		st.m = st.m.mul(matrix{float64(op.X), 0, 0, float64(op.Y), 0, 0})
-	case core.DrawRotate:
-		s, c := math.Sincos(float64(op.A))
-		st.m = st.m.mul(matrix{c, s, -s, c, 0, 0})
-	case core.DrawTransform:
-		st.m = st.m.mul(matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)})
-	case core.DrawSetTransform:
-		st.m = matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)}
+	case core.DrawTranslate, core.DrawScale, core.DrawRotate, core.DrawTransform, core.DrawSetTransform:
+		st.m = st.m.play(op)
 	case core.DrawAlpha:
 		st.alpha = op.A
 	case core.DrawClip:
@@ -166,6 +149,45 @@ func (w *opWalker) apply(op core.DrawOp) {
 	case core.DrawLineDashOffset:
 		st.dashOffset = float64(op.X)
 	}
+}
+
+// play returns m after op, when op transforms.
+func (m matrix) play(op core.DrawOp) matrix {
+	switch op.Kind {
+	case core.DrawTranslate:
+		return m.mul(matrix{1, 0, 0, 1, float64(op.X), float64(op.Y)})
+	case core.DrawScale:
+		return m.mul(matrix{float64(op.X), 0, 0, float64(op.Y), 0, 0})
+	case core.DrawRotate:
+		s, c := math.Sincos(float64(op.A))
+		return m.mul(matrix{c, s, -s, c, 0, 0})
+	case core.DrawTransform:
+		return m.mul(matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)})
+	case core.DrawSetTransform:
+		return matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)}
+	}
+	return m
+}
+
+// trace grows b by what op adds to the path, mapped by m.
+func (b box) trace(m matrix, op core.DrawOp) box {
+	switch op.Kind {
+	case core.DrawMoveTo, core.DrawLineTo:
+		return b.add(m.apply(float64(op.X), float64(op.Y)))
+	case core.DrawQuadTo:
+		return b.add(m.apply(float64(op.X1), float64(op.Y1))).add(m.apply(float64(op.X), float64(op.Y)))
+	case core.DrawCubicTo:
+		return b.add(m.apply(float64(op.X1), float64(op.Y1))).add(m.apply(float64(op.X2), float64(op.Y2))).
+			add(m.apply(float64(op.X), float64(op.Y)))
+	case core.DrawArc:
+		r := float64(op.R)
+		return b.union(rect(m, float64(op.X)-r, float64(op.Y)-r, 2*r, 2*r))
+	case core.DrawRect, core.DrawRoundRect:
+		return b.union(rect(m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
+	case core.DrawEllipse:
+		return b.union(rect(m, float64(op.X-op.R), float64(op.Y-op.RY), 2*float64(op.R), 2*float64(op.RY)))
+	}
+	return b
 }
 
 // projection maps points of a drawing to pixels of the frame, through

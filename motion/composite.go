@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -84,8 +83,10 @@ type step struct {
 	// Optional hardware scissor clip rectangle (x, y, w, h) in screen pixels.
 	hasScissor bool
 	scissor    [4]int32
-	// box bounds the pixels the step covers.
-	box box
+	// box bounds the pixels the step covers, and soft those in it whose
+	// colors change too slowly to round without showing steps.
+	box  box
+	soft box
 
 	// 3D quad homogeneous clip-space vertices (TL, TR, BR, BL) for step3D.
 	clip [4][4]float32
@@ -137,6 +138,16 @@ func (m matrix) mul(n matrix) matrix {
 
 func (m matrix) apply(x, y float64) (float64, float64) {
 	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
+}
+
+// inverse returns the matrix that undoes m, false when m flattens.
+func (m matrix) inverse() (matrix, bool) {
+	det := m[0]*m[3] - m[1]*m[2]
+	if math.Abs(det) < 1e-12 {
+		return matrix{}, false
+	}
+	a, b, c, d := m[3]/det, -m[1]/det, -m[2]/det, m[0]/det
+	return matrix{a, b, c, d, -(a*m[4] + c*m[5]), -(b*m[4] + d*m[5])}, true
 }
 
 // norm bounds how much m stretches a length.
@@ -241,8 +252,9 @@ func axisAlignedTransform(m matrix) bool {
 // run is what a drawing draws between pictures: the paint ops in it and
 // the pixels they cover.
 type run struct {
-	ops []int
-	box box
+	ops  []int
+	box  box
+	soft bool
 }
 
 // plan splits a sample's drawing into the steps that composite it: each
@@ -315,12 +327,14 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 			case downOK:
 				prev.ops = append(prev.ops, cur.ops...)
 				prev.box = prev.box.union(cur.box)
+				prev.soft = prev.soft || cur.soft
 				steps[last].box = prev.box
 				cur = &run{box: nothing}
 				return
 			case upOK:
 				cur.ops = append(prev.ops, cur.ops...)
 				cur.box = prev.box.union(cur.box)
+				cur.soft = cur.soft || prev.soft
 				steps = append(steps[:last], steps[last+1:]...)
 				segs = append(segs[:last], segs[last+1:]...)
 			}
@@ -379,6 +393,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 									steps = append(steps, step{kind: stepSDF2D, sdfVerts: verts, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
 									segs = append(segs, nil)
 								}
+								steps[len(steps)-1].soften(paint, sb)
 							}
 							handled = true
 						}
@@ -386,7 +401,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 						sb = st.clipBox(sb)
 						if !sb.empty() {
 							flush()
-							steps = append(steps, step{kind: stepSDF2DGrad, sdfVerts: verts, grad: paint.grad, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+							steps = append(steps, step{kind: stepSDF2DGrad, sdfVerts: verts, grad: paint.grad, box: sb, soft: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
 							segs = append(segs, nil)
 						}
 						handled = true
@@ -421,6 +436,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 										steps = append(steps, step{kind: stepPoly2D, polyVerts: verts, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
 										segs = append(segs, nil)
 									}
+									steps[len(steps)-1].soften(paint, sb)
 								}
 								handled = true
 							}
@@ -428,7 +444,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 							sb = st.clipBox(sb)
 							if !sb.empty() {
 								flush()
-								steps = append(steps, step{kind: stepPoly2DGrad, polyVerts: verts, grad: paint.grad, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+								steps = append(steps, step{kind: stepPoly2DGrad, polyVerts: verts, grad: paint.grad, box: sb, soft: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
 								segs = append(segs, nil)
 							}
 							handled = true
@@ -453,6 +469,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 										steps = append(steps, step{kind: stepPoly2D, polyVerts: verts, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
 										segs = append(segs, nil)
 									}
+									steps[len(steps)-1].soften(paint, sb)
 								}
 								handled = true
 							}
@@ -460,7 +477,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 							sb = st.clipBox(sb)
 							if !sb.empty() {
 								flush()
-								steps = append(steps, step{kind: stepPoly2DGrad, polyVerts: verts, grad: paint.grad, box: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
+								steps = append(steps, step{kind: stepPoly2DGrad, polyVerts: verts, grad: paint.grad, box: sb, soft: sb, blend: st.composite, hasScissor: hasSc, scissor: scRect})
 								segs = append(segs, nil)
 							}
 							handled = true
@@ -486,6 +503,12 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 					}
 					s.hasScissor, s.scissor = hasSc, scRect
 					s.box = st.clipBox(s.box)
+					switch {
+					case s.kind == stepTransition:
+						s.soft = softTransition(s, frame)
+					case s.kind != step3D || s.pic != nil && s.pic.soft:
+						s.soft = s.box
+					}
 					steps = append(steps, s)
 					segs = append(segs, nil)
 				}
@@ -502,6 +525,9 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 				s.blend = st.composite
 				s.hasScissor, s.scissor = hasSc, scRect
 				s.box = st.clipBox(s.box)
+				if p.soft {
+					s.soft = s.box
+				}
 				steps = append(steps, s)
 				segs = append(segs, nil)
 				continue
@@ -589,6 +615,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 			continue
 		}
 		cur.ops = append(cur.ops, i)
+		cur.soft = cur.soft || softPaint(d, op, st, pics)
 		cur.box = cur.box.union(b)
 	}
 	flush()
@@ -601,6 +628,9 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 			return nil, err
 		}
 		steps[i].img, steps[i].m, steps[i].nearest = img, m, true
+		if sg.soft {
+			steps[i].soft = sg.box
+		}
 	}
 	return steps, nil
 }
@@ -962,12 +992,8 @@ func (c Composition) rasterSegment(d *core.Drawing, sg *run, pics map[uint64]*pi
 	}
 	seg := *d
 	seg.Ops = ops
-	r, err := resolvePictures(&seg, pics)
-	if err != nil {
-		return nil, matrix{}, err
-	}
-	img, err := rasterize(r, core.Size{Width: core.Points(float64(w) / scale), Height: core.Points(float64(h) / scale)}, scale)
-
+	size := core.Size{Width: core.Points(float64(w) / scale), Height: core.Points(float64(h) / scale)}
+	img, err := rasterizeSoft(&seg, pics, size, scale, image.Pt(int(x0), int(y0)))
 	if err != nil {
 		return nil, matrix{}, err
 	}
@@ -1006,11 +1032,7 @@ func pictureOf(d *core.Drawing, op core.DrawOp, pics map[uint64]*picture) *pictu
 // rasterResolved rasterizes d at the composition's size with the
 // pictures it draws as their pixels.
 func (c Composition) rasterResolved(d *core.Drawing, pics map[uint64]*picture) (*image.RGBA, error) {
-	d, err := resolvePictures(d, pics)
-	if err != nil {
-		return nil, err
-	}
-	return c.pixels(d, c.Size(), c.scale())
+	return c.pixels(d, pics, c.Size(), c.scale())
 }
 
 // noGPU is set once a renderer found no hardware GPU, so that later renders
@@ -1034,22 +1056,28 @@ type gpuRenderer interface {
 
 // compositor composites a worker's frames on its own GPU renderer.
 type compositor struct {
-	r       gpuRenderer
-	dev     *gpu.Device
-	width   int
-	height  int
-	samples int
-	clear   core.Color
-	layout  *gpu.BindGroupLayout
-	pipe    *gpu.Pipeline
-	linear  *gpu.Sampler
-	nearest *gpu.Sampler
-	// targets are a render target for each sample, and out averages them.
-	targets []*gpu.RenderTarget
-	out     *gpu.RenderTarget
-	average *gpu.Pipeline
-	avgLay  *gpu.BindGroupLayout
-	avgBind *gpu.BindGroup
+	r   gpuRenderer
+	dev *gpu.Device
+	// software is whether r draws on the CPU, where shading every pixel to
+	// output a frame costs more than reading its samples back.
+	software bool
+	width    int
+	height   int
+	samples  int
+	clear    core.Color
+	layout   *gpu.BindGroupLayout
+	pipe     *gpu.Pipeline
+	linear   *gpu.Sampler
+	nearest  *gpu.Sampler
+	// targets are a render target for each sample, in workFormat, and out
+	// is their average in 8 bits, rounded or dithered, on hardware.
+	targets    []*gpu.RenderTarget
+	out        *gpu.RenderTarget
+	outBind    *gpu.BindGroup
+	roundPipe  *gpu.Pipeline
+	ditherPipe *gpu.Pipeline
+	// limit is the pipeline that limits a target to 1.
+	limit *gpu.Pipeline
 	// verts holds each sample's layer/3D quads, grown as needed.
 	verts []*gpu.Buffer
 	// runs are textures for what is rasterized between pictures, by
@@ -1488,31 +1516,6 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 }
 `
 
-// averageWGSL returns the shader that averages n samples' pixels.
-func averageWGSL(n int) string {
-	var b strings.Builder
-	for i := range n {
-		fmt.Fprintf(&b, "@group(0) @binding(%d) var s%d: texture_2d<f32>;\n", i, i)
-	}
-	b.WriteString(`
-@vertex
-fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-	let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-	return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-}
-
-@fragment
-fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-	let at = vec2<i32>(pos.xy);
-	var sum = vec4<f32>(0.0);
-`)
-	for i := range n {
-		fmt.Fprintf(&b, "\tsum = sum + textureLoad(s%d, at, 0);\n", i)
-	}
-	fmt.Fprintf(&b, "\treturn sum / %d.0;\n}\n", n)
-	return b.String()
-}
-
 // newCompositor makes a compositor of frames width by height pixels
 // averaging samples samples over clear. When software is true it uses
 // gpu.NewSoftwareRenderer; otherwise it tries gpu.NewHardwareRenderer and
@@ -1530,7 +1533,7 @@ func newCompositor(width, height, samples int, clear core.Color, software bool) 
 		r = hr
 	}
 	c := &compositor{
-		r: r, dev: r.Device(), width: width, height: height,
+		r: r, dev: r.Device(), software: software, width: width, height: height,
 		samples: max(samples, 1), clear: clear,
 		textures:     map[*picture]*texture{},
 		imgTextures:  map[imgTexKey]*texture{},
@@ -1584,7 +1587,7 @@ func (c *compositor) init() error {
 				{Location: 2, Format: gpu.VertexFloat32x4, Offset: 6 * 4},
 			},
 		}},
-		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendPremultipliedAlpha()}},
+		Targets: []gpu.ColorTargetState{{Format: workFormat, Blend: gpu.BlendPremultipliedAlpha()}},
 	}); err != nil {
 		return err
 	}
@@ -1599,7 +1602,7 @@ func (c *compositor) init() error {
 		return err
 	}
 	for range c.samples {
-		t, err := dev.CreateRenderTarget(nil, gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: gpu.FormatRGBA8Unorm})
+		t, err := dev.CreateRenderTarget(nil, gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: workFormat})
 		if err != nil {
 			return err
 		}
@@ -1607,35 +1610,10 @@ func (c *compositor) init() error {
 	}
 	c.verts = make([]*gpu.Buffer, c.samples)
 	c.runs = make([][]*texture, c.samples)
-	if c.samples == 1 {
+	if c.software {
 		return nil
 	}
-	if c.out, err = dev.CreateRenderTarget(nil, gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: gpu.FormatRGBA8Unorm}); err != nil {
-		return err
-	}
-	entries := make([]gpu.BindGroupLayoutEntry, c.samples)
-	binds := make([]gpu.BindGroupEntry, c.samples)
-	for i := range c.samples {
-		entries[i] = gpu.BindGroupLayoutEntry{Binding: uint32(i), Visibility: gpu.StageFragment, Type: gpu.BindingTexture}
-		binds[i] = gpu.BindGroupEntry{Binding: uint32(i), Texture: c.targets[i].Color}
-	}
-	if c.avgLay, err = dev.CreateBindGroupLayout(nil, entries); err != nil {
-		return err
-	}
-	avg, err := compileWGSLCached(averageWGSL(c.samples))
-	if err != nil {
-		return err
-	}
-	if c.average, err = dev.CreatePipeline(nil, gpu.PipelineDesc{
-		Vertex:   gpu.ShaderStage{Module: avg, EntryPoint: "vs_main"},
-		Fragment: gpu.ShaderStage{Module: avg, EntryPoint: "fs_main"},
-		Layouts:  []*gpu.BindGroupLayout{c.avgLay},
-		Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
-	}); err != nil {
-		return err
-	}
-	c.avgBind, err = dev.CreateBindGroup(nil, c.avgLay, binds)
-	return err
+	return c.initOutput()
 }
 
 // initEffects lazily creates the blur ping-pong targets and backdrop/glass pipelines.
@@ -1645,7 +1623,7 @@ func (c *compositor) initEffects() error {
 	}
 	dev := c.dev
 	var err error
-	desc := gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: gpu.FormatRGBA8Unorm}
+	desc := gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: workFormat}
 	if c.blurA, err = dev.CreateRenderTarget(nil, desc); err != nil {
 		return err
 	}
@@ -1658,7 +1636,7 @@ func (c *compositor) initEffects() error {
 		if nw < 4 || nh < 4 {
 			break
 		}
-		dDesc := gpu.RenderTargetDesc{Width: uint32(nw), Height: uint32(nh), ColorFormat: gpu.FormatRGBA8Unorm}
+		dDesc := gpu.RenderTargetDesc{Width: uint32(nw), Height: uint32(nh), ColorFormat: workFormat}
 		if c.blurDown[l], err = dev.CreateRenderTarget(nil, dDesc); err != nil {
 			return err
 		}
@@ -1684,7 +1662,7 @@ func (c *compositor) initEffects() error {
 		Vertex:   gpu.ShaderStage{Module: blurMod, EntryPoint: "vs_main"},
 		Fragment: gpu.ShaderStage{Module: blurMod, EntryPoint: "fs_main"},
 		Layouts:  []*gpu.BindGroupLayout{c.blurLayout},
-		Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+		Targets:  []gpu.ColorTargetState{{Format: workFormat}},
 	}); err != nil {
 		return err
 	}
@@ -1696,7 +1674,7 @@ func (c *compositor) initEffects() error {
 		Vertex:   gpu.ShaderStage{Module: downMod, EntryPoint: "vs_main"},
 		Fragment: gpu.ShaderStage{Module: downMod, EntryPoint: "fs_main"},
 		Layouts:  []*gpu.BindGroupLayout{c.blurLayout},
-		Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+		Targets:  []gpu.ColorTargetState{{Format: workFormat}},
 	}); err != nil {
 		return err
 	}
@@ -1720,7 +1698,7 @@ func (c *compositor) initEffects() error {
 		Fragment:      gpu.ShaderStage{Module: bdMod, EntryPoint: "fs_main"},
 		Layouts:       []*gpu.BindGroupLayout{c.backdropLay},
 		VertexBuffers: fxVertLayout,
-		Targets:       []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendPremultipliedAlpha()}},
+		Targets:       []gpu.ColorTargetState{{Format: workFormat, Blend: gpu.BlendPremultipliedAlpha()}},
 	}); err != nil {
 		return err
 	}
@@ -1736,7 +1714,7 @@ func (c *compositor) initEffects() error {
 		Fragment:      gpu.ShaderStage{Module: glMod, EntryPoint: "fs_main"},
 		Layouts:       []*gpu.BindGroupLayout{c.glassLay},
 		VertexBuffers: fxVertLayout,
-		Targets:       []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendPremultipliedAlpha()}},
+		Targets:       []gpu.ColorTargetState{{Format: workFormat, Blend: gpu.BlendPremultipliedAlpha()}},
 	}); err != nil {
 		return err
 	}
@@ -1796,7 +1774,7 @@ func (c *compositor) transitionPipe(key uint64, body string) (*gpu.Pipeline, err
 		Fragment:      gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
 		Layouts:       []*gpu.BindGroupLayout{c.transLay},
 		VertexBuffers: fxVertLayout,
-		Targets:       []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendPremultipliedAlpha()}},
+		Targets:       []gpu.ColorTargetState{{Format: workFormat, Blend: gpu.BlendPremultipliedAlpha()}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("motion: transition pipeline: %w", err)
@@ -1808,7 +1786,7 @@ func (c *compositor) transitionPipe(key uint64, body string) (*gpu.Pipeline, err
 // transitionTargets returns the pair of offscreen render targets for transition
 // nesting depth, creating them lazily.
 func (c *compositor) transitionTargets(depth int) ([2]*gpu.RenderTarget, error) {
-	desc := gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: gpu.FormatRGBA8Unorm}
+	desc := gpu.RenderTargetDesc{Width: uint32(c.width), Height: uint32(c.height), ColorFormat: workFormat}
 	for len(c.transTargets) <= depth {
 		a, err := c.dev.CreateRenderTarget(nil, desc)
 		if err != nil {
@@ -1840,14 +1818,34 @@ func (c *compositor) close() { c.r.Close() }
 // upload makes a texture of img.
 func (c *compositor) upload(img *image.RGBA) (*texture, error) {
 	b := img.Bounds()
+	t, err := c.newTexture(b.Dx(), b.Dy(), gpu.FormatRGBA8Unorm)
+	if err != nil {
+		return nil, err
+	}
+	c.dev.WriteTextureRGBA(t.tex, 0, 0, img)
+	return t, nil
+}
+
+// uploadHalves makes a texture of w by h pixels in half floats.
+func (c *compositor) uploadHalves(pix []byte, w, h int) (*texture, error) {
+	t, err := c.newTexture(w, h, gpu.FormatRGBA16Float)
+	if err != nil {
+		return nil, err
+	}
+	c.dev.WriteTextureRegion(gpu.TextureWrite{Texture: t.tex, Width: uint32(w), Height: uint32(h)},
+		pix, gpu.DataLayout{BytesPerRow: uint32(8 * w), RowsPerImage: uint32(h)})
+	return t, nil
+}
+
+// newTexture makes an empty texture and what binds it.
+func (c *compositor) newTexture(w, h int, format gpu.TextureFormat) (*texture, error) {
 	tex, err := c.dev.CreateTexture(nil, gpu.TextureDesc{
-		Width: uint32(b.Dx()), Height: uint32(b.Dy()), Format: gpu.FormatRGBA8Unorm,
+		Width: uint32(w), Height: uint32(h), Format: format,
 		Usage: gpu.TextureSampled | gpu.TextureCopyDst,
 	})
 	if err != nil {
 		return nil, err
 	}
-	c.dev.WriteTextureRGBA(tex, 0, 0, img)
 	t := &texture{tex: tex}
 	if t.linear, err = c.dev.CreateBindGroup(nil, c.layout, []gpu.BindGroupEntry{{Binding: 0, Texture: tex}, {Binding: 1, Sampler: c.linear}}); err != nil {
 		return nil, err
@@ -1864,11 +1862,17 @@ func (c *compositor) picture(p *picture) (*texture, error) {
 		t.used = c.frame
 		return t, nil
 	}
-	img, err := p.image()
-	if err != nil {
-		return nil, err
+	var t *texture
+	var err error
+	if pix := p.halves(); pix != nil {
+		t, err = c.uploadHalves(pix, p.width+2, p.height+2)
+	} else {
+		var img *image.RGBA
+		if img, err = p.image(); err != nil {
+			return nil, err
+		}
+		t, err = c.upload(img)
 	}
-	t, err := c.upload(img)
 	if err != nil {
 		return nil, err
 	}
@@ -1952,18 +1956,8 @@ func (c *compositor) textTexture(req *gpuTextReq) (*texture, error) {
 func (c *compositor) run(sample, i int, img *image.RGBA) (*texture, error) {
 	runs := c.runs[sample]
 	if i >= len(runs) {
-		tex, err := c.dev.CreateTexture(nil, gpu.TextureDesc{
-			Width: uint32(c.width), Height: uint32(c.height), Format: gpu.FormatRGBA8Unorm,
-			Usage: gpu.TextureSampled | gpu.TextureCopyDst,
-		})
+		t, err := c.newTexture(c.width, c.height, gpu.FormatRGBA8Unorm)
 		if err != nil {
-			return nil, err
-		}
-		t := &texture{tex: tex}
-		if t.linear, err = c.dev.CreateBindGroup(nil, c.layout, []gpu.BindGroupEntry{{Binding: 0, Texture: tex}, {Binding: 1, Sampler: c.linear}}); err != nil {
-			return nil, err
-		}
-		if t.nearest, err = c.dev.CreateBindGroup(nil, c.layout, []gpu.BindGroupEntry{{Binding: 0, Texture: tex}, {Binding: 1, Sampler: c.nearest}}); err != nil {
 			return nil, err
 		}
 		runs = append(runs, t)
@@ -2496,6 +2490,25 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			curScissor = want
 		}
 	}
+	// lit covers what was added up since the target was last limited to 1,
+	// as targets in 8 bits are after each blend.
+	var lit box
+	limitLit := func() error {
+		if lit.empty() {
+			return nil
+		}
+		pipe, err := c.limitPipe()
+		if err != nil {
+			return err
+		}
+		r := lit.pixels(image.Rect(0, 0, c.width, c.height))
+		lit = box{}
+		ensureTargetPass()
+		applyScissor(step{hasScissor: true, scissor: [4]int32{int32(r.Min.X), int32(r.Min.Y), int32(r.Dx()), int32(r.Dy())}})
+		curPass.SetPipeline(pipe)
+		curPass.Draw(3, 0)
+		return nil
+	}
 	endTargetPass := func() {
 		if curPass != nil {
 			curPass.End()
@@ -2517,6 +2530,11 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 	)
 
 	for _, it := range items {
+		if it.step.blend == core.CompositeLighter {
+			lit = join(lit, it.step.box)
+		} else if err := limitLit(); err != nil {
+			return err
+		}
 		switch it.kind {
 		case stepLayer, stepRawImage, stepText, step3D:
 			pipe, err := c.layerPipeFor(it.step.blend)
@@ -2791,6 +2809,9 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			curPass.Draw(6, it.vertStart)
 		}
 	}
+	if err := limitLit(); err != nil {
+		return err
+	}
 	endTargetPass()
 	return nil
 }
@@ -2818,23 +2839,24 @@ func (c *compositor) composite(samples [][]step) (*image.RGBA, error) {
 			return nil, err
 		}
 	}
-	result := c.targets[0]
-	if len(samples) > 1 {
-		p := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{
-			Texture: c.out.Color, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore,
-		}}})
-		p.SetPipeline(c.average)
-		p.SetBindGroup(0, c.avgBind)
-		p.Draw(3, 0)
-		p.End()
-		result = c.out
+	frame := image.Rect(0, 0, c.width, c.height)
+	var soft []image.Rectangle
+	for _, steps := range samples {
+		soft = addSoft(soft, steps, frame)
+	}
+	from := c.targets
+	if !c.software {
+		c.output(enc, soft)
+		from = []*gpu.RenderTarget{c.out}
 	}
 	c.dev.Submit(enc.Finish())
-	var pixels []byte
+	pixels := make([][]byte, len(from))
 	var readErr error
-	c.dev.ReadTexture(result.Color, gpu.TextureRegion{Width: uint32(c.width), Height: uint32(c.height)}, func(rgba []byte, err error) {
-		pixels, readErr = rgba, err
-	})
+	for i, t := range from {
+		c.dev.ReadTexture(t.Color, gpu.TextureRegion{Width: uint32(c.width), Height: uint32(c.height)}, func(p []byte, err error) {
+			pixels[i], readErr = p, errors.Join(readErr, err)
+		})
+	}
 	c.r.WaitIdle()
 	if readErr == nil {
 		readErr = c.r.LastError()
@@ -2842,11 +2864,20 @@ func (c *compositor) composite(samples [][]step) (*image.RGBA, error) {
 	if readErr != nil {
 		return nil, fmt.Errorf("motion: compositing on the GPU: %w", readErr)
 	}
-	if len(pixels) != 4*c.width*c.height {
-		return nil, fmt.Errorf("motion: compositing on the GPU read %d bytes, want %d", len(pixels), 4*c.width*c.height)
+	size := 4 * c.width * c.height
+	if c.software {
+		size *= 2
+	}
+	for _, p := range pixels {
+		if len(p) != size {
+			return nil, fmt.Errorf("motion: compositing on the GPU read %d bytes, want %d", len(p), size)
+		}
 	}
 	c.forget()
-	return &image.RGBA{Pix: pixels, Stride: 4 * c.width, Rect: image.Rect(0, 0, c.width, c.height)}, nil
+	if c.software {
+		return outputHalves(pixels, frame, soft), nil
+	}
+	return &image.RGBA{Pix: pixels[0], Stride: 4 * c.width, Rect: frame}, nil
 }
 
 // quad appends the two triangles of the unit square mapped by m to

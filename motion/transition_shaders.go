@@ -104,7 +104,7 @@ fn sampleTo(uv: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-	return transition(in.uv, u.progress) * u.alpha;
+	return clamp(transition(in.uv, u.progress) * u.alpha, vec4<f32>(0.0), vec4<f32>(1.0));
 }
 `
 }

@@ -1,6 +1,6 @@
 ### Added
 
-- Add `motion.Composition`, rendered without a window to image sequences, GIFs or a preview window. (#1, #2, #20 by @oneo-me)
+- Add `motion.Composition`, rendered without a window or gradient banding to images, GIFs or a preview. (#1, #2, #20, #63 by @oneo-me)
 - Add `motion.Video` to write MP4, MOV and WebM files with an `audio.Sound` as their sound track. (#1, #2, #25 by @oneo-me)
 - Add `motion.Series` to join scenes with fade, slide, wipe, zoom, clock wipe or custom transitions. (#15 by @oneo-me)
 - Add `motion.OpenClip` and `Frame.Clip` to show video files in a composition. (#12 by @oneo-me)
