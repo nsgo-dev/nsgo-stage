@@ -222,7 +222,7 @@ All file writers write atomically (temporary file renamed on completion).
 - **Video:** `motion.Video(ctx, comp, "dist/out.mp4", opts)` — format picked by extension (`.mp4`, `.mov`, `.webm`).
   - `opts.Codec`: `motion.H264` (default for MP4/MOV), `motion.HEVC`, `motion.ProRes`, `motion.ProRes4444` (alpha), `motion.VP9` (default for WebM, supports alpha).
   - `opts.Bitrate` or `opts.Quality` (1–100), `opts.AudioBitrate`.
-  - Frames dither soft gradients, so never add noise against banding. If compression brings steps back, raise `opts.Quality` or `opts.Bitrate`, or use `motion.ProRes`.
+  - Frames dither soft gradients, so never add noise against banding. The default `opts.Quality` (80) compresses the dither away: for smooth gradients set `85` for H.264 (1.6× the size) or `92` for HEVC (4×) on Apple's VideoToolbox, and `95` for either on Intel VAAPI (about 2.3×). Linux's libopenh264 leaves steps at any setting. Other encoders, such as those on Windows, map quality differently: check a gradient in the file, or use `motion.ProRes`.
 - **Single static screen / key frame file:** `motion.Image(ctx, comp, "dist/screen.png", opts)` — writes one frame atomically as `.png` or `.jpg`/`.jpeg` (`opts.Quality`, default `90`). Renders frame `opts.From` (default `0`), treats a zero `Composition.Frames` as `1` for static screens, and needs no FFmpeg.
 - **Single key frame in memory:** `img, err := motion.Still(comp, frameIndex, opts)` returns `*image.RGBA` (also treats zero `Composition.Frames` as `1`).
 - **Contact sheet:** `motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames, Columns, Width})` — chosen frames (default: 12 spread over the video) in one image, each labeled with its index and time.

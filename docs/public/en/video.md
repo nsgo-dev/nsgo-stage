@@ -241,4 +241,12 @@ All file writers write atomically through a temporary file renamed on completion
 
 `motion.Options` also accepts partial ranges (`From`, `To`), worker count (`Workers`), and progress reporting (`Progress: motion.ProgressBar(os.Stdout)`).
 
-Frames dither soft gradients and blurs so that they show no steps. Compression may bring some back, most of all in 8-bit H.264: raise `Quality` or `Bitrate`, or export `ProRes`, which keeps them smooth in a much larger file.
+Frames dither soft gradients and blurs so that they show no steps, but videos lose the dither at the default `Quality` of 80. These are the lowest settings that kept gradients smooth, with the size of three seconds of the launch film against the default's:
+
+| Encoder | `H264` | `HEVC` |
+| --- | --- | --- |
+| VideoToolbox (Apple M4) | `Quality: 85`, 1.6× | `Quality: 92`, 4× |
+| VAAPI (Intel, Linux) | `Quality: 95`, 2.3× | `Quality: 95`, 2.2× |
+| libopenh264 (Linux without VAAPI) | Steps remain at any `Quality` or `Bitrate` | Not available |
+
+Every encoder reads `Quality` its own way, so check a gradient in the finished file with any other, such as those on Windows. `ProRes` keeps gradients smooth in a much larger file.

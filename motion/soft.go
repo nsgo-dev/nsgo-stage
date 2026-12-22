@@ -189,7 +189,6 @@ func (p *picture) fromPicture(op core.DrawOp) matrix {
 // shrunk so much that sampling them would skip some.
 func paintPicture(p *picture, op core.DrawOp, st drawState, px matrix) (func(x, y float64) [4]float32, box, error) {
 	s := Composition{}.placed(p, op, st, px)
-	// From the frame's pixels to those of the picture and its border.
 	unit, ok := s.m.inverse()
 	if !ok || s.onPixels() {
 		return nil, box{}, nil
