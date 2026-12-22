@@ -141,6 +141,10 @@ go vet ./motion/... ./audio/... ./stage3d/... ./examples/...
 
 视频测试不开窗口渲染帧，需要 macOS、Windows 或 Linux。改代码前读 [ARCHITECTURE.md](../../ARCHITECTURE.md)，和 Agent 协作前读 [AGENTS.md](../../AGENTS.md)。
 
+## 赞助
+
+<a href="https://blacksmith.sh"><img src="../../.github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## 许可证
 
 Apache License 2.0，见 [LICENSE](../../LICENSE)。内置音色库是 S. Christian Collins 的 GeneralUser GS，可免费用于任何音乐创作，无论个人还是商业，适用[它自己的许可证](../../audio/internal/gm/LICENSE.txt)。

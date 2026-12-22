@@ -141,6 +141,10 @@ go vet ./motion/... ./audio/... ./stage3d/... ./examples/...
 
 Video tests render frames without a window and need macOS, Windows or Linux. Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing code and [AGENTS.md](AGENTS.md) before working with an Agent.
 
+## Sponsors
+
+<a href="https://blacksmith.sh"><img src=".github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## License
 
 Apache License, Version 2.0, see [LICENSE](LICENSE). The built-in SoundFont is GeneralUser GS by S. Christian Collins, free for any music, private or commercial, under [its own license](audio/internal/gm/LICENSE.txt).
