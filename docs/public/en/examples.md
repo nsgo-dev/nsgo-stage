@@ -16,7 +16,7 @@ go run ./hello
 
 | Example | Command | Default output | What it demonstrates |
 | --- | --- | --- | --- |
-| `hello` | `go run ./hello [out.mp4]` | `dist/hello.mp4` | Three-second title card with spring motion and a swelling chord |
+| `hello` | `go run ./hello [out.mp4]` | `dist/hello.mp4` | Three-second title card whose letters rise on staggered springs (`motion.SplitText`) over a swelling chord |
 | `model3d` | `go run ./model3d [out.mp4\|out.png]` | `dist/model3d.mp4` | Transparent Kiln 3D scene via `stage3d` orbiting over a 2D gradient and Liquid Glass card (`f.Glass`); `.png` renders a single still |
 | `launch` | `go run ./launch [outDir]` | `dist/launch-<lang>.mp4` | Seven-scene launch film with bar-aligned transitions, eight-instrument soundtrack, embedded `stage3d` cutscene, and NSGo `locales` catalogs |
 

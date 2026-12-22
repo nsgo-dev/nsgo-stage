@@ -21,6 +21,7 @@ Paths without a module are under `motion/`.
 | `composite.go`, `gpu2d.go` | The GPU compositor and its 2D vector shaders |
 | `images.go`, `gif.go` | Stills, image sequences and GIFs, written in Go |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
+| `textpieces.go`, `textsplit.go` | Text split into characters, words or lines, each drawn in a style of its own |
 | `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
 | `video.go` | Video files through nsgo-media's `mediafile`, with the composition's `Sound` written beside each frame |
 | `player.go` | `Player`, the preview on an NSGo canvas driven by display frames |
@@ -56,7 +57,8 @@ Paths without a module are under `motion/`.
 - A picture depends only on its drawing: a render finds it by the content of the ops its `draw` records, never by the frame, so frames reuse it in any order with the pixels drawing it again would give.
 - A picture fades as one, its pixels times the alpha, so a card covers its own shadow while it fades.
 - Frames render through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine. Without a hardware GPU, effects use `gpu.SoftwareRenderer` and plain frames fall back to the CPU rasterizer.
-- Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames measure, align and wrap text as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
+- Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames lay text out as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
+- Split text takes its places from that engine too, and keeps whole what would draw differently apart.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
 - Built-in GPU transitions composite each scene into its own offscreen target before blending, so a scene's overlapping shapes fade as one; custom 2D transitions still multiply alphas in `core.Drawing`.
@@ -66,7 +68,7 @@ Paths without a module are under `motion/`.
 
 ## Core flows
 
-**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Text is drawn unsnapped to pixels, since text in a video moves by fractions of a pixel and snapped glyphs jump. Workers render the drawings on a hardware GPU (falling back to `nsgotest.Render` when none is available, or `gpu.SoftwareRenderer` when effects are used), and a reorder buffer hands the images on in order.
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Text is drawn unsnapped to pixels, as snapped glyphs jump when they move slowly. Workers render the drawings on a hardware GPU (falling back to `nsgotest.Render` when none is available, or `gpu.SoftwareRenderer` when effects are used), and a reorder buffer hands the images on in order.
 
 On the GPU, a worker plans each sample into SDF shapes, polygons, strokes, gradients, clips, blends, cached pictures, images and text runs, and effects. Only what needs native rasterization (shadows, complex clips, canvas shaders) rasterizes in the boxes it covers before compositing; samples average on the GPU before readback.
 

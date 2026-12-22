@@ -50,6 +50,7 @@ comp := motion.Composition{
 | `f.Spring(core.SpringConfig{...})` | 从当前 `f` 第 `0` 帧起由 `0` 向 `1` 运动的物理弹簧 |
 | `f.Sequence(from, count, fn)` | 在 `[from, from+count)` 内以从 `0` 开始的偏移 `Frame` 运行 `fn`（`count == 0` 直到结尾） |
 | `f.Shift(from, count)` | 不带回调地返回 `(shiftedFrame, ok)` |
+| `f.Stagger(i, gap)` | 多个元素中第 `i` 个看到的 `Frame`，每个比前一个晚 `gap` 帧开始 |
 | `f.Loop(n)` | 将 `f` 映射进 `n` 帧的循环周期 |
 | `f.Rand(seed)` | 按帧与种子确定的 `*rand.Rand` |
 | `motion.Random(seed)`、`motion.NewNoise(seed)` | 确定性哈希随机数（`[0, 1)`）与 Simplex 噪声（`At2`、`At3`、`At4`，范围 `[-1, 1]`） |
@@ -85,6 +86,30 @@ s := motion.Series{
 | 自定义 2D | `motion.Presentation`（`func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer)`） |
 
 方向常量为 `FromLeft`、`FromRight`、`FromTop` 和 `FromBottom`。`Frames: 0`（或省略对应项）为硬切。
+
+## 按字、词或行为文字做动画
+
+`motion.SplitText` 拆分一行文字，`motion.SplitTextBox` 拆分按宽度换行的文字。`Fill` 把它们画在 `FillText` 和 `FillTextBox` 会画的位置，沿用当前的对齐、基线、填充和透明度，并通过你的函数决定每一块怎么画：
+
+```go
+title := motion.SplitText("Made in Go", font, motion.ByCharacter)
+
+// Inside Draw:
+d.SetTextAlign(core.TextAlignCenter).SetFillColor(core.RGB(0xffffff))
+title.Fill(d, x, y, func(p motion.TextPiece, s *motion.PieceStyle) {
+	in := float32(f.Stagger(p.Index, 1.5).Spring(core.SpringConfig{Damping: 14}))
+	s.Y = 60 * (1 - in) // 从下方升起……
+	s.Mask = p.Row()    // ……只在所在行内显示
+})
+```
+
+- `PieceStyle` 初始为静止状态，此时文字与 `FillText` 画出的一致。只需设置变化的部分：`X`、`Y`、`Scale`、`Rotate`、`OriginX`、`OriginY`、`Alpha`、`Color`、`Space` 或 `Mask`。
+- 每个字符使用相同的 `Space` 就是字间距，整行保持原有对齐。
+- 用 `p.Index`、`p.Word` 和 `p.Line` 错开时间。`f.Stagger` 也适用于卡片和图形。
+- `Mask` 是停在原位的方框：上升或下落用 `p.Row()`，横向滑动用 `p.Bounds()`。
+- Emoji 序列、连字和带音标的字母保持完整。中文和日文拆成单字并带上各自的标点，按词拆分时也是如此。阿拉伯文、希伯来文、天城文等文字按词拆分，混合书写方向的行可能保持整行。
+- 字母相连的手写体字体请使用 `motion.ByWord`。在 Linux 上，中文与拉丁字母混排时请使用同时包含两者的字体，例如 `Noto Sans CJK SC`，否则部分文字可能偏离该行基线。
+- 移动和淡入大量字符的开销与整行绘制相近。让每个字符以不同比例缩放或旋转的开销会高出数倍。
 
 ## 绘制图形与路径变形
 
