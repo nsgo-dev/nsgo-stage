@@ -14,19 +14,20 @@ Paths without a module are under `motion/`.
 | --- | --- |
 | `composition.go`, `frame.go`, `interpolate.go`, `spring.go` | `Composition` and `Frame`, with the time helpers a frame reads |
 | `transition.go`, `transition_shaders.go` | `Series` of scenes and their 2D, 3D and WGSL transitions |
-| `shapes.go`, `paths.go`, `noise.go`, `captions.go` | Shapes and path morphing, seeded noise, and captions paged before rendering |
-| `render.go` | `Frames` and `Still`: records the drawings in order and rasterizes or composites them on several goroutines, with motion blur and the background |
-| `picture.go` | `Frame.Picture`: drawings rasterized once, found again by their content |
-| `effects.go` | `Frame.BackdropBlur`, `Frame.Glass` and `Frame.Draw3D`: backdrop blur, Liquid Glass and 3D transforms |
+| `shapes.go`, `paths.go`, `noise.go`, `captions.go` | Shapes and path morphing, seeded noise, and captions |
+| `render.go` | `Frames` and `Still`: drawings recorded in order, then rendered on several goroutines |
+| `picture.go` | `Frame.Picture`: drawings rasterized once |
+| `effects.go` | `Frame.BackdropBlur`, `Frame.Glass` (Liquid Glass) and `Frame.Draw3D` |
 | `composite.go`, `gpu2d.go` | The GPU compositor and its 2D vector shaders |
+| `dither.go`, `soft.go` | Frames dithered to 8 bits, and soft paints for native rasterizers |
 | `walk.go` | Where a drawing's ops land, for the compositor and `Check` |
 | `check.go`, `glyphs.go` | `Check`: texts followed over frames, measured in pixels |
 | `images.go`, `sheet.go`, `gif.go` | Stills, image sequences, contact sheets and GIFs, written in Go |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `textpieces.go`, `textsplit.go` | Text split into characters, words or lines, each drawn in a style of its own |
-| `clip.go` | Video files a composition shows, their pictures read through `mediafile.VideoReader` |
-| `video.go` | Video files through nsgo-media's `mediafile`, with the composition's `Sound` written beside each frame |
-| `player.go` | `Player`, the preview on an NSGo canvas driven by display frames |
+| `clip.go` | Video files a composition shows, read through `mediafile.VideoReader` |
+| `video.go` | Video files and their sound, through nsgo-media's `mediafile` |
+| `player.go` | `Player`, the preview on an NSGo canvas |
 | `audio/composition.go`, `audio/bar.go` | The audio `Composition`, its tracks and instruments, and `Bar`, the time a composition reads |
 | `audio/sheet.go`, `audio/accompaniment.go` | What a bar writes: notes, melodies, pedal, tempo and piano accompaniment patterns |
 | `audio/sound.go` | `Sound`: made, decoded through `mediafile` or rendered, played by a `Sheet`, and the waveforms and spectra frames draw from |
@@ -36,13 +37,13 @@ Paths without a module are under `motion/`.
 | `audio/synth` | The synthesizer's public parts and its instruments' models |
 | `audio/internal/gm` | GeneralUser GS, the General MIDI SoundFont instruments play by default, embedded with its license |
 | `audio/internal/engine` | The SF2 sampler, `synth` and recorded voices, reverb, the master and the loop, timed and natural endings |
-| `stage3d` | Optional module rendering [Kiln](https://github.com/nsgo-dev/headless-kiln) scenes, procedural assets, models and cutscenes into images `motion` frames draw |
+| `stage3d` | [Kiln](https://github.com/nsgo-dev/headless-kiln) scenes, procedural assets, models and cutscenes rendered into images `motion` frames draw |
 | `examples` | Its own module, so that the libraries carry none of the examples' code |
 | `skills/stage` | Agent skill and references for creating videos and music with NSGo Stage |
 
 ## Boundaries
 
-- `audio` never imports `motion`, and depends on nsgo-media alone, only to decode and encode audio files. `motion` requires `audio` through a `replace` of `../audio`, so a release tags `audio` before `motion`.
+- `audio` depends on nsgo-media alone, only to decode and encode audio files. `motion` requires `audio` through a `replace` of `../audio`, so a release tags `audio` before `motion`.
 - Rendering stays pure Go: no cgo and no audio libraries. A track is a Go program, never a script in an engine, and music has no UI; a program renders it and a person listens.
 - Instruments play recordings, since synthesis alone sounds electronic: `audio` embeds one General MIDI SoundFont, about 31 MB, whose license allows any use and bundling, and parses it once, the first time a piece plays it.
 - The sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
@@ -58,26 +59,27 @@ Paths without a module are under `motion/`.
 - Call `Composition.Draw` only from the goroutine that called the render. Only rasterizing and compositing run in parallel, so a composition needs no locks.
 - A picture depends only on its drawing: a render finds it by the content of the ops its `draw` records, never by the frame, so frames reuse it in any order with the pixels drawing it again would give.
 - A picture fades as one, its pixels times the alpha, so a card covers its own shadow while it fades.
-- Frames render through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine. Without a hardware GPU, effects use `gpu.SoftwareRenderer` and plain frames fall back to the CPU rasterizer.
+- Frames render through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine.
 - Text is laid out by NSGo, never here. Every recording is a `core.NewDrawing` with `nsgotest.PlatformTextEngine`, so frames lay text out as a canvas does and as the rasterizer draws it. Rich runs wait for NSGo's `Drawing` to have them.
 - Split text takes its places from that engine too, and keeps whole what would draw differently apart.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits the width it is drawn at.
 - `Check` reports measurements, and its caller sets the limits. False alarms cost more than misses, so text is judged only at rest, at its best.
-- Fonts change only between renders. A render holds them from its first recording to its last, and `RegisterFont` fails during one, so that every recording of a frame measures the same.
+- Fonts change only between renders: `RegisterFont` fails from a render's first recording to its last, so that every recording of a frame measures the same.
+- Frames composite in half floats and turn to 8 bits once, dithered: dithering in each shader left steps under translucent layers and blotches in blurs. Only soft areas dither, by pixel position alone, so flat colors stay exact and frames do not shimmer.
+- Native rasterizers composite in 8 bits, so Go paints and dithers gradient fills for them. Shadows and canvas shaders keep their steps until NSGo dithers them.
 - Built-in GPU transitions composite each scene into its own offscreen target before blending, so a scene's overlapping shapes fade as one; custom 2D transitions still multiply alphas in `core.Drawing`.
-- Frames reach writers in index order, whatever order the rasterizers finish in.
-- A video, GIF or audio file appears only when it is whole. Each is written under a temporary name and renamed once done; what `mediafile` encodes it writes so itself, and the writer is aborted on an error or a canceled context.
-- GIF and WAV are encoded in Go because they need no codec; AAC and MP3 go through `mediafile`. Each output picks its format from the path's extension, so a program chooses one by naming the file.
+- A video, GIF or audio file appears only when whole: written under a temporary name and renamed once done, by `mediafile` itself for what it encodes, whose writer is aborted on an error or a canceled context.
+- GIF and WAV are encoded in Go because they need no codec. Each output's format follows its path's extension.
 
 ## Core flows
 
 **Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw` with the frame's `Frame`. Text is drawn unsnapped to pixels, as snapped glyphs jump when they move slowly. Workers render the drawings on a hardware GPU (falling back to `nsgotest.Render` when none is available, or `gpu.SoftwareRenderer` when effects are used), and a reorder buffer hands the images on in order.
 
-On the GPU, a worker plans each sample into SDF shapes, polygons, strokes, gradients, clips, blends, cached pictures, images and text runs, and effects. Only what needs native rasterization (shadows, complex clips, canvas shaders) rasterizes in the boxes it covers before compositing; samples average on the GPU before readback.
+On the GPU, a worker plans each sample into SDF shapes, polygons, strokes, gradients, clips, blends, cached pictures, images and text runs, and effects. Only what needs native rasterization (shadows, complex clips, canvas shaders) rasterizes in the boxes it covers before compositing; samples average on a hardware GPU before readback.
 
 Each picture, versioned pixel image and text run uploads once per worker and is forgotten once no frame has drawn it for a while.
 
-With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking, and averages their pixels. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
+With motion blur, each frame records several samples at fractional times before it, earliest first so that clips decode forward instead of seeking. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
 `Options.Progress` reads a clock, which never reaches a frame.
 
@@ -93,7 +95,7 @@ The master works on the whole rendered sound, a loop around its seam: it measure
 
 ## Verification
 
-Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries. They skip where `nsgotest.Render` reports `nsgotest.ErrNoPlayer`.
+Tests render frames without a window through `nsgotest.Render` and check their pixels, so they need macOS, Windows or Linux with a desktop session's libraries, and skip where it reports `nsgotest.ErrNoPlayer`.
 
 Video tests check what `Video` gives its writer with a fake one, and encode real MP4, MOV and WebM files where FFmpeg 9's libraries load (`NSGO_MEDIA_FFMPEG`, or Homebrew's on macOS), reading them back with `ffprobe` when it is installed.
 

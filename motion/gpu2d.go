@@ -707,7 +707,7 @@ func (c *compositor) createSDF2DPipe(op core.CompositeOp) (*gpu.Pipeline, error)
 				{Location: 5, Format: gpu.VertexFloat32x2, Offset: 16 * 4},
 			},
 		}},
-		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpuBlendState(op)}},
+		Targets: []gpu.ColorTargetState{{Format: workFormat, Blend: gpuBlendState(op)}},
 	})
 }
 
@@ -728,7 +728,7 @@ func (c *compositor) createPoly2DPipe(op core.CompositeOp) (*gpu.Pipeline, error
 				{Location: 3, Format: gpu.VertexFloat32x2, Offset: 10 * 4},
 			},
 		}},
-		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpuBlendState(op)}},
+		Targets: []gpu.ColorTargetState{{Format: workFormat, Blend: gpuBlendState(op)}},
 	})
 }
 
@@ -751,7 +751,7 @@ func (c *compositor) createSDF2DGradPipe(op core.CompositeOp) (*gpu.Pipeline, er
 				{Location: 4, Format: gpu.VertexFloat32x2, Offset: 10 * 4},
 			},
 		}},
-		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpuBlendState(op)}},
+		Targets: []gpu.ColorTargetState{{Format: workFormat, Blend: gpuBlendState(op)}},
 	})
 }
 
@@ -772,7 +772,7 @@ func (c *compositor) createPoly2DGradPipe(op core.CompositeOp) (*gpu.Pipeline, e
 				{Location: 2, Format: gpu.VertexFloat32x2, Offset: 4 * 4},
 			},
 		}},
-		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpuBlendState(op)}},
+		Targets: []gpu.ColorTargetState{{Format: workFormat, Blend: gpuBlendState(op)}},
 	})
 }
 
@@ -799,7 +799,7 @@ func (c *compositor) layerPipeFor(op core.CompositeOp) (*gpu.Pipeline, error) {
 				{Location: 2, Format: gpu.VertexFloat32x4, Offset: 6 * 4},
 			},
 		}},
-		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpuBlendState(op)}},
+		Targets: []gpu.ColorTargetState{{Format: workFormat, Blend: gpuBlendState(op)}},
 	})
 	if err != nil {
 		return nil, err

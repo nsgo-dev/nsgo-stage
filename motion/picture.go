@@ -54,6 +54,10 @@ type picture struct {
 	drawing *core.Drawing
 	// pics resolves the pictures drawing draws.
 	pics map[uint64]*picture
+	// soft is whether it draws anything soft, and gradient what it is
+	// filled with when it is nothing else.
+	soft     bool
+	gradient *core.CanvasGradient
 	// used is the last frame recorded that drew it, on the goroutine
 	// that records.
 	used int
@@ -61,6 +65,9 @@ type picture struct {
 	once   sync.Once
 	pixels *image.RGBA
 	err    error
+	// floats are the pixels of a gradient alone, for GPUs.
+	floatOnce sync.Once
+	floats    []byte
 	// inner is pixels without their border, for rasterizers to draw.
 	inlineOnce sync.Once
 	inner      *image.RGBA
@@ -75,14 +82,8 @@ func (p *picture) source() core.ImageSource {
 // that its edges fade when they are sampled between pixels.
 func (p *picture) image() (*image.RGBA, error) {
 	p.once.Do(func() {
-		d := p.drawing
-		if p.pics != nil {
-			if d, p.err = resolvePictures(d, p.pics); p.err != nil {
-				return
-			}
-		}
 		var img *image.RGBA
-		img, p.err = rasterize(d, p.size, p.scale)
+		img, p.err = rasterizeSoft(p.drawing, p.pics, p.size, p.scale, image.Point{})
 		if p.err != nil {
 			return
 		}
@@ -95,6 +96,31 @@ func (p *picture) image() (*image.RGBA, error) {
 		p.pixels = out
 	})
 	return p.pixels, p.err
+}
+
+// halves returns the pixels image does as half floats, whose steps are too
+// fine to show when p is moved, faded or tinted, or nil when p draws more than
+// a gradient.
+func (p *picture) halves() []byte {
+	p.floatOnce.Do(func() {
+		if p.gradient == nil {
+			return
+		}
+		paint := paintGradient(p.gradient, matrix{p.scale, 0, 0, p.scale, 0, 0}, 1)
+		if paint == nil {
+			return
+		}
+		p.floats = make([]byte, 8*(p.width+2)*(p.height+2))
+		for y := range p.height {
+			row := p.floats[8*((y+1)*(p.width+2)+1):]
+			for x := range p.width {
+				for i, v := range paint(float64(x)+0.5, float64(y)+0.5) {
+					binary.LittleEndian.PutUint16(row[8*x+2*i:], halfBits(v/255))
+				}
+			}
+		}
+	})
+	return p.floats
 }
 
 // inline returns the image a rasterizer draws for p: its pixels without
@@ -181,6 +207,7 @@ func (s *pictures) add(w, h float32, draw func(d *core.Drawing)) (core.ImageSour
 				p.pics[q.id] = q
 			}
 		}
+		p.soft, p.gradient = softDrawing(d, p.pics), onlyGradient(d, p.size)
 		s.byKey[key] = append(s.byKey[key], p)
 		s.byID[p.id] = p
 	}

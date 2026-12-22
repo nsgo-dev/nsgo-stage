@@ -240,3 +240,5 @@ for _, f := range found {
 | 窗口预览 | `motion.NewPlayer(cx, comp)` | NSGo 画布预览：`Canvas()`、`Play()`、`Pause()`、`Seek(i)`、`Frame()`、`Playing()` |
 
 `motion.Options` 还支持局部帧范围（`From`、`To`）、并行 worker 数（`Workers`）和进度条（`Progress: motion.ProgressBar(os.Stdout)`）。
+
+柔和的渐变和模糊在画面里经过抖动，不会出现色带。压缩可能让一部分色带重新出现，8 位 H.264 最明显：可以提高 `Quality` 或 `Bitrate`，或导出 `ProRes`，它能保持平滑，但文件大得多。
