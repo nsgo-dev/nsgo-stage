@@ -1663,6 +1663,13 @@ func newCompositor(width, height, samples int, clear core.Color, software bool) 
 		textTextures: map[textTexKey]*texture{},
 		bgCache:      map[bgCacheKey]*gpu.BindGroup{},
 	}
+	switch c.dev.Adapter().API {
+	case gpu.APIOpenGL, gpu.APIOpenGLES:
+		// NSGo's OpenGL device averages motion blur upside down and crashes
+		// when several processes draw.
+		r.Close()
+		return nil, gpu.Error{Code: gpu.ErrUnsupported, Message: "compositing on OpenGL"}
+	}
 	err := c.init()
 	if err == nil {
 		// NSGo's headless Vulkan device computes but cannot draw, and says so
