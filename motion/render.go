@@ -294,16 +294,11 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 		return c.rasterize(drawings)
 	}
 	if *gpu == nil && !noGPU.Load() {
-		_, clear := c.clearColor()
-		comp, err := newCompositor(c.Width, c.Height, len(drawings), clear, false)
-		switch {
-		case gpuUnsupported(err):
-			noGPU.Store(true)
-		case err != nil:
+		comp, err := c.hardwareCompositor(len(drawings))
+		if err != nil {
 			return nil, err
-		default:
-			*gpu = comp
 		}
+		*gpu = comp
 	}
 	if *gpu == nil && drawnFX {
 		_, clear := c.clearColor()
@@ -346,6 +341,31 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 		samples[i] = steps
 	}
 	return (*gpu).composite(samples)
+}
+
+// hardwareCompositor returns a compositor on the hardware GPU, or nil and
+// sets noGPU where none draws. Until one has drawn, workers try one at a
+// time: devices opened together can fail for want of each other, and NSGo
+// then gives a worker its OpenGL device, which may crash.
+func (c Composition) hardwareCompositor(samples int) (*compositor, error) {
+	if !gpuDraws.Load() {
+		gpuTrial.Lock()
+		defer gpuTrial.Unlock()
+		if noGPU.Load() {
+			return nil, nil
+		}
+	}
+	_, clear := c.clearColor()
+	comp, err := newCompositor(c.Width, c.Height, samples, clear, false)
+	switch {
+	case gpuUnsupported(err):
+		noGPU.Store(true)
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	gpuDraws.Store(true)
+	return comp, nil
 }
 
 // rasterize plays a frame's drawings and averages them.
