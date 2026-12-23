@@ -21,6 +21,8 @@ var (
 	mint   = core.RGB(0x2fbf98)
 	amber  = core.RGB(0xff9f43)
 
+	mintDeep = core.RGB(0x158a6b) // Mint for small text on light.
+
 	pinkSoft   = core.RGB(0xff9ec8)
 	violetSoft = core.RGB(0xb49eff)
 	cyanSoft   = core.RGB(0x7ce2ff)

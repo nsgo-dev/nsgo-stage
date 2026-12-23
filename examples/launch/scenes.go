@@ -862,7 +862,7 @@ var featureList = []feature{
 func features(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	w := float32(f.Size.Width)
 	cx := w / 2
-	title(d, f, mint, say.MoreEyebrow(), say.MoreTitle1(), say.MoreTitle2())
+	title(d, f, mintDeep, say.MoreEyebrow(), say.MoreTitle1(), say.MoreTitle2())
 	t := f.Seconds()
 	cw, ch := (w-72-12)/2, float32(114)
 	for i, ft := range featureList {

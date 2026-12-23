@@ -11,8 +11,7 @@ import (
 )
 
 // TestText checks that the film's text stays in the frame, long enough to
-// read. How it contrasts is a matter of its look: the small mint line over
-// the features' mint light is the faintest, just under Check's limit.
+// read, and stands out from what is behind it.
 func TestText(t *testing.T) {
 	sound, err := audio.Render(context.Background(), soundtrack(length()))
 	if err != nil {
@@ -24,8 +23,7 @@ func TestText(t *testing.T) {
 	}
 	defer sc3d.Close()
 	for _, lang := range locales.Catalog.Languages() {
-		say := locales.In(lang)
-		found, err := motion.Check(context.Background(), film(sound, sc3d, say), motion.CheckOptions{})
+		found, err := motion.Check(context.Background(), film(sound, sc3d, locales.In(lang)), motion.CheckOptions{})
 		if errors.Is(err, motion.ErrNoRenderer) {
 			t.Skip(err)
 		}
@@ -33,10 +31,6 @@ func TestText(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, f := range found {
-			if f.Problem == motion.TextFaint && f.Text == say.MoreEyebrow() {
-				t.Logf("%s, known: %v", lang, f)
-				continue
-			}
 			t.Errorf("%s: %v", lang, f)
 		}
 	}
