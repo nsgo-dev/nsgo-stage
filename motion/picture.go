@@ -2,6 +2,7 @@ package motion
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/maphash"
 	"image"
@@ -168,7 +169,8 @@ func newPictures(scale float64, immediate bool) *pictures {
 const keep = 120
 
 // add records a picture, or finds the one with the same drawing. It fails
-// only when it rasterizes the picture at once.
+// for a drawing that holds an effect, and when it rasterizes the picture at
+// once and that fails.
 func (s *pictures) add(w, h float32, draw func(d *core.Drawing)) (core.ImageSource, error) {
 	width := pixelsFor(w, s.scale)
 	height := pixelsFor(h, s.scale)
@@ -176,6 +178,11 @@ func (s *pictures) add(w, h float32, draw func(d *core.Drawing)) (core.ImageSour
 	d.SetTextRendering(core.TextRenderingGeometricPrecision)
 	if draw != nil {
 		draw(d)
+	}
+	for _, img := range d.Images {
+		if img.URI == effectURI {
+			return core.ImageSource{}, errors.New("a picture cannot hold a layer or another effect; draw the picture in the layer")
+		}
 	}
 	if s.repaint != nil {
 		s.repaint(d)

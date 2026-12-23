@@ -171,6 +171,39 @@ f.Draw3D(d, card, x, y, 320, 200, motion.Draw3DOptions{
 })
 ```
 
+## Treat a group of drawings as a layer
+
+`f.Layer` draws a group as one picture and blurs, filters, lights or masks it as a whole. It follows the drawing's transform, alpha, clip, shadow and composite operator the way an image does:
+
+```go
+d.Save().SetAlpha(in).SetShadow(core.RGBA(0x000000, 0.5), 0, 12, 32)
+f.Layer(d, motion.LayerOptions{
+	Blur: 24 * (1 - in),                          // Comes into focus as it fades in
+	Glow: motion.Glow{Radius: 14, Strength: 0.8}, // Light in its own colors
+	Mask: func(d *core.Drawing) { // Shows only where this draws
+		d.SetFillGradient(core.CanvasLinear(0, 0, 0, 300,
+			core.GradientStop{Offset: 0, Color: core.RGB(0xffffff)},
+			core.GradientStop{Offset: 1, Color: core.RGBA(0xffffff, 0)})).FillRect(0, 0, 640, 300)
+	},
+}, func(d *core.Drawing) {
+	drawCards(d) // Overlapping cards fade as one and share one shadow
+})
+d.Restore()
+```
+
+| Option | Effect |
+| --- | --- |
+| `Blur` | Gaussian blur, by its standard deviation in points of the layer |
+| `Filters` | `core.Filter` color filters, as `BackdropBlur` takes them |
+| `Glow` | Light around the layer: `Radius`, `Strength`, a luminance `Threshold` below which nothing glows, and `Color`, or the layer's own colors |
+| `Mask`, `MaskBy` | A drawing the layer shows through, by its alpha (`motion.MaskAlpha`) or its brightness (`motion.MaskLuminance`) |
+
+- Options apply in that order. For another order, draw a layer in a layer.
+- Blend a layer with `d.SetComposite`, such as `core.CompositeScreen` or `core.CompositeMultiply`. A blend mode set inside a layer mixes only with what the layer has drawn.
+- Both functions draw in the points around them, from a fresh state, and anywhere: nothing cuts off a blur, glow or shadow.
+- Layers are composited anew in every frame, so what moves belongs in a layer and what never changes in a `Frame.Picture`. A layer may draw pictures; a picture cannot hold a layer.
+- Blur and glow cost by the pixels they cover and little by their radius. Without a hardware GPU, a wide blur over a whole large frame can take seconds.
+
 ## Draw with canvas shaders
 
 Compile Kage (`core.MustCompileShader`) or WGSL (`core.CompileWGSL`) canvas shaders once before rendering, and pass frame time through uniforms:

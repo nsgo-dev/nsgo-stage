@@ -139,7 +139,7 @@ func (f Frame) Draw3D(d *core.Drawing, img core.ImageSource, x, y, w, h float32,
 }
 
 // effectURI marks the placeholder image ops recorded for Frame.BackdropBlur,
-// Frame.Glass and Frame.Draw3D.
+// Frame.Glass, Frame.Draw3D and Frame.Layer.
 const effectURI = "nsgo-stage:effect"
 
 type effectKind uint8
@@ -149,6 +149,7 @@ const (
 	effectGlass
 	effect3D
 	effectTransition
+	effectLayer
 )
 
 type effectEntry struct {
@@ -160,6 +161,7 @@ type effectEntry struct {
 	img        core.ImageSource
 	tr3d       Draw3DOptions
 	transition *transitionEffect
+	layer      *layerEffect
 }
 
 // drawingEffects associates an active frame's Drawing with its effects collector
@@ -196,6 +198,8 @@ type effects struct {
 	// joins are the ops transitions between scenes drew, for finding
 	// what is on its way.
 	joins []opSpan
+	// repaint, when set, changes each layer's drawing recorded.
+	repaint func(d *core.Drawing)
 }
 
 func newEffects() *effects { return &effects{} }

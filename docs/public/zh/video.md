@@ -171,6 +171,39 @@ f.Draw3D(d, card, x, y, 320, 200, motion.Draw3DOptions{
 })
 ```
 
+## 把一组绘制当作一个图层
+
+`f.Layer` 把一组绘制当作一张图片，整体模糊、调色、发光或加遮罩。它像图片一样跟随绘制的变换、透明度、裁剪、阴影和合成模式：
+
+```go
+d.Save().SetAlpha(in).SetShadow(core.RGBA(0x000000, 0.5), 0, 12, 32)
+f.Layer(d, motion.LayerOptions{
+	Blur: 24 * (1 - in),                          // 淡入的同时逐渐对焦
+	Glow: motion.Glow{Radius: 14, Strength: 0.8}, // 以自身颜色发光
+	Mask: func(d *core.Drawing) { // 只在这里画到的地方显示
+		d.SetFillGradient(core.CanvasLinear(0, 0, 0, 300,
+			core.GradientStop{Offset: 0, Color: core.RGB(0xffffff)},
+			core.GradientStop{Offset: 1, Color: core.RGBA(0xffffff, 0)})).FillRect(0, 0, 640, 300)
+	},
+}, func(d *core.Drawing) {
+	drawCards(d) // 重叠的卡片整体淡入，共用一个阴影
+})
+d.Restore()
+```
+
+| 选项 | 效果 |
+| --- | --- |
+| `Blur` | 高斯模糊，以图层的点为单位的标准差 |
+| `Filters` | `core.Filter` 颜色滤镜，与 `BackdropBlur` 的相同 |
+| `Glow` | 图层周围的光：`Radius`、`Strength`、亮度低于它就不发光的 `Threshold`，以及 `Color`（不设则用图层自身的颜色） |
+| `Mask`、`MaskBy` | 图层透过它显示的绘制，按透明度（`motion.MaskAlpha`）或亮度（`motion.MaskLuminance`） |
+
+- 选项按上表顺序生效。需要其他顺序时，在图层里再画图层。
+- 用 `d.SetComposite` 混合图层，例如 `core.CompositeScreen` 或 `core.CompositeMultiply`。在图层内部设置的混合模式只与该图层已画的内容混合。
+- 两个函数都使用外层的点坐标，从全新的绘制状态开始，可以画在任何位置：模糊、发光和阴影都不会被切掉。
+- 图层每帧重新合成，所以会动的内容放进图层，不变的内容放进 `Frame.Picture`。图层里可以画 picture，picture 里不能有图层。
+- 模糊和发光的开销取决于覆盖的像素数，几乎与半径无关。没有硬件 GPU 时，对整个大画面做大半径模糊可能需要数秒。
+
 ## 使用画布着色器绘制
 
 在渲染前编译一次 Kage（`core.MustCompileShader`）或 WGSL（`core.CompileWGSL`）画布着色器，并通过 uniform 传入帧时间：

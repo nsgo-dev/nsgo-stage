@@ -128,6 +128,28 @@ f.Draw3D(d, card, x, y, 320, 200, motion.Draw3DOptions{
 })
 ```
 
+## Layers (`Frame.Layer`)
+
+Treat a group of drawings as one picture that may change every frame. `d`'s transform, alpha, clip, shadow and composite operator apply to it as a whole:
+
+```go
+d.Save().SetAlpha(a).SetShadow(core.RGBA(0x000000, 0.5), 0, 12, 32) // one shadow, fading with the group
+f.Layer(d, motion.LayerOptions{
+    Blur:    24 * (1 - in),                      // Gaussian sigma in points
+    Filters: []core.Filter{core.Saturate(1.3)},  // color filters
+    Glow:    motion.Glow{Radius: 14, Strength: 0.8, Threshold: 0, Color: core.RGB(0x4d7dff)}, // zero Color: its own colors
+    Mask:    func(d *core.Drawing) { ... },      // shows only where this draws
+    MaskBy:  motion.MaskAlpha,                   // or motion.MaskLuminance: white shows, black hides
+}, func(d *core.Drawing) { ... })
+d.Restore()
+```
+
+- Options apply in the order above; for another order, nest layers.
+- Blend a layer with what is behind by `d.SetComposite(core.CompositeScreen)` (or `Multiply`, `Overlay`, ...) before `f.Layer`; set inside, a blend mode mixes only with the layer's own drawing.
+- Both functions draw in the surrounding points from a fresh state (set fill, font and alignment again) and may draw anywhere; blur, glow and shadow are never cut off.
+- Use `f.Picture` for what never changes and `f.Layer` for what does. A layer may draw pictures, clips, glass and layers; a picture cannot hold a layer.
+- Cost follows the pixels covered, hardly the radius. Without a hardware GPU, avoid full-frame blurs.
+
 ## Canvas Shaders
 
 NSGo's canvas shaders draw procedural fills (backgrounds, noise, light) inside a frame. Compile once, outside `Draw`:

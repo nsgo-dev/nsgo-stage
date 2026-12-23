@@ -829,7 +829,7 @@ func repainted(comp Composition, color core.Color) Composition {
 	}
 	draw := comp.Draw
 	comp.Draw = func(d *core.Drawing, f Frame) {
-		f.pics.repaint = paint
+		f.pics.repaint, f.effects.repaint = paint, paint
 		draw(d, f)
 		paint(d)
 	}
