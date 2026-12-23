@@ -13,7 +13,7 @@ NSGo Stage turns Go compositions into video (`motion`) and its sound (`audio`), 
 
 ## Install and inspect source
 
-NSGo Stage is early; pin the latest version and check the module source and `examples/` (`hello`, `rain`, `lanterns`, `kites`, `neon`, `launch`) rather than guessing:
+NSGo Stage is early; pin the latest version and check the module source and `examples/` (`hello`, `layers`, `rain`, `lanterns`, `kites`, `neon`, `launch`) rather than guessing:
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion@latest
@@ -80,7 +80,7 @@ func main() {
 ```
 
 - `motion.Image` treats a zero `Composition.Frames` as `1`, picks PNG or JPEG from the file extension (`.png`, `.jpg`, `.jpeg`), creates parent directories, and writes atomically.
-- All drawing and GPU features work identically on a single screen: `core.Drawing`, `motion.RegisterFont`, `f.BackdropBlur`, `f.Glass`, `f.Draw3D`, `stage3d`, and `Transparent: true` (in `.png`).
+- All drawing and GPU features work identically on a single screen: `core.Drawing`, `motion.RegisterFont`, `f.Layer`, `f.BackdropBlur`, `f.Glass`, `f.Draw3D`, `stage3d`, and `Transparent: true` (in `.png`).
 - Visually inspect the rendered image right after generating it and iterate on margins, typography, contrast, and alignment before finishing.
 
 ## Minimal video + music skeleton
@@ -157,6 +157,6 @@ func main() {
 ## References
 
 Read these as needed:
-- [references/video.md](references/video.md): `motion` API — `Composition`, `Frame`, interpolation, springs, `Series` & transitions, shapes & path morphing, `Frame.Picture`, effects & canvas shaders, text animated by character, word or line, clips, captions, waveforms/spectra, fonts, outputs & preview `Player`.
+- [references/video.md](references/video.md): `motion` API — `Composition`, `Frame`, interpolation, springs, `Series` & transitions, shapes & path morphing, `Frame.Picture`, `Frame.Layer` (blur, glow, masks, blending), effects & canvas shaders, text animated by character, word or line, clips, captions, waveforms/spectra, fonts, outputs & preview `Player`.
 - [references/audio.md](references/audio.md): `audio`, `audio/theory`, and `audio/synth` — tracks, built-in instruments & drum pitches, `Sheet` methods, `Pattern`, `Humanize`, chords & voice leading, loops vs. timed soundtracks, custom SoundFonts & synthesizers.
 - [references/recipes.md](references/recipes.md): Production patterns & pitfalls — key-frame inspection with `Still`, bar-aligned scene transitions, `Frame.Picture` for crisp text and clean card fades, CJK/custom font handling, audio-reactive visuals, and multi-language rendering.

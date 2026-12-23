@@ -655,9 +655,29 @@ func gpuBlendState(op core.CompositeOp) *gpu.BlendState {
 			Color: gpu.BlendComponent{SrcFactor: gpu.BlendZero, DstFactor: gpu.BlendOneMinusSrcAlpha, Operation: gpu.BlendAdd},
 			Alpha: gpu.BlendComponent{SrcFactor: gpu.BlendZero, DstFactor: gpu.BlendOneMinusSrcAlpha, Operation: gpu.BlendAdd},
 		}
+	case core.CompositeSourceIn:
+		return blendBoth(gpu.BlendDstAlpha, gpu.BlendZero)
+	case core.CompositeSourceOut:
+		return blendBoth(gpu.BlendOneMinusDstAlpha, gpu.BlendZero)
+	case core.CompositeDestinationIn:
+		return blendBoth(gpu.BlendZero, gpu.BlendSrcAlpha)
+	case core.CompositeDestinationAtop:
+		return blendBoth(gpu.BlendOneMinusDstAlpha, gpu.BlendSrcAlpha)
+	case core.CompositeCopy:
+		return blendBoth(gpu.BlendOne, gpu.BlendZero)
+	case core.CompositeXor:
+		return blendBoth(gpu.BlendOneMinusDstAlpha, gpu.BlendOneMinusSrcAlpha)
+	case core.CompositeScreen:
+		return blendBoth(gpu.BlendOne, gpu.BlendOneMinusSrc)
 	default:
 		return gpu.BlendPremultipliedAlpha()
 	}
+}
+
+// blendBoth blends colors and alpha alike.
+func blendBoth(src, dst gpu.BlendFactor) *gpu.BlendState {
+	b := gpu.BlendComponent{SrcFactor: src, DstFactor: dst, Operation: gpu.BlendAdd}
+	return &gpu.BlendState{Color: b, Alpha: b}
 }
 
 // initGPU2D lazily creates the default SourceOver SDF, polygon and gradient

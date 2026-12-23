@@ -18,16 +18,47 @@ type opWalker struct {
 	// the drawing's.
 	path trackedPath
 	box  box
+	// canvas is where the canvas lies, from which a transform set anew
+	// counts.
+	canvas matrix
 }
+
+// placement is where a drawing inside another starts: m maps its points to
+// those of the composition, canvas those of its canvas, which only ever moves,
+// and clip bounds its pixels when clipped.
+type placement struct {
+	m, canvas matrix
+	clipped   bool
+	clip      box
+}
+
+// unplaced is the placement of a drawing of its own.
+var unplaced = placement{m: identity, canvas: identity}
 
 func newOpWalker(scale float64, bounds box) *opWalker {
 	return &opWalker{
-		scale: scale, bounds: bounds, box: nothing,
+		scale: scale, bounds: bounds, box: nothing, canvas: identity,
 		st: drawState{
 			m: identity, alpha: 1, lineWidth: 1, miterLimit: 10,
 			fillColor: core.RGB(0), strokeColor: core.RGB(0),
 			clipBounds: everything,
 		},
+	}
+}
+
+// place starts the walk of a drawing placed by at.
+func (w *opWalker) place(at placement) {
+	w.canvas, w.st.m = at.canvas, at.m
+	w.st.hasClipRect, w.st.clipRect = at.clipped, at.clip
+}
+
+// op returns the op that places a drawing for a rasterizer, which starts from
+// no transform.
+func (at placement) op() core.DrawOp {
+	m := at.m
+	return core.DrawOp{
+		Kind: core.DrawTransform, X1: float32(m[0]), Y1: float32(m[1]), X2: float32(m[2]), Y2: float32(m[3]),
+		X: float32(m[4]), Y: float32(m[5]),
 	}
 }
 
@@ -104,6 +135,9 @@ func (w *opWalker) apply(op core.DrawOp) {
 		}
 	case core.DrawTranslate, core.DrawScale, core.DrawRotate, core.DrawTransform, core.DrawSetTransform:
 		st.m = st.m.play(op)
+		if k == core.DrawSetTransform {
+			st.m = w.canvas.mul(st.m)
+		}
 	case core.DrawAlpha:
 		st.alpha = op.A
 	case core.DrawClip:
@@ -335,6 +369,8 @@ func (t *textWalk) drawing(d *core.Drawing, to projection, clip box, alpha float
 				a *= float64(e.tr3d.Tint&0xff) / 255
 			}
 			t.picture(t.pics[e.img.Version], core.DrawOp{W: e.w, H: e.h}, to.mul(flat), within, a, joins)
+		case effectLayer:
+			t.drawing(e.layer.drawing, at, within, a, joins)
 		case effectTransition:
 			// A shader bends the scenes on their way; where they rest is
 			// where their texts belong.

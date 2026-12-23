@@ -46,6 +46,6 @@ NSGo Stage 提供三个 Go 模块，程序只链接实际导入的部分：
 3. [音频与音乐](audio.md)：编写音轨、使用内置乐器或 `audio/synth`，以及母带处理与无缝循环。
 4. [无窗口 3D](stage3d.md)：把 Kiln 3D 场景、模型和过场动画叠加到 2D 动效之上。
 5. [编码 Agent 技能](agent-skill.md)：通过 `bunx skills add nsgo-dev/nsgo-stage` 让编码 Agent 掌握 NSGo Stage。
-6. [示例](examples.md)：运行存储库中的八个示例程序。
+6. [示例](examples.md)：运行存储库中的九个示例程序。
 
 所有导出类型和函数见 Go 参考文档：[motion](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion)、[audio](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio) 和 [stage3d](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/stage3d)。

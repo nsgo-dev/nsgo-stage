@@ -11,6 +11,7 @@
 - Add `Frame.Picture` to composite unchanging drawings, canvas shaders included, on the GPU. (#30, #45, #49 by @oneo-me)
 - Rasterize frames in parallel, so renders run many times faster. (#24, #29, #40 by @oneo-me)
 - Add backdrop blur, Liquid Glass and 3D transforms to frames. (#38 by @oneo-me)
+- Add `Frame.Layer` to blur, filter, light, mask or blend a group of drawings as one. (#68 by @oneo-me)
 - Add GPU, 3D and custom WGSL transitions between scenes. (#39 by @oneo-me)
 - Render a single frame to a PNG or JPEG still, or chosen frames to a labeled contact sheet. (#44, #61 by @oneo-me)
 - Add `motion.Check` to find text outside the frame, too faint or gone too soon. (#61 by @oneo-me)

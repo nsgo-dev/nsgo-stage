@@ -46,6 +46,6 @@ All sound lives in `audio`. Render music, effects, and clips into one `*audio.So
 3. [Audio and music](audio.md): compose tracks, use built-in instruments or `audio/synth`, and master or loop audio.
 4. [Headless 3D](stage3d.md): composite Kiln 3D scenes, models, and cutscenes over 2D motion graphics.
 5. [Coding agent skill](agent-skill.md): teach coding agents NSGo Stage with `bunx skills add nsgo-dev/nsgo-stage`.
-6. [Examples](examples.md): run the eight example programs in the repository.
+6. [Examples](examples.md): run the nine example programs in the repository.
 
 Every exported type and function is documented in the Go references for [motion](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion), [audio](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio), and [stage3d](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/stage3d).

@@ -83,6 +83,7 @@ And stagger each scene's inner elements starting near `overlap/2` so they enter 
   }), x-m, y-m+14*(1-a))
   d.Restore()
   ```
+- **Groups that change while they fade:** draw them in `f.Layer`, which fades overlapping shapes and their shadow as one like a picture, without padding and without a new cache entry per frame.
 - **Static text blocks:** Draw unchanging text into its own `f.Picture` (without background) snapped to whole pixels (`math.Floor(v*scale)/scale`), so glyphs rasterize once and composite fast during fades and slides.
 - **Keep `f.Picture` pure:** Never vary what is drawn inside `f.Picture` on every frame (e.g., animated progress bars or waveforms), or every frame creates a new cache entry. Cache the static container and draw the moving part directly on top.
 
