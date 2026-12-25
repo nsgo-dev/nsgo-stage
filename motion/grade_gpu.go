@@ -18,6 +18,8 @@ type gradeShader struct {
 	luts            int
 	cubes           [maxTables]bool
 	vignette, grain bool
+	// stretch draws a layer of fewer pixels than it covers, as blur returns.
+	stretch bool
 	// blend is how its result is drawn on what is there.
 	blend core.CompositeOp
 }
@@ -44,6 +46,7 @@ func (k gradeShader) wgsl() string {
 struct Look {
 	at: vec4<f32>,   // the layer's corner on the target, alpha
 	specks: vec4<f32>, // where the grain begins, its strength
+	// The last of each is how many pixels the layer has for one covered.
 	f0: vec4<f32>,   // filters, by rows
 	f1: vec4<f32>,
 	f2: vec4<f32>,
@@ -99,8 +102,22 @@ fn encode(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	let at = pos.xy - u.at.xy;
-	let layered = textureLoad(layer, vec2<i32>(at), 0);
-	var a = layered.a;
+`)
+	if k.stretch {
+		b.WriteString(`
+	let x = at * vec2<f32>(u.at.w, u.specks.w) - 0.5;
+	let i = vec2<i32>(floor(x));
+	let f = x - floor(x);
+	let end = vec2<i32>(textureDimensions(layer)) - 1;
+	let p0 = clamp(i, vec2<i32>(0), end);
+	let p1 = clamp(i + 1, vec2<i32>(0), end);
+	let layered = mix(mix(textureLoad(layer, p0, 0), textureLoad(layer, vec2<i32>(p1.x, p0.y), 0), f.x),
+		mix(textureLoad(layer, vec2<i32>(p0.x, p1.y), 0), textureLoad(layer, p1, 0), f.x), f.y);
+`)
+	} else {
+		b.WriteString("	let layered = textureLoad(layer, vec2<i32>(at), 0);\n")
+	}
+	b.WriteString(`	var a = layered.a;
 	if (a <= 0.0) { return vec4<f32>(0.0); }
 	var c = layered.rgb / a;
 `)
@@ -300,11 +317,11 @@ func (c *compositor) lookTexture(key any) (*gpu.Texture, error) {
 	return tex, nil
 }
 
-// drawGrade draws the pixels of clip of layer, whose corner lies at origin on
-// dst, through look at alpha.
-func (c *compositor) drawGrade(enc *gpu.Encoder, dst *surface, load gpu.LoadOp, clip image.Rectangle, layer *surface, origin image.Point, look *gradeLook, blend core.CompositeOp, alpha float32, st *compositeState) error {
+// drawGrade draws the pixels of clip of layer, which covers covers of dst,
+// through look at alpha.
+func (c *compositor) drawGrade(enc *gpu.Encoder, dst *surface, load gpu.LoadOp, clip image.Rectangle, layer *surface, covers image.Rectangle, look *gradeLook, blend core.CompositeOp, alpha float32, st *compositeState) error {
 	k := look.shader
-	k.blend = blend
+	k.blend, k.stretch = blend, layer.size != covers.Size()
 	pipe, lay, err := c.gradePipe(k)
 	if err != nil {
 		return err
@@ -332,7 +349,8 @@ func (c *compositor) drawGrade(enc *gpu.Encoder, dst *surface, load gpu.LoadOp, 
 	row := func(v [3]float64, w float64) {
 		uniforms = append(uniforms, float32(v[0]), float32(v[1]), float32(v[2]), float32(w))
 	}
-	row([3]float64{float64(origin.X), float64(origin.Y), float64(alpha)}, 0)
+	row([3]float64{float64(covers.Min.X), float64(covers.Min.Y), float64(alpha)}, float64(layer.size.X)/float64(covers.Dx()))
+	specks[3] = float32(layer.size.Y) / float32(covers.Dy())
 	uniforms = append(uniforms, specks[:]...)
 	uniforms = append(append(uniforms, look.colorMat.m[:]...), look.colorMat.bias[:]...)
 	for _, r := range look.light {
