@@ -117,11 +117,13 @@ func frameRate(fps float64) (num, den int) {
 // frame returns the Frame at exact, a frame index that is fractional for
 // motion blur samples.
 func (c Composition) frame(exact float64) Frame {
+	index := int(math.Floor(exact + 1e-9))
 	return Frame{
-		Index: int(math.Floor(exact + 1e-9)),
-		Exact: exact,
-		Count: c.Frames,
-		FPS:   c.fps(),
-		Size:  c.Size(),
+		Index:  index,
+		Exact:  exact,
+		Count:  c.Frames,
+		FPS:    c.fps(),
+		Size:   c.Size(),
+		number: index,
 	}
 }

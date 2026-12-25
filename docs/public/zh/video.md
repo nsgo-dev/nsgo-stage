@@ -173,7 +173,7 @@ f.Draw3D(d, card, x, y, 320, 200, motion.Draw3DOptions{
 
 ## 把一组绘制当作一个图层
 
-`f.Layer` 把一组绘制当作一张图片，整体模糊、调色、发光或加遮罩。它像图片一样跟随绘制的变换、透明度、裁剪、阴影和合成模式：
+`f.Layer` 把一组绘制当作一张图片，整体模糊、加滤镜、调色、发光或加遮罩。它像图片一样跟随绘制的变换、透明度、裁剪、阴影和合成模式：
 
 ```go
 d.Save().SetAlpha(in).SetShadow(core.RGBA(0x000000, 0.5), 0, 12, 32)
@@ -195,6 +195,7 @@ d.Restore()
 | --- | --- |
 | `Blur` | 高斯模糊，以图层的点为单位的标准差 |
 | `Filters` | `core.Filter` 颜色滤镜，与 `BackdropBlur` 的相同 |
+| `Grade` | [调色](#调色)：曝光、色彩平衡、LUT、暗角与颗粒 |
 | `Glow` | 图层周围的光：`Radius`、`Strength`、亮度低于它就不发光的 `Threshold`，以及 `Color`（不设则用图层自身的颜色） |
 | `Mask`、`MaskBy` | 图层透过它显示的绘制，按透明度（`motion.MaskAlpha`）或亮度（`motion.MaskLuminance`） |
 
@@ -203,6 +204,50 @@ d.Restore()
 - 两个函数都使用外层的点坐标，从全新的绘制状态开始，可以画在任何位置：模糊、发光和阴影都不会被切掉。
 - 图层每帧重新合成，所以会动的内容放进图层，不变的内容放进 `Frame.Picture`。图层里可以画 picture，picture 里不能有图层。
 - 模糊和发光的开销取决于覆盖的像素数，几乎与半径无关。没有硬件 GPU 时，对整个大画面做大半径模糊可能需要数秒。
+
+## 调色
+
+`motion.LayerOptions` 的 `Grade` 像调色软件一样改变图层的颜色。要给一个场景或整部片子调色，把它画进图层即可：
+
+```go
+data, err := os.ReadFile("print.cube")
+lut, err := motion.ParseCube(data) // 在渲染前解析
+
+look := motion.Grade{
+	Exposure:    0.2, // 档位
+	Temperature: 18,  // 迈尔德，大于 0 更暖
+	Lift:        [3]float32{-0.02, 0, 0.03}, // 阴影偏蓝
+	Gain:        [3]float32{0.04, 0, -0.04}, // 高光偏暖
+	Contrast:    0.1,
+	LUT:         lut,
+	LUTStrength: 0.8,
+	Vignette:    motion.Vignette{Strength: 0.4, Start: 0.3},
+	Grain:       motion.Grain{Strength: 0.02},
+}
+
+// 在 Draw 内：
+f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
+	film.Draw(d, f) // motion.Series 或任意绘制
+})
+```
+
+| 控件 | 效果 |
+| --- | --- |
+| `Exposure` | 以档为单位的光量：`1` 加倍 |
+| `Temperature`、`Tint` | 以迈尔德为单位的冷暖，以及以千分之一 Duv 为单位的品红或绿色偏移 |
+| `Lift`、`Gamma`、`Gain` | 阴影、中间调和高光，各分红、绿、蓝 |
+| `Contrast`、`Saturation` | `-1` 只剩中灰或灰度；`0.2` 乘以 1.2 |
+| `LUT`、`LUTStrength` | 用于 sRGB 颜色的 1D 或 3D `.cube` 查找表，以及应用多少，从 `0` 到 `1` |
+| `Vignette` | 向画面四角减弱的光：`Strength` 是减弱的比例，`Start` 是开始的位置 |
+| `Grain` | 胶片颗粒：`Strength` 是标准差，`Size` 以点为单位 |
+
+- 所有控件都以 `0` 为静止值，所以零值 `Grade` 不改变任何像素，也没有开销。其他软件里的 gamma 或 gain 1.2，在这里是 `0.2`。
+- 控件按上表顺序生效，在 `Filters` 之后，`Glow` 和遮罩之前。
+- 可以让调色的数值动起来，也可以用 `motion.InterpolateGrade(t, day, night)` 从一种观感过渡到另一种，两个 LUT 之间也行。
+- `Composition.Background` 在图层后面，不会被调色，所以请在图层内填充背景。
+- 颗粒只取决于帧号和画面中的位置：每次渲染都相同，图层移动时它不动，在 `MotionBlur` 下依然清晰。
+- 颗粒比干净的画面需要更多码率：调高 `opts.Quality` 或 `opts.Bitrate`，否则编码器会把它抹糊。
+- 要对比调色前后，先直接画出场景，再裁剪到半个画面，在调色的图层里重画一次，参见 `grade` [示例](examples.md)。
 
 ## 使用画布着色器绘制
 

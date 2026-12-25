@@ -514,7 +514,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 			if e := effectOf(d, op, fx); e != nil {
 				flush()
 				if e.kind == effectLayer {
-					layer, err := c.planLayer(d, i, e.layer, w, at, pics, fx)
+					layer, err := c.planLayer(d, i, e, w, at, pics, fx)
 					if err != nil {
 						return nil, err
 					}
@@ -1172,6 +1172,12 @@ type compositor struct {
 	groupLay   *gpu.BindGroupLayout
 	groupPipes map[groupShader]*gpu.Pipeline
 	groupBufs  []uniformSlot
+	// Those of grades, by how many LUTs they mix and by what they do, and
+	// the textures they read, by their *lutTable or *grainTile.
+	gradeLays    [maxTables + 1]*gpu.BindGroupLayout
+	gradePipes   map[gradeShader]*gpu.Pipeline
+	gradeBufs    []uniformSlot
+	lookTextures map[any]*lookTexture
 	// Cached bind groups keyed by (layout, texture, buffer) to avoid
 	// creating and destroying Metal/GPU bind groups every frame.
 	bgCache map[bgCacheKey]*gpu.BindGroup
@@ -1210,7 +1216,7 @@ type texture struct {
 
 type bgCacheKey struct {
 	layout *gpu.BindGroupLayout
-	tex    [4]*gpu.Texture
+	tex    [2 + maxTables]*gpu.Texture
 	buf    *gpu.Buffer
 }
 
@@ -2004,7 +2010,7 @@ func (c *compositor) cachedBG0(layout *gpu.BindGroupLayout, buf *gpu.Buffer) (*g
 
 // cachedBG1 returns a cached bind group binding (tex, linear, buf) under layout.
 func (c *compositor) cachedBG1(layout *gpu.BindGroupLayout, tex *gpu.Texture, buf *gpu.Buffer) (*gpu.BindGroup, error) {
-	k := bgCacheKey{layout: layout, tex: [4]*gpu.Texture{tex}, buf: buf}
+	k := bgCacheKey{layout: layout, tex: [2 + maxTables]*gpu.Texture{tex}, buf: buf}
 	if bg := c.bgCache[k]; bg != nil {
 		return bg, nil
 	}
@@ -2022,7 +2028,7 @@ func (c *compositor) cachedBG1(layout *gpu.BindGroupLayout, tex *gpu.Texture, bu
 
 // cachedBG2 returns a cached bind group binding (tex0, tex1, linear, buf) under layout.
 func (c *compositor) cachedBG2(layout *gpu.BindGroupLayout, tex0, tex1 *gpu.Texture, buf *gpu.Buffer) (*gpu.BindGroup, error) {
-	k := bgCacheKey{layout: layout, tex: [4]*gpu.Texture{tex0, tex1}, buf: buf}
+	k := bgCacheKey{layout: layout, tex: [2 + maxTables]*gpu.Texture{tex0, tex1}, buf: buf}
 	if bg := c.bgCache[k]; bg != nil {
 		return bg, nil
 	}
@@ -2041,7 +2047,7 @@ func (c *compositor) cachedBG2(layout *gpu.BindGroupLayout, tex0, tex1 *gpu.Text
 
 // cachedTexBG returns a cached bind group binding (tex, linear) under c.layout.
 func (c *compositor) cachedTexBG(tex *gpu.Texture) (*gpu.BindGroup, error) {
-	k := bgCacheKey{layout: c.layout, tex: [4]*gpu.Texture{tex}}
+	k := bgCacheKey{layout: c.layout, tex: [2 + maxTables]*gpu.Texture{tex}}
 	if bg := c.bgCache[k]; bg != nil {
 		return bg, nil
 	}
@@ -2101,6 +2107,7 @@ type compositeState struct {
 	glIdx           int
 	trIdx           int
 	groupIdx        int
+	gradeIdx        int
 	gradIdx         int
 	vertIdx         int
 	fxVertIdx       int
@@ -2861,6 +2868,13 @@ func (c *compositor) forget() {
 			t.nearest.Close()
 			t.tex.Close()
 			delete(c.textTextures, k)
+		}
+	}
+	for k, t := range c.lookTextures {
+		if c.frame-t.used > keep {
+			c.unbind(t.tex)
+			t.tex.Close()
+			delete(c.lookTextures, k)
 		}
 	}
 }

@@ -173,7 +173,7 @@ f.Draw3D(d, card, x, y, 320, 200, motion.Draw3DOptions{
 
 ## Treat a group of drawings as a layer
 
-`f.Layer` draws a group as one picture and blurs, filters, lights or masks it as a whole. It follows the drawing's transform, alpha, clip, shadow and composite operator the way an image does:
+`f.Layer` draws a group as one picture and blurs, filters, grades, lights or masks it as a whole. It follows the drawing's transform, alpha, clip, shadow and composite operator the way an image does:
 
 ```go
 d.Save().SetAlpha(in).SetShadow(core.RGBA(0x000000, 0.5), 0, 12, 32)
@@ -195,6 +195,7 @@ d.Restore()
 | --- | --- |
 | `Blur` | Gaussian blur, by its standard deviation in points of the layer |
 | `Filters` | `core.Filter` color filters, as `BackdropBlur` takes them |
+| `Grade` | [Color grading](#grade-color): exposure, color balance, LUTs, vignette and grain |
 | `Glow` | Light around the layer: `Radius`, `Strength`, a luminance `Threshold` below which nothing glows, and `Color`, or the layer's own colors |
 | `Mask`, `MaskBy` | A drawing the layer shows through, by its alpha (`motion.MaskAlpha`) or its brightness (`motion.MaskLuminance`) |
 
@@ -203,6 +204,50 @@ d.Restore()
 - Both functions draw in the points around them, from a fresh state, and anywhere: nothing cuts off a blur, glow or shadow.
 - Layers are composited anew in every frame, so what moves belongs in a layer and what never changes in a `Frame.Picture`. A layer may draw pictures; a picture cannot hold a layer.
 - Blur and glow cost by the pixels they cover and little by their radius. Without a hardware GPU, a wide blur over a whole large frame can take seconds.
+
+## Grade color
+
+`Grade` in `motion.LayerOptions` changes a layer's color as a grading tool does. To grade a scene or a whole film, draw it in a layer:
+
+```go
+data, err := os.ReadFile("print.cube")
+lut, err := motion.ParseCube(data) // Before rendering
+
+look := motion.Grade{
+	Exposure:    0.2, // Stops
+	Temperature: 18,  // Mireds, warmer above 0
+	Lift:        [3]float32{-0.02, 0, 0.03}, // Bluer shadows
+	Gain:        [3]float32{0.04, 0, -0.04}, // Warmer highlights
+	Contrast:    0.1,
+	LUT:         lut,
+	LUTStrength: 0.8,
+	Vignette:    motion.Vignette{Strength: 0.4, Start: 0.3},
+	Grain:       motion.Grain{Strength: 0.02},
+}
+
+// Inside Draw:
+f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
+	film.Draw(d, f) // A motion.Series, or any drawing
+})
+```
+
+| Control | Effect |
+| --- | --- |
+| `Exposure` | Light in stops: `1` doubles it |
+| `Temperature`, `Tint` | Warmer or cooler light in mireds, and magenta or green light in thousandths of Duv |
+| `Lift`, `Gamma`, `Gain` | Shadows, midtones and highlights, each for red, green and blue |
+| `Contrast`, `Saturation` | `-1` leaves middle gray, or gray; `0.2` multiplies by 1.2 |
+| `LUT`, `LUTStrength` | A 1D or 3D `.cube` table for sRGB colors, and how much of it applies, from `0` to `1` |
+| `Vignette` | Light lost toward the frame's corners: its share in `Strength`, and where it begins in `Start` |
+| `Grain` | Film grain: `Strength` as its standard deviation, and `Size` in points |
+
+- Every control rests at `0`, so a zero `Grade` changes nothing and costs nothing. A gamma or gain of 1.2 in another tool is `0.2` here.
+- Controls apply in the order of the table, after `Filters` and before `Glow` and the mask.
+- Animate a grade by its numbers, or go from one look to another with `motion.InterpolateGrade(t, day, night)`, even between two LUTs.
+- `Composition.Background` lies behind the layer and is not graded, so fill the background inside the layer.
+- Grain depends only on the frame's number and the place in the frame. It renders the same every time, stays put when the layer moves, and stays sharp under `MotionBlur`.
+- Grain needs more bits than a clean picture: raise `opts.Quality` or `opts.Bitrate`, or the encoder smears it.
+- To compare before and after, draw the scene plainly, clip to half the frame, and draw it again in a graded layer, as the `grade` [example](examples.md) does.
 
 ## Draw with canvas shaders
 

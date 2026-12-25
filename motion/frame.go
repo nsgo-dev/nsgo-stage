@@ -29,6 +29,9 @@ type Frame struct {
 	pics *pictures
 	// effects are the frame's GPU effects (backdrop blur, glass, 3D), nil outside a render.
 	effects *effects
+	// number is the frame's number in the composition, whatever part of it
+	// a sequence sees, and that of the whole frame for a motion blur sample.
+	number int
 	// unseen is what Unseen reports.
 	unseen bool
 }

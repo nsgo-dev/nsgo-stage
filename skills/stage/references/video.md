@@ -137,6 +137,7 @@ d.Save().SetAlpha(a).SetShadow(core.RGBA(0x000000, 0.5), 0, 12, 32) // one shado
 f.Layer(d, motion.LayerOptions{
     Blur:    24 * (1 - in),                      // Gaussian sigma in points
     Filters: []core.Filter{core.Saturate(1.3)},  // color filters
+    Grade:   motion.Grade{Contrast: 0.1},        // color grading, below
     Glow:    motion.Glow{Radius: 14, Strength: 0.8, Threshold: 0, Color: core.RGB(0x4d7dff)}, // zero Color: its own colors
     Mask:    func(d *core.Drawing) { ... },      // shows only where this draws
     MaskBy:  motion.MaskAlpha,                   // or motion.MaskLuminance: white shows, black hides
@@ -149,6 +150,33 @@ d.Restore()
 - Both functions draw in the surrounding points from a fresh state (set fill, font and alignment again) and may draw anywhere; blur, glow and shadow are never cut off.
 - Use `f.Picture` for what never changes and `f.Layer` for what does. A layer may draw pictures, clips, glass and layers; a picture cannot hold a layer.
 - Cost follows the pixels covered, hardly the radius. Without a hardware GPU, avoid full-frame blurs.
+
+### Color grading (`Grade`)
+
+Grade a layer, a scene or the whole film by drawing it in a layer. Scenes of clips, 3D renders and drawings hold together under one grade:
+
+```go
+lut, err := motion.ParseCube(cubeBytes) // before rendering; 1D or 3D, for sRGB in and out, not log
+
+look := motion.Grade{ // applied in this order, all resting at 0
+    Exposure: 0.2, Temperature: 18, Tint: 0,             // stops; mireds, + warm; thousandths of Duv, + magenta
+    Lift: [3]float32{0, 0, 0.03}, Gamma: [3]float32{}, Gain: [3]float32{0.04, 0, -0.04}, // R, G, B of shadows, midtones, highlights
+    Contrast: 0.1, Saturation: 0.1,                      // 0.1 is 1.1 times; -1 is flat, gray
+    LUT: lut, LUTStrength: 0.8,                          // strength 0 is none
+    Vignette: motion.Vignette{Strength: 0.4, Start: 0.3}, // share of light the corners lose
+    Grain: motion.Grain{Strength: 0.02, Size: 1},        // deviation on middle gray, points
+}
+f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
+    d.SetFillColor(bg).FillRect(0, 0, w, h) // Composition.Background is behind the layer and is not graded
+    film.Draw(d, f)
+})
+```
+
+- A gamma or gain of 1.2 from another tool is `0.2` here. Start small: 0.1 to 0.3 stops, 10 to 25 mireds, 0.02 to 0.05 of lift or gain, 0.01 to 0.03 of grain.
+- Animate the numbers, or blend looks with `motion.InterpolateGrade(t, day, night)`, LUTs included.
+- Grade the film once, on the outside. Draw captions and logos that must keep their exact colors after that layer.
+- Grain is the same in every render of a frame and is not blurred by `MotionBlur`. It needs bits: raise `opts.Quality` or `opts.Bitrate`.
+- Without a hardware GPU a full-frame grade can take seconds a frame.
 
 ## Canvas Shaders
 

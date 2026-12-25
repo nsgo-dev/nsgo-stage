@@ -23,6 +23,9 @@ type LayerOptions struct {
 	// Filters are CSS-style color filters, as those of BackdropBlur. A
 	// core.DropShadow is not one: use the drawing's SetShadow.
 	Filters []core.Filter
+	// Grade changes the layer's color as a grading tool does. To grade a
+	// scene or a film, draw all of it in a layer, its background too.
+	Grade Grade
 	// Glow adds light around what is bright or opaque in the layer.
 	Glow Glow
 	// Mask, when set, draws what the layer shows through, in the layer's
@@ -96,7 +99,7 @@ func (f Frame) Layer(d *core.Drawing, opts LayerOptions, draw func(d *core.Drawi
 		draw(d)
 		return d
 	}
-	l := &layerEffect{drawing: record(draw), opts: opts}
+	l := &layerEffect{drawing: record(draw), opts: opts, frame: f.number}
 	if f.effects.repaint != nil {
 		f.effects.repaint(l.drawing)
 	}
@@ -113,6 +116,8 @@ type layerEffect struct {
 	drawing *core.Drawing
 	mask    *core.Drawing
 	opts    LayerOptions
+	// frame is the number of the frame it is drawn in.
+	frame int
 }
 
 // group is a layer to composite: steps drawn on a surface of size pixels
@@ -132,6 +137,9 @@ type layerLook struct {
 	blur     gaussian
 	hasColor bool
 	colorMat colorMatrix5
+	// grade is nil when the layer has none. It does the filters as well,
+	// which come before it.
+	grade *gradeLook
 	// shadow is premultiplied, and none when transparent; its blur counts
 	// the layer's own.
 	shadow     [4]float32
@@ -187,7 +195,7 @@ func (c Composition) lookOf(o LayerOptions, st drawState) layerLook {
 
 // plain reports whether k leaves a layer as it is.
 func (k layerLook) plain() bool {
-	return k.blur.none() && !k.hasColor && k.shadow[3] == 0 && !k.glows
+	return k.blur.none() && !k.hasColor && k.grade == nil && k.shadow[3] == 0 && !k.glows
 }
 
 // spread returns the pixels a layer covering b shows on.
@@ -294,8 +302,8 @@ func surfaceSide(n int) int {
 // planLayer plans the layer op i of d draws, in the state of w, start being
 // where d itself starts. A layer that
 // is drawn as it is needs no surface of its own when nothing in it can tell.
-func (c Composition) planLayer(d *core.Drawing, i int, l *layerEffect, w *opWalker, start placement, pics map[uint64]*picture, fx map[uint64]*effectEntry) ([]step, error) {
-	st, scale := w.st, c.scale()
+func (c Composition) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalker, start placement, pics map[uint64]*picture, fx map[uint64]*effectEntry) ([]step, error) {
+	l, st, scale := e.layer, w.st, c.scale()
 	frame := box{0, 0, float64(c.Width), float64(c.Height)}
 	alpha := min(max(st.alpha, 0), 1)
 	unbounded := st.composite.Unbounded()
@@ -304,6 +312,13 @@ func (c Composition) planLayer(d *core.Drawing, i int, l *layerEffect, w *opWalk
 		return nil, nil
 	}
 	look := c.lookOf(l.opts, st)
+	var err error
+	if look.grade, err = l.opts.Grade.lookOf(matrix{scale, 0, 0, scale, 0, 0}.mul(st.m), float64(e.w), float64(e.h), scale, l.frame); err != nil {
+		return nil, err
+	}
+	if look.grade != nil && look.hasColor {
+		look.grade.shader.filters, look.grade.colorMat = true, look.colorMat
+	}
 	s := step{kind: stepGroup, blend: st.composite, hasScissor: hasScissor, scissor: scissor}
 	if look.plain() && l.mask == nil && alpha == 1 && !st.clippedComplex && st.composite == core.CompositeSourceOver {
 		steps, err := c.planDrawing(l.drawing, pics, fx, false, placement{m: st.m, canvas: w.canvas, clipped: st.hasClipRect, clip: st.clipRect})
@@ -343,7 +358,10 @@ func (c Composition) planLayer(d *core.Drawing, i int, l *layerEffect, w *opWalk
 	on.Width, on.Height = g.size.X, g.size.Y
 	shift := matrix{1, 0, 0, 1, -float64(g.origin.X) / scale, -float64(g.origin.Y) / scale}
 	at.m, at.canvas = shift.mul(st.m), shift.mul(w.canvas)
-	var err error
+	if k := look.grade; k != nil {
+		k.vignette = k.vignette.mul(matrix{1, 0, 0, 1, float64(g.origin.X), float64(g.origin.Y)})
+		k.frameAt = image.Pt(-int(math.Round(at.canvas[4]*scale)), -int(math.Round(at.canvas[5]*scale)))
+	}
 	if g.steps, err = on.planDrawing(l.drawing, pics, fx, false, at); err != nil {
 		return nil, err
 	}
@@ -352,7 +370,7 @@ func (c Composition) planLayer(d *core.Drawing, i int, l *layerEffect, w *opWalk
 			return nil, err
 		}
 	}
-	if !look.blur.none() || look.glows || look.shadow[3] > 0 {
+	if !look.blur.none() || look.glows || look.shadow[3] > 0 || look.grade.soft() {
 		s.soft = s.box
 	} else {
 		for _, steps := range [][]step{g.steps, g.mask} {
