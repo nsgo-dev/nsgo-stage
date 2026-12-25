@@ -268,22 +268,44 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 	if err := c.renderSteps(enc, sample, runs, layer, 0, g.steps, &backdrop{on: target, m: onTarget, behind: behind}, st); err != nil {
 		return err
 	}
-	var mask, shadow, under *surface
-	if g.mask != nil {
-		if mask, err = acquire(); err != nil {
+	var mask, clip, shadow, under *surface
+	for _, m := range []struct {
+		steps []step
+		on    **surface
+	}{{g.mask, &mask}, {g.clip, &clip}} {
+		if m.steps == nil {
+			continue
+		}
+		if *m.on, err = acquire(); err != nil {
 			return err
 		}
-		if err := c.renderSteps(enc, sample, runs, mask, 0, g.mask, nil, st); err != nil {
+		if err := c.renderSteps(enc, sample, runs, *m.on, 0, m.steps, nil, st); err != nil {
 			return err
 		}
 	}
-	shown, err := blurred(layer, look.blur)
+	r, whole := s.box.pixels(image.Rectangle{Max: target.size}), image.Rectangle{Max: g.size}
+	// Grain is the frame's, which no lens blurs.
+	var grain *gradeLook
+	if k := look.grade; k != nil && k.shader.grain && !look.lens.none() {
+		rest, only := *k, *k
+		rest.shader.grain, only.shader = false, gradeShader{grain: true}
+		look.grade, grain = &rest, &only
+		if rest.shader == (gradeShader{}) {
+			look.grade = nil
+		}
+	}
+	// What only blurs twice blurs once.
+	focused := !look.lens.none() && mask == nil && look.grade == nil && !look.hasColor && !(look.glows && look.threshold > 0)
+	by := look.blur
+	if focused {
+		by = by.add(look.lens)
+	}
+	shown, err := blurred(layer, by)
 	if err != nil {
 		return err
 	}
-	r, whole := s.box.pixels(image.Rectangle{Max: target.size}), image.Rectangle{Max: g.size}
 	if k := look.grade; k != nil {
-		if mask == nil && look.shadow[3] == 0 && !look.glows && groupBlends[s.blend] == "" {
+		if mask == nil && look.shadow[3] == 0 && !look.glows && look.lens.none() && groupBlends[s.blend] == "" {
 			// Nothing comes after it.
 			if s.hasScissor {
 				x, y := int(s.scissor[0]), int(s.scissor[1])
@@ -305,7 +327,11 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 		shown, look.hasColor = graded, false
 	}
 	if look.shadow[3] > 0 {
-		if shadow, err = blurred(layer, look.shadowBlur); err != nil {
+		by := look.shadowBlur
+		if mask == nil {
+			by = by.add(look.lens)
+		}
+		if shadow, err = blurred(layer, by); err != nil {
 			return err
 		}
 	}
@@ -374,7 +400,68 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 	masked := groupShader{mask: mask != nil, luminance: mask != nil && g.luminance}
 	k := masked
 	k.filters, k.shadow, k.blend = look.hasColor, shadow != nil, s.blend
-	if err := draw(target, gpu.LoadLoad, r, g.origin, k, g.alpha, [4]*surface{shown, shadow, mask, under}); err != nil {
+	// through returns what k draws of texs, blurred by the lens.
+	through := func(k groupShader, texs [4]*surface) (*surface, error) {
+		t, err := acquire()
+		if err != nil {
+			return nil, err
+		}
+		if err := draw(t, gpu.LoadClear, whole, image.Point{}, k, 1, texs); err != nil {
+			return nil, err
+		}
+		return blurred(t, look.lens)
+	}
+	// final is shown with all but its shadow done to it.
+	final := shown
+	if !look.lens.none() {
+		if !focused {
+			all := masked
+			all.filters = look.hasColor
+			if final, err = through(all, [4]*surface{shown, nil, mask}); err != nil {
+				return err
+			}
+		}
+		if grain != nil {
+			t, err := acquire()
+			if err != nil {
+				return err
+			}
+			if err := c.drawGrade(enc, t, gpu.LoadClear, whole, final, whole, grain, core.CompositeCopy, 1, st); err != nil {
+				return err
+			}
+			final = t
+		}
+		k = groupShader{shadow: shadow != nil, mask: clip != nil, blend: s.blend}
+		if shadow != nil && mask != nil {
+			// The mask hides the shadow before the lens blurs it.
+			none, err := acquire()
+			if err != nil {
+				return err
+			}
+			none.pass(enc, gpu.LoadClear).End()
+			cast := masked
+			cast.shadow = true
+			under, err := through(cast, [4]*surface{none, shadow, mask})
+			if err != nil {
+				return err
+			}
+			both, err := acquire()
+			if err != nil {
+				return err
+			}
+			for i, t := range []*surface{under, final} {
+				if err := draw(both, [2]gpu.LoadOp{gpu.LoadClear, gpu.LoadLoad}[i], whole, image.Point{}, groupShader{}, 1, [4]*surface{t}); err != nil {
+					return err
+				}
+			}
+			final, k.shadow = both, false
+		}
+	}
+	last := mask
+	if !look.lens.none() {
+		last = clip
+	}
+	if err := draw(target, gpu.LoadLoad, r, g.origin, k, g.alpha, [4]*surface{final, shadow, last, under}); err != nil {
 		return err
 	}
 	if !look.glows {
@@ -395,10 +482,23 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 			return err
 		}
 	}
+	if mask == nil {
+		by = by.add(look.lens)
+	}
 	if light, err = blurred(light, by); err != nil {
 		return err
 	}
 	k = masked
-	k.light, k.blend = true, core.CompositeScreen
-	return draw(target, gpu.LoadLoad, r, g.origin, k, g.alpha, [4]*surface{light, nil, mask, nil})
+	k.light = true
+	if !look.lens.none() {
+		if mask != nil {
+			if light, err = through(k, [4]*surface{light, nil, mask}); err != nil {
+				return err
+			}
+			k = groupShader{}
+		}
+		k.mask = clip != nil
+	}
+	k.blend = core.CompositeScreen
+	return draw(target, gpu.LoadLoad, r, g.origin, k, g.alpha, [4]*surface{light, nil, last, nil})
 }

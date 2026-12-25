@@ -28,6 +28,7 @@ const (
 	stepSDF2DGrad
 	stepPoly2DGrad
 	stepGroup
+	stepTilted
 )
 
 type gpuTextReq struct {
@@ -104,8 +105,12 @@ type step struct {
 	glassP3       [4]float32
 	localToScreen matrix
 
-	// group is what a stepGroup composites.
-	group *group
+	// group is what a stepGroup composites, and tilted what a stepTilted.
+	group  *group
+	tilted *tiltedLayer
+	// fine, when set, maps the frame's pixels to those of the image or text
+	// drawn, border included, which is averaged under each pixel.
+	fine *projection
 
 	// Offscreen scene transition parameters (for stepTransition), sceneSize
 	// being each scene's in pixels.
@@ -155,6 +160,9 @@ func (m matrix) inverse() (matrix, bool) {
 	a, b, c, d := m[3]/det, -m[1]/det, -m[2]/det, m[0]/det
 	return matrix{a, b, c, d, -(a*m[4] + c*m[5]), -(b*m[4] + d*m[5])}, true
 }
+
+// size returns how much m enlarges, over all directions.
+func (m matrix) size() float64 { return math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2])) }
 
 // norm bounds how much m stretches a length.
 func (m matrix) norm() float64 {
@@ -218,6 +226,12 @@ type drawState struct {
 	dashOffset     float64
 	// clipBounds bounds what every clip lets through, in points.
 	clipBounds box
+	// placed means a camera sees the drawing, whose images and texts must
+	// stay smooth however small, and as it moves slowly. flat means it is drawn
+	// on the surface of a tilted layer, whose pixels move with it.
+	placed, flat bool
+	// seen is how much larger than its own size a camera shows the canvas.
+	seen float64
 }
 
 func (st drawState) scissorRect(w, h int) ([4]int32, bool, bool) {
@@ -675,6 +689,10 @@ func (c Composition) paintBox(d *core.Drawing, op core.DrawOp, st drawState, pat
 	return b.grow(2)
 }
 
+// textFineness is how many pixels at least a text a camera sees is rasterized
+// at for each it is seen on, along each side.
+const textFineness = 2.8
+
 // planEffect builds the compositor step for an effect op.
 func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px matrix, pics map[uint64]*picture, fx map[uint64]*effectEntry) (step, bool, error) {
 	scale := c.scale()
@@ -682,8 +700,14 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 	if a <= 0 {
 		return step{}, false, nil
 	}
+	// These are as fine as they are seen.
+	seen := scale * st.seen
+	if seen <= 0 {
+		return step{}, false, nil
+	}
 	switch e.kind {
 	case effectBackdropBlur:
+		scale = seen
 		cm, filterBlur, hasColor := filtersMatrix(e.blur.Filters)
 		radius := e.blur.Radius
 		if radius <= 0 {
@@ -707,6 +731,7 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 		}, true, nil
 
 	case effectGlass:
+		scale = seen
 		radii, p0, p1, p2, p3, blurPt := computeGlassUniforms(e.glass, e.w, e.h, scale)
 		bw, bh := float64(e.w)*scale, float64(e.h)*scale
 		l2s := px.mul(st.m).mul(matrix{1 / scale, 0, 0, 1 / scale, float64(op.X), float64(op.Y)})
@@ -755,7 +780,7 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 			tc := colorComponents(e.tr3d.Tint)
 			tint = [4]float32{tc[0] * tc[3] * a, tc[1] * tc[3] * a, tc[2] * tc[3] * a, tc[3] * a}
 		}
-		return step{
+		s := step{
 			kind:    step3D,
 			pic:     p,
 			img:     img,
@@ -763,7 +788,13 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 			tint:    tint,
 			nearest: op.Sampling == core.ImageSamplingNearest,
 			box:     bounds,
-		}, true, nil
+		}
+		if st.placed && !s.nearest {
+			m := place3D(float64(op.X), float64(op.Y), float64(e.w), float64(e.h), e.tr3d, st.m, scale)
+			s.fine = fineOf(projection{m[0], m[4], m[12], m[1], m[5], m[13], m[3], m[7], m[15]}.
+				mul(projectionOf(matrix{bw, 0, 0, bh, -bw, -bh})), math.Round(float64(e.w)/bw)+2, math.Round(float64(e.h)/bh)+2)
+		}
+		return s, true, nil
 
 	case effectTransition:
 		te := e.transition
@@ -771,9 +802,15 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 			return step{}, false, nil
 		}
 		// The scenes are planned at their own size, whatever they join in.
-		scene := c
-		scene.Width = int(math.Round(float64(e.w) * scale))
-		scene.Height = int(math.Round(float64(e.h) * scale))
+		scene, place := c, scale
+		if st.placed {
+			// Within four times the frame.
+			most := math.Sqrt(4 * float64(c.Width) * float64(c.Height) / max(float64(e.w)*float64(e.h), 1))
+			scale = min(seen, most, maxPlaced/float64(max(e.w, e.h)))
+			scene.Scale = scale
+		}
+		scene.Width = max(int(math.Round(float64(e.w)*scale)), 1)
+		scene.Height = max(int(math.Round(float64(e.h)*scale)), 1)
 		fromSteps, err := scene.planDrawing(te.from, pics, fx, false, unplaced)
 		if err != nil {
 			return step{}, false, err
@@ -804,7 +841,7 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 		}
 		if te.kind == transFlip || te.kind == transCube || te.kind == transDoorway {
 			place2d := st.m.mul(matrix{1, 0, 0, 1, float64(op.X), float64(op.Y)})
-			s.trans3D = planTransition3D(te, float64(e.w), float64(e.h), place2d, a, scale, float64(c.Width), float64(c.Height))
+			s.trans3D = planTransition3D(te, float64(e.w), float64(e.h), place2d, a, place, float64(c.Width), float64(c.Height))
 		}
 		return s, true, nil
 	}
@@ -829,7 +866,11 @@ func (c Composition) placed(p *picture, op core.DrawOp, st drawState, px matrix)
 		r, g, b, ta := float32(op.Color>>24)/255, float32(op.Color>>16&0xff)/255, float32(op.Color>>8&0xff)/255, float32(op.Color&0xff)/255
 		tint = [4]float32{r * ta * a, g * ta * a, b * ta * a, ta * a}
 	}
-	return step{pic: p, m: m, tint: tint, nearest: op.Sampling == core.ImageSamplingNearest, box: rect(m, 0, 0, 1, 1)}
+	s := step{pic: p, m: m, tint: tint, nearest: op.Sampling == core.ImageSamplingNearest, box: rect(m, 0, 0, 1, 1)}
+	if st.placed && !s.nearest {
+		s.fine = fineOf(texels(m, [2]float32{0, 0}, [2]float32{1, 1}, p.width+2, p.height+2), float64(p.width+2), float64(p.height+2))
+	}
+	return s
 }
 
 // placedRawImage returns a GPU step drawing a pixel-backed core.ImageSource
@@ -889,7 +930,7 @@ func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st dra
 		return step{box: nothing}, true
 	}
 	sb = box{max(sb.x0, 0), max(sb.y0, 0), min(sb.x1, frame.x1), min(sb.y1, frame.y1)}
-	return step{
+	s := step{
 		kind:    stepRawImage,
 		img:     src.Pixels,
 		imgVer:  src.Version,
@@ -899,7 +940,11 @@ func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st dra
 		tint:    tint,
 		nearest: op.Sampling == core.ImageSamplingNearest,
 		box:     sb,
-	}, true
+	}
+	if st.placed && !s.nearest {
+		s.fine = fineOf(texels(m, uvMin, uvMax, pw+2, ph+2), float64(pw+2), float64(ph+2))
+	}
+	return s, true
 }
 
 // placedText returns a GPU step drawing FillText from a cached GPU glyph-run
@@ -913,10 +958,29 @@ func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, p
 	if effScale <= 0 {
 		return step{}, false
 	}
+	upright := math.Abs(st.m[1]) < 1e-6 && math.Abs(st.m[2]) < 1e-6 && st.m[0] > 0 && st.m[3] > 0
 	size := float64(op.Font.Size)
 	tw := float64(d.MeasureText(op.Text, op.Font))
 	padL, padT := size*0.5, size*1.5
 	boxW, boxH := tw+size+1, 2.3*size+1
+	// A rasterizer puts letters on places of its own, which jump as a text
+	// slowly grows. One a camera sees is rasterized at few sizes, all finer
+	// than it is seen, and averaged down, so it moves as one. Whole multiples
+	// of the frame's scale keep it as sharp as it is at rest.
+	finer := st.placed && !(st.flat && upright)
+	if finer {
+		seen := effScale
+		for k := math.Ceil(math.Log2(seen * textFineness / scale)); ; k -= 0.5 {
+			effScale = scale * math.Exp2(k)
+			if max(pixelsFor(float32(boxW), effScale), pixelsFor(float32(boxH), effScale)) <= 4096 {
+				break
+			}
+		}
+		if effScale < 1.2*seen {
+			return step{}, false
+		}
+		upright = false
+	}
 	pw, ph := pixelsFor(float32(boxW), effScale), pixelsFor(float32(boxH), effScale)
 	if pw > 4096 || ph > 4096 {
 		return step{}, false
@@ -929,7 +993,7 @@ func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, p
 		subXQ, subYQ int8
 		drawX, drawY = padL, padT
 	)
-	if math.Abs(st.m[1]) < 1e-6 && math.Abs(st.m[2]) < 1e-6 && st.m[0] > 0 && st.m[3] > 0 {
+	if upright {
 		// Axis-aligned positive scale: snap the bitmap onto integer screen pixels
 		// and bake a 1/8-pixel sub-pixel phase into the cached glyph run so static
 		// text stays pixel-crisp while moving text shifts smoothly.
@@ -996,7 +1060,7 @@ func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, p
 		padL:          drawX,
 		padT:          drawY,
 	}
-	return step{
+	s := step{
 		kind:    stepText,
 		textReq: req,
 		m:       m,
@@ -1004,7 +1068,11 @@ func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, p
 		uvMax:   [2]float32{1, 1},
 		tint:    [4]float32{a, a, a, a},
 		box:     sb,
-	}, true
+	}
+	if finer {
+		s.fine = fineOf(texels(m, s.uvMin, s.uvMax, pw+2, ph+2), float64(pw+2), float64(ph+2))
+	}
+	return s, true
 }
 
 // rasterSegment rasterizes the paint ops of sg, with every op before
@@ -1032,11 +1100,7 @@ func (c Composition) rasterSegment(d *core.Drawing, sg *run, pics map[uint64]*pi
 			}
 			next++
 		}
-		if op.Kind == core.DrawSetTransform {
-			op.X += float32(at.canvas[4]) - dx
-			op.Y += float32(at.canvas[5]) - dy
-		}
-		ops = append(ops, op)
+		ops = append(ops, at.on(op, dx, dy))
 	}
 	seg := *d
 	seg.Ops = ops
@@ -1084,11 +1148,8 @@ func (c Composition) rasterWhole(d *core.Drawing, pics map[uint64]*picture, at p
 	}
 	out := *d
 	out.Ops = append([]core.DrawOp{at.op()}, d.Ops...)
-	for i := range out.Ops[1:] {
-		if op := &out.Ops[i+1]; op.Kind == core.DrawSetTransform {
-			op.X += float32(at.canvas[4])
-			op.Y += float32(at.canvas[5])
-		}
+	for i, op := range d.Ops {
+		out.Ops[i+1] = at.on(op, 0, 0)
 	}
 	return c.rasterResolved(&out, pics)
 }
@@ -1178,6 +1239,9 @@ type compositor struct {
 	gradePipes   map[gradeShader]*gpu.Pipeline
 	gradeBufs    []uniformSlot
 	lookTextures map[any]*lookTexture
+	// Lazy-initialized pipelines that draw finely, by their blend.
+	finePipes map[core.CompositeOp]*gpu.Pipeline
+	fineBufs  []uniformSlot
 	// Cached bind groups keyed by (layout, texture, buffer) to avoid
 	// creating and destroying Metal/GPU bind groups every frame.
 	bgCache map[bgCacheKey]*gpu.BindGroup
@@ -1212,6 +1276,18 @@ type texture struct {
 	linear  *gpu.BindGroup
 	nearest *gpu.BindGroup
 	used    int
+	// bound is whether bgCache holds bind groups of it.
+	bound bool
+}
+
+// closeTexture closes t and all that binds it.
+func (c *compositor) closeTexture(t *texture) {
+	if t.bound {
+		c.unbind(t.tex)
+	}
+	t.linear.Close()
+	t.nearest.Close()
+	t.tex.Close()
 }
 
 type bgCacheKey struct {
@@ -2108,6 +2184,7 @@ type compositeState struct {
 	trIdx           int
 	groupIdx        int
 	gradeIdx        int
+	fineIdx         int
 	gradIdx         int
 	vertIdx         int
 	fxVertIdx       int
@@ -2133,6 +2210,8 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 		bind      *gpu.BindGroup
 		vertStart uint32
 		vertCount uint32
+		// tex is the texture of a step drawn finely.
+		tex *texture
 	}
 	items := make([]drawItem, 0, len(steps))
 	needFX := false
@@ -2192,7 +2271,8 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			} else {
 				layerVerts = target.quadRect(layerVerts, s.m, uvMin, uvMax, s.tint)
 			}
-			items = append(items, drawItem{kind: s.kind, step: s, bind: bg, vertStart: start})
+			items = append(items, drawItem{kind: s.kind, step: s, bind: bg, vertStart: start, tex: t})
+			needFX = needFX || s.fine != nil
 
 		case stepBackdropBlur, stepGlass:
 			needFX = true
@@ -2211,7 +2291,7 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			}
 			items = append(items, drawItem{kind: s.kind, step: s, vertStart: start})
 
-		case stepGroup:
+		case stepGroup, stepTilted:
 			needFX = true
 			items = append(items, drawItem{kind: s.kind, step: s})
 
@@ -2400,6 +2480,31 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 		}
 		switch it.kind {
 		case stepLayer, stepRawImage, stepText, step3D:
+			if s := it.step; s.fine != nil {
+				it.tex.bound = true
+				b := it.tex.tex.Desc()
+				f := finely{tex: it.tex.tex, size: image.Pt(int(b.Width), int(b.Height)), from: *s.fine, uvMin: s.uvMin, uvMax: s.uvMax, tint: s.tint, blend: s.blend}
+				if s.uvMax == ([2]float32{}) {
+					f.uvMax = [2]float32{1, 1}
+				}
+				if f.coarse() {
+					endTargetPass()
+				}
+				draw, done, err := c.drawFinely(enc, f, st)
+				if err != nil {
+					return err
+				}
+				ensureTargetPass()
+				if clip, ok := s.shows(target.size); ok {
+					applyScissor(clip)
+					draw(curPass)
+				}
+				done()
+				if blurCache != nil {
+					blurDirty = blurDirty.union(s.box)
+				}
+				continue
+			}
 			pipe, err := c.layerPipeFor(it.step.blend)
 			if err != nil {
 				return err
@@ -2654,6 +2759,38 @@ func (c *compositor) renderSteps(enc *gpu.Encoder, sample int, runs *int, target
 			curPass.SetBindGroup(0, bg)
 			curPass.Draw(6, it.vertStart)
 
+		case stepTilted:
+			if !cleared {
+				ensureTargetPass()
+			}
+			endTargetPass()
+			clip, ok := it.step.shows(target.size)
+			if !ok {
+				continue
+			}
+			blurDirty = blurDirty.union(it.step.box)
+			tl := it.step.tilted
+			flat, err := c.acquire(tl.size)
+			if err != nil {
+				return err
+			}
+			if err := c.renderSteps(enc, sample, runs, flat, 0, tl.steps, &backdrop{on: target, tilted: &tl.to, behind: behind}, st); err != nil {
+				return err
+			}
+			a := it.step.alpha
+			draw, done, err := c.drawFinely(enc, finely{
+				tex: flat.rt.Color, size: tl.size, from: tl.from, near: 1 / nearest,
+				uvMax: [2]float32{1, 1}, tint: [4]float32{a, a, a, a}, blend: it.step.blend,
+			}, st)
+			if err != nil {
+				return err
+			}
+			ensureTargetPass()
+			applyScissor(clip)
+			draw(curPass)
+			c.release(flat)
+			done()
+
 		case stepGroup:
 			if !cleared {
 				ensureTargetPass()
@@ -2683,9 +2820,7 @@ func (c *compositor) composite(samples [][]step) (*image.RGBA, error) {
 			bg.Close()
 		}
 		for _, t := range st.tempTex {
-			t.linear.Close()
-			t.nearest.Close()
-			t.tex.Close()
+			c.closeTexture(t)
 		}
 	}()
 
@@ -2843,30 +2978,32 @@ func (c *compositor) writeVerts(dst **gpu.Buffer, verts []float32, minFloats int
 // forget releases the textures of pictures, images and text runs no frame
 // has drawn for a while.
 func (c *compositor) forget() {
+	for k, t := range c.textTextures {
+		// Those drawn finely are large, and a text that changes its color has
+		// one a frame.
+		if t.bound && c.frame-t.used > keepSurface {
+			c.closeTexture(t)
+			delete(c.textTextures, k)
+		}
+	}
 	if c.frame%keep != 0 {
 		return
 	}
 	for p, t := range c.textures {
 		if c.frame-t.used > keep {
-			t.linear.Close()
-			t.nearest.Close()
-			t.tex.Close()
+			c.closeTexture(t)
 			delete(c.textures, p)
 		}
 	}
 	for k, t := range c.imgTextures {
 		if c.frame-t.used > keep {
-			t.linear.Close()
-			t.nearest.Close()
-			t.tex.Close()
+			c.closeTexture(t)
 			delete(c.imgTextures, k)
 		}
 	}
 	for k, t := range c.textTextures {
 		if c.frame-t.used > keep {
-			t.linear.Close()
-			t.nearest.Close()
-			t.tex.Close()
+			c.closeTexture(t)
 			delete(c.textTextures, k)
 		}
 	}
