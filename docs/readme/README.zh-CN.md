@@ -26,10 +26,11 @@
 
 ## 安装
 
+NSGo Stage 还没有发布版本，它跟随 NSGo 及周边模块的 `main` 分支，所以也请从 `main` 获取：
+
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/motion
-go get github.com/nsgo-dev/nsgo-stage/audio
-go get github.com/nsgo-dev/nsgo-stage/stage3d # 可选：通过 Kiln 无窗口渲染 3D 模型与场景
+go get github.com/nsgo-dev/nsgo-stage/motion@main github.com/nsgo-dev/nsgo-stage/audio@main
+go get github.com/nsgo-dev/nsgo-stage/stage3d@main # 可选：通过 Kiln 无窗口渲染 3D 模型与场景
 ```
 
 `motion` 通过 NSGo 的无窗口画布渲染视频，支持 macOS、Windows 和 Linux。它用 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 的 FFmpeg 库编码视频文件：`nsgo build` 会随应用附带这些库，开发时从 `NSGO_MEDIA_FFMPEG` 或 Homebrew（`brew install ffmpeg`）加载。`audio` 是纯 Go 实现，只有读取音频文件或写出 AAC、MP3 时才需要 FFmpeg。

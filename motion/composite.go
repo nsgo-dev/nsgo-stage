@@ -1160,16 +1160,11 @@ func (c Composition) rasterResolved(d *core.Drawing, pics map[uint64]*picture) (
 	return c.pixels(d, pics, c.Size(), c.scale())
 }
 
-// noGPU is set once a renderer found no hardware GPU, so that later renders
-// rasterize pictures without trying again (and use SoftwareRenderer for effects).
+// noGPU keeps renders off the hardware GPU, for tests.
 var noGPU atomic.Bool
 
-// gpuDraws is set once a hardware GPU drew, and gpuTrial is held while the
-// first tries to.
-var (
-	gpuDraws atomic.Bool
-	gpuTrial sync.Mutex
-)
+// hardware makes the renderer a device draws with, which tests replace.
+var hardware = func() (gpuRenderer, error) { return gpu.NewHardwareRenderer(1, 1, gpu.FormatUndefined) }
 
 // gpuRenderer is implemented by both gpu.HardwareRenderer and gpu.SoftwareRenderer.
 type gpuRenderer interface {
@@ -1212,6 +1207,9 @@ type compositor struct {
 	imgTextures  map[imgTexKey]*texture
 	textTextures map[textTexKey]*texture
 	frame        int
+	// keep is how many of its frames a texture stays after it was last drawn,
+	// and a surface at most.
+	keep int
 
 	// free are the offscreen targets no step holds, by size.
 	free map[image.Point][]*surface
@@ -1662,40 +1660,31 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
 // newCompositor makes a compositor of frames width by height pixels
 // averaging samples samples over clear. When software is true it uses
-// gpu.NewSoftwareRenderer; otherwise it tries gpu.NewHardwareRenderer and
-// returns an error wrapping gpu.ErrUnsupported where there is no GPU that
-// draws.
+// gpu.NewSoftwareRenderer; otherwise it tries hardware and returns an error
+// for which gpuLost holds where there is no GPU, or no memory left on it.
 func newCompositor(width, height, samples int, clear core.Color, software bool) (*compositor, error) {
 	var r gpuRenderer
 	if software {
 		r = gpu.NewSoftwareRenderer(1, 1, gpu.FormatUndefined)
 	} else {
-		hr, err := gpu.NewHardwareRenderer(1, 1, gpu.FormatUndefined)
-		if err != nil {
+		var err error
+		if r, err = hardware(); err != nil {
 			return nil, err
 		}
-		r = hr
 	}
 	c := &compositor{
 		r: r, dev: r.Device(), software: software, width: width, height: height,
-		samples: max(samples, 1), clear: clear,
+		samples: max(samples, 1), clear: clear, keep: keep,
 		textures:     map[*picture]*texture{},
 		imgTextures:  map[imgTexKey]*texture{},
 		textTextures: map[textTexKey]*texture{},
 		bgCache:      map[bgCacheKey]*gpu.BindGroup{},
 		free:         map[image.Point][]*surface{},
 	}
-	switch c.dev.Adapter().API {
-	case gpu.APIOpenGL, gpu.APIOpenGLES:
-		// NSGo's OpenGL device averages motion blur upside down and crashes
-		// when several processes draw.
-		r.Close()
-		return nil, gpu.Error{Code: gpu.ErrUnsupported, Message: "compositing on OpenGL"}
-	}
 	err := c.init()
 	if err == nil {
-		// NSGo's headless Vulkan device computes but cannot draw, and says so
-		// only once a submission hands it the pipelines.
+		// The GPU makes what was asked of it, or says it has no memory for
+		// it, only once submitted.
 		c.dev.Submit(c.dev.BeginEncoder().Finish())
 		r.WaitIdle()
 		err = r.LastError()
@@ -2849,10 +2838,8 @@ func (c *compositor) composite(samples [][]step) (*image.RGBA, error) {
 		})
 	}
 	c.r.WaitIdle()
-	if readErr == nil {
-		readErr = c.r.LastError()
-	}
-	if readErr != nil {
+	// The device's error says why a readback failed.
+	if readErr = errors.Join(c.r.LastError(), readErr); readErr != nil {
 		return nil, fmt.Errorf("motion: compositing on the GPU: %w", readErr)
 	}
 	size := 4 * c.width * c.height
@@ -2978,6 +2965,7 @@ func (c *compositor) writeVerts(dst **gpu.Buffer, verts []float32, minFloats int
 // forget releases the textures of pictures, images and text runs no frame
 // has drawn for a while.
 func (c *compositor) forget() {
+	keep := c.keep
 	for k, t := range c.textTextures {
 		// Those drawn finely are large, and a text that changes its color has
 		// one a frame.
@@ -3015,6 +3003,3 @@ func (c *compositor) forget() {
 		}
 	}
 }
-
-// gpuUnsupported reports whether err says there is no GPU to composite on.
-func gpuUnsupported(err error) bool { return errors.Is(err, gpu.ErrUnsupported) }

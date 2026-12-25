@@ -128,30 +128,24 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 	jobs := make(chan job, limit)
 	results := make(chan result, limit)
 	quit := make(chan struct{})
+	gpus := newDevices(comp, max(comp.MotionBlur.Samples, 1), workers)
 	var wg sync.WaitGroup
 	// Return only once the workers have, skipping the frames left.
 	defer func() {
 		close(quit)
 		close(jobs)
 		wg.Wait()
+		gpus.close()
 	}()
 	for range workers {
 		wg.Go(func() {
-			// Each worker composites on a GPU renderer of its own, made
-			// when a frame first draws a picture.
-			var gpu *compositor
-			defer func() {
-				if gpu != nil {
-					gpu.close()
-				}
-			}()
 			for j := range jobs {
 				select {
 				case <-quit:
 					continue
 				default:
 				}
-				img, err := comp.render(j.drawings, j.pics, j.fx, &gpu)
+				img, err := comp.render(j.drawings, j.pics, j.fx, gpus)
 				results <- result{j.index, img, err}
 			}
 		})
@@ -266,11 +260,11 @@ func (c Composition) drawFrame(f Frame, pics *pictures, fx *effects) (*core.Draw
 	return d, err
 }
 
-// drawStart sets up d for a frame: glyphs placed exactly, so that text
-// moving by fractions of a pixel moves smoothly and stays on its outline,
-// then the background.
+// drawStart sets up d, an app's own drawing in a preview, for a frame: glyphs
+// placed exactly, so that text moving by fractions of a pixel moves smoothly
+// and stays on its outline, and soft ramps dithered, then the background.
 func (c Composition) drawStart(d *core.Drawing) {
-	d.SetTextRendering(core.TextRenderingGeometricPrecision)
+	d.SetTextRendering(core.TextRenderingGeometricPrecision).SetDither(true)
 	c.drawBackground(d)
 }
 
@@ -287,48 +281,22 @@ func (c Composition) drawBackground(d *core.Drawing) {
 	}
 }
 
-// render makes a frame's pixels from its drawings: composited on the
-// worker's GPU renderer whenever a hardware GPU is available (or on the
-// software GPU fallback when effects are used), and rasterized on the CPU
-// only when no hardware GPU is available or a custom test rasterizer is active.
-func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpu **compositor) (*image.RGBA, error) {
+// render makes a frame's pixels from its drawings: composited on gpus, or
+// rasterized on the CPU where the render has no GPU and the frame no effects,
+// which only a compositor draws.
+func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpus *devices) (*image.RGBA, error) {
 	drawnPics, drawnFX := false, false
 	for _, d := range drawings {
 		drawnPics = drawnPics || hasPictures(d, pics)
 		drawnFX = drawnFX || hasEffects(d, fx)
 	}
-	defaultRaster := usingDefaultRasterizer()
-	if !drawnPics && !drawnFX && (!defaultRaster || noGPU.Load()) {
-		return c.rasterize(drawings, pics)
-	}
-	if *gpu == nil && !noGPU.Load() {
-		comp, err := c.hardwareCompositor(len(drawings))
-		if err != nil {
-			return nil, err
+	if !drawnFX {
+		if !drawnPics && !usingDefaultRasterizer() {
+			return c.rasterize(drawings, pics)
 		}
-		*gpu = comp
-	}
-	if *gpu == nil && drawnFX {
-		_, clear := c.clearColor()
-		comp, err := newCompositor(c.Width, c.Height, len(drawings), clear, true)
-		if err != nil {
+		if none, err := gpus.absent(); err != nil {
 			return nil, err
-		}
-		*gpu = comp
-	}
-	if *gpu == nil || (*gpu).samples != len(drawings) || (*gpu).width != c.Width || (*gpu).height != c.Height {
-		if drawnFX || (!noGPU.Load() && defaultRaster && *gpu != nil) {
-			// Sample count or dimensions changed on a reused compositor.
-			_, clear := c.clearColor()
-			comp, err := newCompositor(c.Width, c.Height, len(drawings), clear, noGPU.Load())
-			if err != nil {
-				return nil, err
-			}
-			if *gpu != nil {
-				(*gpu).close()
-			}
-			*gpu = comp
-		} else {
+		} else if none {
 			return c.rasterize(drawings, pics)
 		}
 	}
@@ -340,32 +308,7 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 		}
 		samples[i] = steps
 	}
-	return (*gpu).composite(samples)
-}
-
-// hardwareCompositor returns a compositor on the hardware GPU, or nil and
-// sets noGPU where none draws. Until one has drawn, workers try one at a
-// time: devices opened together can fail for want of each other, and NSGo
-// then gives a worker its OpenGL device, which may crash.
-func (c Composition) hardwareCompositor(samples int) (*compositor, error) {
-	if !gpuDraws.Load() {
-		gpuTrial.Lock()
-		defer gpuTrial.Unlock()
-		if noGPU.Load() {
-			return nil, nil
-		}
-	}
-	_, clear := c.clearColor()
-	comp, err := newCompositor(c.Width, c.Height, samples, clear, false)
-	switch {
-	case gpuUnsupported(err):
-		noGPU.Store(true)
-		return nil, nil
-	case err != nil:
-		return nil, err
-	}
-	gpuDraws.Store(true)
-	return comp, nil
+	return gpus.composite(samples)
 }
 
 // rasterize plays a frame's drawings, the pictures they draw as their

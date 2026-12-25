@@ -140,8 +140,9 @@ var fonts sync.RWMutex
 var fontGeneration atomic.Uint64
 
 // newDrawing returns an empty drawing that measures text with the
-// platform's engine.
-func newDrawing() *core.Drawing { return core.NewDrawing(textEngine()) }
+// platform's engine and dithers what the platform rasterizes in 8 bits, whose
+// shadows would show their steps.
+func newDrawing() *core.Drawing { return core.NewDrawing(textEngine()).SetDither(true) }
 
 // RegisterFont makes the families of a font file's data (TrueType,
 // OpenType or a collection) available to the text compositions draw.

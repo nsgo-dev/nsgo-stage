@@ -153,34 +153,6 @@ func TestMotionBlurKeepsStills(t *testing.T) {
 	}
 }
 
-// TestGPUTrial starts many workers where no GPU has been tried yet: one
-// tries, and the others take its word.
-func TestGPUTrial(t *testing.T) {
-	needRenderer(t)
-	no, draws := noGPU.Swap(false), gpuDraws.Swap(false)
-	defer func() {
-		noGPU.Store(no)
-		gpuDraws.Store(draws)
-	}()
-	comp := Composition{Width: 32, Height: 32, Frames: 64, Draw: func(d *core.Drawing, f Frame) {
-		d.DrawImage(f.Picture(16, 16, func(d *core.Drawing) {
-			d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 16, 16)
-		}), float32(f.Index%16), 0)
-	}}
-	err := Frames(context.Background(), comp, Options{Workers: 16}, func(i int, img *image.RGBA) error {
-		if c := at(img, i%16+8, 8); c != (color.RGBA{255, 0, 0, 255}) {
-			t.Errorf("frame %d drew %v", i, c)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if noGPU.Load() == gpuDraws.Load() {
-		t.Errorf("no GPU %v, and it draws %v", noGPU.Load(), gpuDraws.Load())
-	}
-}
-
 // fakeRasterizer rasterizes a drawing into a frame whose first pixel's red
 // is the drawing's op count, after a random pause.
 func fakeRasterizer(t *testing.T) {

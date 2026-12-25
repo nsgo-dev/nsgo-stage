@@ -5,17 +5,16 @@ group: 入门
 order: 10
 ---
 
-在你的 Go 项目里添加需要的模块：
+在你的 Go 项目里添加需要的模块。NSGo Stage 还没有发布版本，它跟随 NSGo 及周边模块的 `main` 分支，所以也请从 `main` 获取：
 
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/motion
-go get github.com/nsgo-dev/nsgo-stage/audio
-go get github.com/nsgo-dev/nsgo-stage/stage3d # 可选：通过 Kiln 无窗口渲染 3D
+go get github.com/nsgo-dev/nsgo-stage/motion@main github.com/nsgo-dev/nsgo-stage/audio@main
+go get github.com/nsgo-dev/nsgo-stage/stage3d@main # 可选：通过 Kiln 无窗口渲染 3D
 ```
 
 ## 检查平台与 FFmpeg 要求
 
-视频光栅化使用 NSGo 的无窗口画布播放器，支持具备桌面图形库的 macOS、Windows 和 Linux。仅在视频与压缩音频场景下通过 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 加载 FFmpeg 动态库：
+视频光栅化使用 NSGo 的无窗口画布播放器，支持具备桌面图形库的 macOS、Windows 和 Linux。帧在 GPU 上合成；没有 GPU 或显存不足时改用软件合成，每帧可能需要数秒。仅在视频与压缩音频场景下通过 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 加载 FFmpeg 动态库：
 
 | 输出或输入 | 是否需要 FFmpeg |
 | --- | --- |

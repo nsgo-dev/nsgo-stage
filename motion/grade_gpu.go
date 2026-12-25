@@ -119,7 +119,9 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	}
 	b.WriteString(`	var a = layered.a;
 	if (a <= 0.0) { return vec4<f32>(0.0); }
-	var c = layered.rgb / a;
+	let premultiplied = clamp(layered.rgb, vec3<f32>(0.0), vec3<f32>(a));
+	let straight = min(premultiplied / a, vec3<f32>(1.0));
+	var c = straight;
 `)
 	if k.filters {
 		b.WriteString(`
@@ -177,7 +179,13 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 `)
 	}
-	b.WriteString("	return vec4<f32>(c * a, a) * u.at.z;\n}\n")
+	if k.filters {
+		b.WriteString("	return vec4<f32>(c * a, a) * u.at.z;\n}\n")
+	} else {
+		// Adding what changed leaves a color that did not exactly as it was,
+		// where dividing by a and multiplying again may not.
+		b.WriteString("	return vec4<f32>(premultiplied + (c - straight) * a, a) * u.at.z;\n}\n")
+	}
 	return b.String()
 }
 

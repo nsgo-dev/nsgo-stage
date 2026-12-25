@@ -22,6 +22,7 @@ Paths without a module are in `motion/`.
 | `grade.go`, `grade_gpu.go`, `lut.go` | `Grade`: a layer's color, `.cube` LUTs, vignette and grain |
 | `camera.go`, `camera_gpu.go` | `Frame.Space`: a `Camera` over layers placed in depth |
 | `composite.go`, `gpu2d.go`, `offscreen.go` | The GPU compositor, its 2D vector shaders, offscreen targets and blur |
+| `devices.go` | GPU devices workers share |
 | `dither.go`, `soft.go` | Frames dithered to 8 bits, and soft paints for native rasterizers |
 | `walk.go` | Where a drawing's ops land, for the compositor and `Check` |
 | `check.go`, `glyphs.go` | `Check`: texts followed over frames, measured in pixels |
@@ -51,10 +52,11 @@ Paths without a module are in `motion/`.
 - Instruments play recordings, since synthesis alone sounds electronic: `audio` embeds one General MIDI SoundFont, about 31 MB, whose license allows any use and bundling, and parses it once, when a piece first plays it.
 - The sampler follows FluidSynth, which the SoundFont was tuned for: the default modulators and E-mu's 0.4 scaling of attenuation, with controllers at rest since a piece never moves them.
 - A note's voice depends only on its `synth.Note`, whose seed comes from `Composition.Seed`, the track and the note, so a custom `Synth` stays as deterministic as a bar.
-- A bar depends only on its `Bar`, as a frame does on its `Frame`. Renders may start at any bar and record one twice, so state that spans bars, such as voice-led chords, is computed before rendering.
+- A bar depends only on its `Bar`, as a frame does on its `Frame`. Renders may start at any bar and record one twice, so state that spans bars, such as voice-led chords, is computed before.
 - Phrasing, a fixed curve, and humanizing, by `Composition.Seed`, apply to the recorded score after every bar, so a bar's randomness comes from `Bar.Rand` and a composition always renders the same samples.
+- The modules build on the `main` of NSGo and those around it, not on releases: what they need lands there.
 - `motion` and `audio` import only public packages of NSGo and nsgo-media, never nsgo-game.
-- 3D lives in the separate `stage3d` module, so `motion` users never pull in Kiln. It uses only Kiln's public `pkg/kiln` and `pkg/kiln/gpu`, rendering on the hardware GPU and falling back to Kiln's CPU renderer.
+- 3D lives in the separate `stage3d` module, so `motion` users never pull in Kiln. It uses only Kiln's public `pkg/kiln` and `pkg/kiln/gpu`.
 - Never bind FFmpeg here: encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. No virtual clock captures the native views of NSGo's `ui`, so an app cannot become video.
 - A frame depends only on its `Frame`. It is recorded more than once, for motion blur and seeks, so `Draw` must neither read the wall clock nor load anything.
@@ -65,25 +67,25 @@ Paths without a module are in `motion/`.
 - Scenes and films are graded as layers, with nothing of their own. Grain depends on the frame's number and the place in it alone, so moving layers, transitions and motion blur leave it whole.
 - A camera only places and blurs layers. One that faces it is a plain transform, drawn at the size it is seen; a tilted one is drawn flat, finer, and averaged through a projection. Layers sort whole and have one blur each, by the depth of their places.
 - LUTs are 2D textures of differences from their input, read by texel, so devices agree and an identity is exact.
-- Frames render through NSGo's `gpu.HardwareRenderer`, one per worker, as a renderer belongs to one goroutine.
-- Text is laid out by NSGo, never here. Recordings use `nsgotest.PlatformTextEngine`, so frames lay text out as a canvas does. Rich runs wait for NSGo's `Drawing` to have them.
+- A render's workers share a few GPU devices, as all wait for one GPU and each takes memory. A frame whose device is lost or out of memory is composited again on another, or in software by the same shaders until one opens; any other GPU error fails the render.
+- Text is laid out by NSGo, never here. Recordings use `nsgotest.PlatformTextEngine`, so frames lay text out as canvases do. Rich runs wait for NSGo's `Drawing` to have them.
 - Split text takes its places from that engine too, and keeps whole what would draw differently apart.
 - Captions are parsed and paged before rendering. `PagesByWidth` measures with the same engine and fonts as the frames, so a page fits its width.
 - `Check` reports measurements, and its caller sets the limits. False alarms cost more than misses, so text is judged only at rest, at its best.
 - Fonts change only between renders: `RegisterFont` fails during one, so every recording of a frame measures the same.
 - Frames composite in half floats and turn to 8 bits once, dithered: dithering in each shader left steps under translucent layers and blotches in blurs. Only soft areas dither, by pixel position alone, so flat colors stay exact and nothing shimmers.
-- Native rasterizers composite in 8 bits, so Go paints and dithers gradient fills for them. Shadows and canvas shaders keep steps until NSGo dithers them.
+- Native rasterizers composite in 8 bits: NSGo dithers the shadows and shaders, and Go the gradient fills, which NSGo does not on Windows.
 - Built-in GPU transitions composite each scene offscreen before blending, so its overlapping shapes fade as one; custom 2D transitions still multiply alphas in `core.Drawing`.
-- A video, GIF or audio file appears only when whole: written under a temporary name and renamed once done, by `mediafile` itself for what it encodes, whose writer is aborted on an error or a canceled context.
+- A video, GIF or audio file appears only when whole: written under a temporary name and renamed once done, by `mediafile` itself for what it encodes.
 - GIF and WAV are encoded in Go, as they need no codec. A path's extension sets its format.
 
 ## Core flows
 
-**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw`. Text is not snapped to pixels, as snapped glyphs jump when they move slowly; under a camera it is averaged down from few sizes. Workers render them on a hardware GPU (without one, by `nsgotest.Render`, or `gpu.SoftwareRenderer` for effects), and a reorder buffer hands the images on in order.
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw`. Text is not snapped to pixels, as slow snapped glyphs jump; under a camera it is averaged down from few sizes. Workers render them on a hardware GPU (without one, by `nsgotest.Render`, or `gpu.SoftwareRenderer` for effects), and a reorder buffer hands the images on in order.
 
-On the GPU, a worker plans each sample into shapes, gradients, clips, blends, images, text runs, layers and effects. Only shadows, complex clips and canvas shaders rasterize natively, in the boxes they cover; samples average on a hardware GPU before readback.
+On the GPU, a worker plans each sample into shapes, gradients, clips, blends, images, text runs, layers and effects. Only shadows, complex clips and canvas shaders rasterize natively, in the boxes they cover.
 
-Each picture, versioned pixel image and text run uploads once per worker, until no frame draws it for a while.
+Each picture, versioned pixel image and text run uploads once per device, and stays while frames draw it.
 
 With motion blur, each frame records samples at fractional times before it, earliest first so that clips decode forward. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
 
@@ -105,6 +107,6 @@ Tests check the pixels of frames rendered through `nsgotest.Render`, so they nee
 
 Video tests check what a fake writer gets from `Video`, and encode real MP4, MOV and WebM files where FFmpeg 9's libraries load (`NSGO_MEDIA_FFMPEG`, or Homebrew's on macOS), read back with `ffprobe` when installed.
 
-Picture tests compare composited frames with the same drawn directly, within what resampling moves at edges, and skip compositing without a hardware GPU; the launch film's `BenchmarkFilm` measures a whole render both ways.
+Picture tests compare composited frames with the same drawn directly, within what resampling moves at edges, and skip compositing without a hardware GPU.
 
 Audio tests check lengths, endings, determinism, loudness, phrasing, played sounds and the loop seam on samples, and AAC and MP3 where FFmpeg loads. Before a release, review video by eye and music by ear.

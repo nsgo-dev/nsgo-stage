@@ -38,11 +38,10 @@ The skill guides agents through five steps:
 
 ## Inspect the installed modules
 
-Pin the latest module versions and inspect their local source directories when checking API details:
+NSGo Stage follows the `main` branches of NSGo and the modules around it. Get its latest `main` and inspect their local source directories when checking API details:
 
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/motion@latest
-go get github.com/nsgo-dev/nsgo-stage/audio@latest
+go get github.com/nsgo-dev/nsgo-stage/motion@main github.com/nsgo-dev/nsgo-stage/audio@main
 go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo-stage/motion
 go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo-stage/audio
 ```

@@ -26,10 +26,11 @@
 
 ## Install
 
+NSGo Stage has no release yet. It follows the `main` branches of NSGo and the modules around it, so get it from `main` too:
+
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/motion
-go get github.com/nsgo-dev/nsgo-stage/audio
-go get github.com/nsgo-dev/nsgo-stage/stage3d # optional: headless 3D models & scenes via Kiln
+go get github.com/nsgo-dev/nsgo-stage/motion@main github.com/nsgo-dev/nsgo-stage/audio@main
+go get github.com/nsgo-dev/nsgo-stage/stage3d@main # optional: headless 3D models & scenes via Kiln
 ```
 
 `motion` renders video through NSGo's windowless canvas on macOS, Windows or Linux. It encodes video files with [nsgo-media](https://github.com/nsgo-dev/nsgo-media)'s FFmpeg libraries: `nsgo build` ships them, and during development they load from `NSGO_MEDIA_FFMPEG` or Homebrew (`brew install ffmpeg`). `audio` is pure Go and needs FFmpeg only to read audio files or write AAC or MP3.

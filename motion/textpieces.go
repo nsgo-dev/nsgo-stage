@@ -130,9 +130,7 @@ var (
 // SplitText splits one line of text, drawn in font as FillText draws it.
 // Call it after registering the font, before rendering or in Draw: the
 // same text splits once. A font whose letters change with their neighbors
-// beyond ligatures, such as a connected script, needs ByWord. On Linux,
-// text mixing Chinese and Latin needs a font with both: Pango shifts the
-// baseline of a line whose fonts differ, but not of its pieces alone.
+// beyond ligatures, such as a connected script, needs ByWord.
 func SplitText(text string, font core.Font, by TextUnit) *TextPieces {
 	return splitText(text, -1, font, by)
 }

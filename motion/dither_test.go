@@ -3,6 +3,7 @@ package motion
 import (
 	"image"
 	"math"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,7 +17,7 @@ func compositeOn(t *testing.T, comp Composition, n int, hardware, round bool) []
 	needRenderer(t)
 	_, clear := comp.clearColor()
 	c, err := newCompositor(comp.Width, comp.Height, comp.MotionBlur.Samples, clear, !hardware)
-	if gpuUnsupported(err) {
+	if gpuLost(err) {
 		t.Skip(err)
 	}
 	if err != nil {
@@ -100,6 +101,11 @@ var softScenes = map[string]func(d *core.Drawing, f Frame){
 			d.SetFillColor(core.RGB(0x000000)).FillRect(0, 0, 4, 4)
 		}), 0, 0).Restore()
 	},
+	// NSGo dithers shadows itself, but not yet on Windows (nsgo-dev/nsgo#5736).
+	"shadow": func(d *core.Drawing, f Frame) {
+		// Below the frame, with the middle of its shadow's edge in the frame.
+		d.SetShadow(core.RGBA(0x000000, 0.12), 0, -softH/2, 400).SetFillColor(core.RGB(0xffffff)).FillRect(-800, softH, 1600+softW, 1600)
+	},
 	"clipped": func(d *core.Drawing, f Frame) {
 		d.Save().BeginPath().RoundRect(-10, -10, softW+20, softH+20, 5).Clip()
 		softGlow(d, softW, softH, 32, -600, 2600, core.RGB(0xc0a0ff))
@@ -141,9 +147,12 @@ func TestSlowGradientsHaveNoSteps(t *testing.T) {
 	for name, draw := range softScenes {
 		comp.Draw = draw
 		t.Run(name, func(t *testing.T) {
+			if name == "shadow" && runtime.GOOS == "windows" {
+				t.Skip("NSGo does not dither shadows on Windows")
+			}
 			// What is rasterized natively is dithered before it is composited,
 			// so rounding the output shows the steps of the rest alone.
-			if w := widest(compositeOn(t, comp, 1, false, true)[0]); name != "faded picture" && name != "clipped" && w < 40 {
+			if w := widest(compositeOn(t, comp, 1, false, true)[0]); name != "faded picture" && name != "clipped" && name != "shadow" && w < 40 {
 				t.Errorf("rounded, it stays flat for %d rows only, too few to tell", w)
 			}
 			onRenderers(t, func(t *testing.T, render func(Composition, int) []*image.RGBA) { check(t, render(comp, 1)[0]) })
@@ -229,8 +238,14 @@ func TestDitherKeepsFlatColors(t *testing.T) {
 		white := Composition{Width: w, Height: h, Frames: 1, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
 			softGlow(d, w, h, 100, 20, 300, core.RGB(0xffffff))
 		}}
+		least := uint8(255)
+		if strings.HasSuffix(t.Name(), "/GPU") {
+			// Intel's GPUs round what they blend in half floats down, by up to
+			// an eighth of a level near white, more than the margin.
+			least = 254
+		}
 		for i, v := range render(white, 1)[0].Pix {
-			if v != 255 {
+			if v < least {
 				t.Fatalf("a white glow over white is %d at %d", v, i)
 			}
 		}

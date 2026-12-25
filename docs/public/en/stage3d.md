@@ -8,7 +8,7 @@ order: 22
 Install the optional `stage3d` module to render [Kiln](https://github.com/nsgo-dev/headless-kiln) 3D scenes, procedural assets, models, and cutscenes headlessly into `motion` frames:
 
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/stage3d
+go get github.com/nsgo-dev/nsgo-stage/stage3d@main
 ```
 
 ## Open a 3D asset

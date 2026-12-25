@@ -22,8 +22,8 @@ type Player struct {
 	// canvas's drawings for forgetting the others.
 	pics  *pictures
 	draws int
-	// gpu composites frames that use BackdropBlur, Glass or Draw3D.
-	gpu    *compositor
+	// gpus composite frames that use BackdropBlur, Glass or Draw3D.
+	gpus   *devices
 	fxPics *pictures
 	fxVer  uint64
 }
@@ -37,13 +37,11 @@ func NewPlayer(cx *core.Scope, comp Composition) *Player {
 		playing: core.NewSignal(cx, false),
 		pics:    newPictures(comp.scale(), true),
 		fxPics:  newPictures(comp.scale(), false),
+		gpus:    newDevices(comp, 1, 1),
 	}
 	if cx != nil {
 		cx.Cleanup(func() {
-			if p.gpu != nil {
-				p.gpu.close()
-				p.gpu = nil
-			}
+			p.gpus.close()
 		})
 	}
 	return p
@@ -135,7 +133,7 @@ func (p *Player) Canvas() core.Canvas {
 				fx2 := newEffects()
 				rec, err := p.comp.drawFrame(p.comp.frame(float64(index)), p.fxPics, fx2)
 				if err == nil {
-					img, err := p.comp.render([]*core.Drawing{rec}, p.fxPics.take(p.draws+1), fx2.take(), &p.gpu)
+					img, err := p.comp.render([]*core.Drawing{rec}, p.fxPics.take(p.draws+1), fx2.take(), p.gpus)
 					if err == nil && img != nil {
 						p.fxVer++
 						d.DrawImageIn(core.ImageSource{Pixels: img, Version: p.fxVer, Size: comp}, 0, 0, float32(comp.Width), float32(comp.Height))

@@ -8,7 +8,7 @@ order: 22
 安装可选模块 `stage3d`，将 [Kiln](https://github.com/nsgo-dev/headless-kiln) 的 3D 场景、程序化资产、模型和过场动画无窗口渲染到 `motion` 帧中：
 
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/stage3d
+go get github.com/nsgo-dev/nsgo-stage/stage3d@main
 ```
 
 ## 打开 3D 资产
