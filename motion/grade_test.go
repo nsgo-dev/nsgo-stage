@@ -630,3 +630,23 @@ func BenchmarkGrade(b *testing.B) {
 		})
 	}
 }
+
+// TestGradeOfBlurredLayer checks that a grade keeps a blurred layer in place,
+// which has fewer pixels the wider it is blurred.
+func TestGradeOfBlurredLayer(t *testing.T) {
+	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+		for _, radius := range []float32{1, 4, 10, 40} {
+			at := func(g Grade) *image.RGBA {
+				return render(Composition{Width: 300, Height: 200, Background: core.RGB(0x204060), Draw: func(d *core.Drawing, f Frame) {
+					f.Layer(d, LayerOptions{Blur: radius, Grade: g}, func(d *core.Drawing) {
+						d.SetFillColor(core.RGB(0xc08040)).FillRect(100, 60, 110, 90)
+					})
+				}})
+			}
+			// So little that no color changes by a level.
+			if _, most := diff(at(Grade{Contrast: 1e-4}), at(Grade{}), 0); most > 1 {
+				t.Errorf("blurred by %v, a grade that does nothing changes a pixel by %d", radius, most)
+			}
+		}
+	})
+}

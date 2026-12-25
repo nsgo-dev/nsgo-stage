@@ -281,7 +281,7 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 	if err != nil {
 		return err
 	}
-	r := s.box.pixels(image.Rectangle{Max: target.size})
+	r, whole := s.box.pixels(image.Rectangle{Max: target.size}), image.Rectangle{Max: g.size}
 	if k := look.grade; k != nil {
 		if mask == nil && look.shadow[3] == 0 && !look.glows && groupBlends[s.blend] == "" {
 			// Nothing comes after it.
@@ -292,13 +292,13 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 			if r.Empty() {
 				return nil
 			}
-			return c.drawGrade(enc, target, gpu.LoadLoad, r, shown, g.origin, k, s.blend, g.alpha, st)
+			return c.drawGrade(enc, target, gpu.LoadLoad, r, shown, whole.Add(g.origin), k, s.blend, g.alpha, st)
 		}
 		graded, err := acquire()
 		if err != nil {
 			return err
 		}
-		if err := c.drawGrade(enc, graded, gpu.LoadClear, image.Rectangle{Max: g.size}, shown, image.Point{}, k, core.CompositeCopy, 1, st); err != nil {
+		if err := c.drawGrade(enc, graded, gpu.LoadClear, whole, shown, whole, k, core.CompositeCopy, 1, st); err != nil {
 			return err
 		}
 		// It did the filters too.
@@ -391,7 +391,7 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 		}
 		by = look.glowBlur
 		k := groupShader{filters: look.hasColor, bright: look.threshold > 0}
-		if err := draw(light, gpu.LoadClear, image.Rectangle{Max: g.size}, image.Point{}, k, 1, [4]*surface{shown}); err != nil {
+		if err := draw(light, gpu.LoadClear, whole, image.Point{}, k, 1, [4]*surface{shown}); err != nil {
 			return err
 		}
 	}
