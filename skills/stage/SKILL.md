@@ -13,7 +13,7 @@ NSGo Stage turns Go compositions into video (`motion`) and its sound (`audio`), 
 
 ## Install and inspect source
 
-NSGo Stage is early; pin the latest version and check the module source and `examples/` (`hello`, `layers`, `grade`, `rain`, `lanterns`, `kites`, `neon`, `launch`) rather than guessing:
+NSGo Stage is early; pin the latest version and check the module source and `examples/` (`hello`, `layers`, `grade`, `camera`, `rain`, `lanterns`, `kites`, `neon`, `launch`) rather than guessing:
 
 ```sh
 go get github.com/nsgo-dev/nsgo-stage/motion@latest

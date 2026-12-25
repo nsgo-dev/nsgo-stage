@@ -249,6 +249,49 @@ f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
 - 颗粒比干净的画面需要更多码率：调高 `opts.Quality` 或 `opts.Bitrate`，否则编码器会把它抹糊。
 - 要对比调色前后，先直接画出场景，再裁剪到半个画面，在调色的图层里重画一次，参见 `grade` [示例](examples.md)。
 
+## 让摄像机穿过有深度的图层
+
+`f.Space` 以摄像机看到的样子显示放在不同深度的图层，近处的图层比远处的动得更快：
+
+```go
+cam := f.Camera()                                                // 深度 0 处与直接绘制一样
+cam.Position.Z -= float32(f.Interpolate([]float64{0, 120}, []float64{0, 90})) // 推近
+cam.Aperture = 14                                                // 虚化焦点以外的内容
+cam.Focus = cam.Depth(motion.Point3{Z: -300})                    // 对焦到这个深度
+
+f.Space(d, cam, func(d *core.Drawing, s *motion.Space) {
+	s.Layer(d, motion.Place{Z: -600}, motion.LayerOptions{}, drawHills)
+	s.Layer(d, motion.Place{X: 320, Y: 180, Z: -300, RotateY: 20}, motion.LayerOptions{}, func(d *core.Drawing) {
+		d.FillRect(-100, -60, 200, 120) // 围绕放置点绘制，也以它为轴旋转
+	})
+	s.Layer(d, motion.Place{Z: 150}, motion.LayerOptions{}, drawLeaves)
+})
+```
+
+**空间。** 单位是画面的点。X 向右，Y 向下，Z 朝向观众，原点是画面左上角，深度为 `0`。`Place` 先缩放图层，再依次绕 Z、Y、X 轴旋转（与 `Draw3D` 相同），然后把图层的 `0, 0` 点放到 `X, Y, Z`。
+
+**摄像机。** `f.Camera()` 正对画面中心，垂直视角 `FOV` 为 40 度；深度为 `0` 且正对它的图层，每个像素都与 `f.Layer` 画的相同。改动它的数值就是运镜，没有别的地方保存这些数值：
+
+| 运镜 | 做法 |
+| --- | --- |
+| 推近或拉远 | 改变 `Position.Z` |
+| 摇摄 | 改变 `Target.X`；同时改变 `Position.X` 则是平移 |
+| 滚转 | 改变 `Roll`；顺时针滚转时画面朝反方向转 |
+| 靠近的同时变广 | 改变 `Position.Z`，并让距离 `far` 处的内容高度不变：`FOV = 2*atan(height/2/far)`，以度为单位 |
+| 移焦 | 让 `Focus` 在 `cam.Depth` 给出的两个深度之间变化 |
+| 手持感 | 把以 `f.Seconds()` 为输入的 `motion.NewNoise` 加到 `Position` 和 `Target` |
+
+**对焦。** `Aperture` 是镜头的直径，以点为单位。在 `Focus` 深度处没有虚化，离开它后均匀增大；再远的内容也不会散开到超过光圈。倾斜的图层整体用同一个虚化，取决于放置点的深度；要让地面随距离虚化，请把它分成几条放置。
+
+- 图层按放置点的深度从最远画到最近，深度相同时按放置的顺序，倾斜的图层也一样。互相穿插的图层不会被切开，请自行拆分。
+- 正对摄像机的图层靠近后与静止时一样清晰。倾斜的图层先平着画好再转成透视，像素最多为画面的四倍，所以离得很近时会变软。
+- 文字在缓慢运镜中平稳移动；带渐变、阴影或字体特性的文字会稍有抖动，阴影请加在包住文字的图层上。
+- 比静止距离的百分之一还近的部分会被切掉，摄像机后面的内容不会画出来。
+- `LayerOptions` 以及在空间里设置的透明度、裁剪、阴影和混合模式对每个图层都有效。混合模式只与空间里的图层混合。图层里的一切都随靠近而变大，包括阴影；在空间里为图层设置的阴影则保持大小。
+- 图层 `Grade` 的暗角和颗粒固定在画面上。要处理整个视图，把空间画进一个图层。
+- 想先平着构图、再由摄像机拉开层次，就按深度 `z` 缩放每个图层，如 `camera` [示例](examples.md)所示：`k := rest.Depth(motion.Point3{Z: z}) / rest.Depth(motion.Point3{})`，以及 `motion.Place{X: w / 2 * (1 - k), Y: h / 2 * (1 - k), Z: z, Scale: k}`。
+- 空间里只能画图层。每个失焦的图层都要做一次模糊，所以没有硬件 GPU 时，满是失焦图层的画面会很慢。
+
 ## 使用画布着色器绘制
 
 在渲染前编译一次 Kage（`core.MustCompileShader`）或 WGSL（`core.CompileWGSL`）画布着色器，并通过 uniform 传入帧时间：

@@ -87,11 +87,16 @@ func (f Frame) Layer(d *core.Drawing, opts LayerOptions, draw func(d *core.Drawi
 	if d == nil || draw == nil {
 		return
 	}
+	f.layer(d, &layerEffect{opts: opts}, draw)
+}
+
+// layer records l, what draw draws, on d and returns its effect's id.
+func (f Frame) layer(d *core.Drawing, l *layerEffect, draw func(d *core.Drawing)) uint64 {
 	if f.effects == nil {
 		d.Save()
 		draw(d)
 		d.Restore()
-		return
+		return 0
 	}
 	record := func(draw func(d *core.Drawing)) *core.Drawing {
 		d := newDrawing()
@@ -99,25 +104,31 @@ func (f Frame) Layer(d *core.Drawing, opts LayerOptions, draw func(d *core.Drawi
 		draw(d)
 		return d
 	}
-	l := &layerEffect{drawing: record(draw), opts: opts, frame: f.number}
+	l.drawing, l.frame = record(draw), f.number
 	if f.effects.repaint != nil {
 		f.effects.repaint(l.drawing)
 	}
-	if opts.Mask != nil {
-		l.mask = record(opts.Mask)
+	if l.opts.Mask != nil {
+		l.mask = record(l.opts.Mask)
 	}
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
 	id := f.effects.add(&effectEntry{kind: effectLayer, w: w, h: h, layer: l})
 	d.DrawImageIn(core.ImageSource{URI: effectURI, Version: id, Size: f.Size}, 0, 0, w, h)
+	return id
 }
 
-// layerEffect is a layer Frame.Layer recorded.
+// layerEffect is a layer Frame.Layer or Space.Layer recorded.
 type layerEffect struct {
 	drawing *core.Drawing
 	mask    *core.Drawing
 	opts    LayerOptions
 	// frame is the number of the frame it is drawn in.
 	frame int
+	// place maps its points to those of the canvas it is drawn on, when a
+	// camera sees it, and lens is the deviation the camera's lens blurs it by,
+	// in points of that canvas.
+	place *projection
+	lens  float64
 }
 
 // group is a layer to composite: steps drawn on a surface of size pixels
@@ -128,8 +139,10 @@ type group struct {
 	// mask is drawn on a surface like that of steps, when any.
 	mask      []step
 	luminance bool
-	look      layerLook
-	alpha     float32
+	// clip is a mask by its alpha that no lens blurs, when any.
+	clip  []step
+	look  layerLook
+	alpha float32
 }
 
 // layerLook is what is done to a layer, in pixels.
@@ -152,6 +165,8 @@ type layerLook struct {
 	gain      float32
 	light     [4]float32
 	threshold float32
+	// lens blurs all of it but its grain.
+	lens gaussian
 }
 
 // lookOf returns what o and the state a layer is drawn in do to it.
@@ -195,7 +210,7 @@ func (c Composition) lookOf(o LayerOptions, st drawState) layerLook {
 
 // plain reports whether k leaves a layer as it is.
 func (k layerLook) plain() bool {
-	return k.blur.none() && !k.hasColor && k.grade == nil && k.shadow[3] == 0 && !k.glows
+	return k.blur.none() && !k.hasColor && k.grade == nil && k.shadow[3] == 0 && !k.glows && k.lens.none()
 }
 
 // spread returns the pixels a layer covering b shows on.
@@ -211,7 +226,7 @@ func (k layerLook) spread(b box) box {
 	if k.glows {
 		out = out.union(k.blur.add(k.glowBlur).spread(b))
 	}
-	return out
+	return k.lens.spread(out)
 }
 
 // needs returns the pixels of a layer that show on those of b.
@@ -259,12 +274,14 @@ func (c Composition) effectBox(e *effectEntry, op core.DrawOp, w *opWalker, pics
 	b := rect(px.mul(st.m), float64(op.X), float64(op.Y), float64(e.w), float64(e.h))
 	switch e.kind {
 	case effectBackdropBlur:
+		scale *= st.seen
 		_, radius, _ := filtersMatrix(e.blur.Filters)
 		if e.blur.Radius > 0 {
 			radius = e.blur.Radius
 		}
 		b = b.grow(3 * float64(radius) * scale)
 	case effectGlass:
+		scale *= st.seen
 		_, _, _, _, _, radius := computeGlassUniforms(e.glass, e.w, e.h, scale)
 		b = b.grow(3 * float64(radius) * scale)
 	case effect3D:
@@ -273,15 +290,69 @@ func (c Composition) effectBox(e *effectEntry, op core.DrawOp, w *opWalker, pics
 			return nothing
 		}
 	case effectLayer:
-		at := placement{m: st.m, canvas: w.canvas}
-		k := c.lookOf(e.layer.opts, st)
-		b = k.spread(c.covers(e.layer.drawing, pics, fx, at))
+		s, ok := c.sight(e, w)
+		if !ok {
+			return nothing
+		}
+		b = s.look.spread(c.showsOn(e.layer.drawing, pics, fx, s))
 		if e.layer.mask != nil {
-			b = b.intersect(c.covers(e.layer.mask, pics, fx, at))
+			b = b.intersect(s.look.lens.spread(c.showsOn(e.layer.mask, pics, fx, s)))
 		}
 		return b
 	}
 	return b.grow(2)
+}
+
+// sight is how a layer is seen on the canvas it is drawn on.
+type sight struct {
+	// at places its drawings, or when it is tilted does so about its place,
+	// where tilted maps their points to those of the composition.
+	at     placement
+	tilted *projection
+	look   layerLook
+}
+
+// sight returns how the layer e is seen that the op in the state of w draws,
+// its look without its grade, and false when it is not.
+func (c Composition) sight(e *effectEntry, w *opWalker) (sight, bool) {
+	l, st := e.layer, w.st
+	s := sight{at: placement{m: st.m, canvas: w.canvas, placed: st.placed, flat: st.flat, seen: st.seen, frameAt: w.frameAt, framePixels: w.framePixels}}
+	if s.at.framePixels == 0 {
+		s.at.framePixels = c.Width * c.Height
+	}
+	if l.place != nil {
+		var ok bool
+		if s.at.m, s.tilted, ok = l.seen(st.m, core.Size{Width: core.Points(e.w), Height: core.Points(e.h)}, c.scale()); !ok {
+			return s, false
+		}
+		s.at.canvas = s.at.m
+		if s.tilted != nil {
+			// Its points are those of a surface, not yet of any size.
+			s.at.seen /= st.m.size()
+		} else if s.at.m != st.m {
+			// At its own size it is drawn as any other layer.
+			s.at.placed, s.at.flat = true, false
+			s.at.seen *= s.at.m.size() / st.m.size()
+		}
+		st.m = s.at.m
+	}
+	s.look = c.lookOf(l.opts, st)
+	if l.lens > 0 {
+		scale := c.scale()
+		if s.look.lens = gaussianUnder(matrix{scale, 0, 0, scale, 0, 0}.mul(w.st.m), l.lens); s.look.lens.none() {
+			s.look.lens = gaussian{}
+		}
+	}
+	return s, true
+}
+
+// showsOn returns the pixels d, a drawing of a layer seen as s says, may draw
+// on, before anything is done to it.
+func (c Composition) showsOn(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, s sight) box {
+	if s.tilted != nil {
+		return c.coversTilted(d, pics, fx, s.at, *s.tilted)
+	}
+	return c.covers(d, pics, fx, s.at)
 }
 
 // layerMargin is how many transparent pixels surround a layer on its surface,
@@ -291,6 +362,9 @@ const layerMargin = 16
 
 // maxSurface is the largest side of a layer's surface, which GPUs guarantee.
 const maxSurface = 8192
+
+// surfaceCorner returns where a surface begins that holds what begins at v.
+func surfaceCorner(v float64) int { return int(math.Floor(v/layerMargin))*layerMargin - layerMargin }
 
 // surfaceSide returns a side for a surface that holds n pixels: one of few, so
 // that layers that differ a little, or grow, share their surfaces.
@@ -311,8 +385,16 @@ func (c Composition) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalk
 	if _, flat := st.m.inverse(); !ok || !flat || alpha == 0 && !unbounded {
 		return nil, nil
 	}
-	look := c.lookOf(l.opts, st)
+	seen, ok := c.sight(e, w)
+	if !ok {
+		return nil, nil
+	}
+	if _, flat := seen.at.m.inverse(); !flat && seen.tilted == nil {
+		return nil, nil
+	}
+	look, at := seen.look, seen.at
 	var err error
+	// The vignette is the frame's, wherever a camera sees the layer.
 	if look.grade, err = l.opts.Grade.lookOf(matrix{scale, 0, 0, scale, 0, 0}.mul(st.m), float64(e.w), float64(e.h), scale, l.frame); err != nil {
 		return nil, err
 	}
@@ -320,8 +402,17 @@ func (c Composition) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalk
 		look.grade.shader.filters, look.grade.colorMat = true, look.colorMat
 	}
 	s := step{kind: stepGroup, blend: st.composite, hasScissor: hasScissor, scissor: scissor}
-	if look.plain() && l.mask == nil && alpha == 1 && !st.clippedComplex && st.composite == core.CompositeSourceOver {
-		steps, err := c.planDrawing(l.drawing, pics, fx, false, placement{m: st.m, canvas: w.canvas, clipped: st.hasClipRect, clip: st.clipRect})
+	bare := look.plain() && l.mask == nil && !st.clippedComplex && st.composite == core.CompositeSourceOver
+	if bare && seen.tilted != nil {
+		steps, err := c.planTilted(l.drawing, *seen.tilted, st.clipped(frame, scale), pics, fx, at)
+		for i := range steps {
+			steps[i].hasScissor, steps[i].scissor, steps[i].alpha = hasScissor, scissor, alpha
+		}
+		return steps, err
+	}
+	if bare && alpha == 1 {
+		at.clipped, at.clip = st.hasClipRect, st.clipRect
+		steps, err := c.planDrawing(l.drawing, pics, fx, false, at)
 		if err != nil || !slices.ContainsFunc(steps, step.mixes) {
 			return steps, err
 		}
@@ -333,23 +424,25 @@ func (c Composition) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalk
 	}
 
 	// What shows of the layer, what it shows of, and a surface for both.
-	at := placement{m: st.m, canvas: w.canvas}
-	content := c.covers(l.drawing, pics, fx, at)
+	content := c.showsOn(l.drawing, pics, fx, seen)
 	s.box = st.clipped(frame, scale)
 	if !unbounded {
 		s.box = s.box.intersect(look.spread(content))
 		if l.mask != nil {
-			s.box = s.box.intersect(c.covers(l.mask, pics, fx, at))
+			s.box = s.box.intersect(look.lens.spread(c.showsOn(l.mask, pics, fx, seen)))
 		}
 	}
 	if s.box.empty() {
 		return nil, nil
 	}
-	room := max(float64(maxSurface-4*layerMargin-max(c.Width, c.Height))/2, 0)
+	side := maxSurface
+	if l.place != nil {
+		side = maxPlaced
+	}
+	room := max(float64(side-4*layerMargin-max(c.Width, c.Height))/2, 0)
 	area := join(content.intersect(look.needs(s.box)).intersect(frame.grow(room)), s.box)
 	g := &group{alpha: alpha, look: look, luminance: l.opts.MaskBy == MaskLuminance}
-	corner := func(v float64) int { return int(math.Floor(v/layerMargin))*layerMargin - layerMargin }
-	g.origin = image.Pt(corner(area.x0), corner(area.y0))
+	g.origin = image.Pt(surfaceCorner(area.x0), surfaceCorner(area.y0))
 	g.size = image.Pt(
 		surfaceSide(int(math.Ceil(area.x1))+layerMargin-g.origin.X),
 		surfaceSide(int(math.Ceil(area.y1))+layerMargin-g.origin.Y),
@@ -357,20 +450,26 @@ func (c Composition) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalk
 	on := c
 	on.Width, on.Height = g.size.X, g.size.Y
 	shift := matrix{1, 0, 0, 1, -float64(g.origin.X) / scale, -float64(g.origin.Y) / scale}
-	at.m, at.canvas = shift.mul(st.m), shift.mul(w.canvas)
+	at.m, at.canvas, at.frameAt = shift.mul(at.m), shift.mul(at.canvas), at.frameAt.Add(g.origin)
 	if k := look.grade; k != nil {
 		k.vignette = k.vignette.mul(matrix{1, 0, 0, 1, float64(g.origin.X), float64(g.origin.Y)})
-		k.frameAt = image.Pt(-int(math.Round(at.canvas[4]*scale)), -int(math.Round(at.canvas[5]*scale)))
+		k.frameAt = at.frameAt
 	}
-	if g.steps, err = on.planDrawing(l.drawing, pics, fx, false, at); err != nil {
+	planOn := func(d *core.Drawing) ([]step, error) {
+		if seen.tilted == nil {
+			return on.planDrawing(d, pics, fx, false, at)
+		}
+		return on.planTilted(d, projectionOf(shift).mul(*seen.tilted), box{0, 0, float64(g.size.X), float64(g.size.Y)}, pics, fx, at)
+	}
+	if g.steps, err = planOn(l.drawing); err != nil {
 		return nil, err
 	}
 	if l.mask != nil {
-		if g.mask, err = on.planDrawing(l.mask, pics, fx, false, at); err != nil {
+		if g.mask, err = planOn(l.mask); err != nil {
 			return nil, err
 		}
 	}
-	if !look.blur.none() || look.glows || look.shadow[3] > 0 || look.grade.soft() {
+	if !look.blur.none() || !look.lens.none() || look.glows || look.shadow[3] > 0 || look.grade.soft() {
 		s.soft = s.box
 	} else {
 		for _, steps := range [][]step{g.steps, g.mask} {
@@ -389,12 +488,16 @@ func (c Composition) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalk
 		}
 		clip.m[4] -= float64(g.origin.X)
 		clip.m[5] -= float64(g.origin.Y)
-		if l.mask != nil {
+		switch {
+		case !look.lens.none():
+			g.clip = []step{clip}
+		case l.mask != nil:
 			clip.blend = core.CompositeDestinationIn
-		} else {
+			g.mask = append(g.mask, clip)
+		default:
 			g.luminance = false
+			g.mask = append(g.mask, clip)
 		}
-		g.mask = append(g.mask, clip)
 	}
 	if l.mask != nil && g.mask == nil {
 		// A mask that draws nothing hides all.

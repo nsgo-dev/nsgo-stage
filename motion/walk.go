@@ -1,6 +1,7 @@
 package motion
 
 import (
+	"image"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -21,25 +22,39 @@ type opWalker struct {
 	// canvas is where the canvas lies, from which a transform set anew
 	// counts.
 	canvas matrix
+	// frameAt is where the drawing's surface lies in the frame, in pixels, and
+	// framePixels how many the frame has, 0 when the surface is the frame.
+	frameAt     image.Point
+	framePixels int
 }
 
 // placement is where a drawing inside another starts: m maps its points to
 // those of the composition, canvas those of its canvas, which only ever moves,
-// and clip bounds its pixels when clipped.
+// and clip bounds its pixels when clipped. Where a camera placed the drawing its
+// canvas is the drawing's own points, and placed is set, with flat on the
+// surface of a tilted layer.
 type placement struct {
 	m, canvas matrix
 	clipped   bool
 	clip      box
+	placed    bool
+	flat      bool
+	// seen is how much larger than its own size a camera shows the canvas, 1
+	// when none does.
+	seen float64
+	// frameAt and framePixels are those of the walker of the drawing.
+	frameAt     image.Point
+	framePixels int
 }
 
 // unplaced is the placement of a drawing of its own.
-var unplaced = placement{m: identity, canvas: identity}
+var unplaced = placement{m: identity, canvas: identity, seen: 1}
 
 func newOpWalker(scale float64, bounds box) *opWalker {
 	return &opWalker{
 		scale: scale, bounds: bounds, box: nothing, canvas: identity,
 		st: drawState{
-			m: identity, alpha: 1, lineWidth: 1, miterLimit: 10,
+			m: identity, seen: 1, alpha: 1, lineWidth: 1, miterLimit: 10,
 			fillColor: core.RGB(0), strokeColor: core.RGB(0),
 			clipBounds: everything,
 		},
@@ -49,6 +64,8 @@ func newOpWalker(scale float64, bounds box) *opWalker {
 // place starts the walk of a drawing placed by at.
 func (w *opWalker) place(at placement) {
 	w.canvas, w.st.m = at.canvas, at.m
+	w.st.placed, w.st.flat, w.st.seen = at.placed, at.flat, at.seen
+	w.frameAt, w.framePixels = at.frameAt, at.framePixels
 	w.st.hasClipRect, w.st.clipRect = at.clipped, at.clip
 }
 
@@ -60,6 +77,35 @@ func (at placement) op() core.DrawOp {
 		Kind: core.DrawTransform, X1: float32(m[0]), Y1: float32(m[1]), X2: float32(m[2]), Y2: float32(m[3]),
 		X: float32(m[4]), Y: float32(m[5]),
 	}
+}
+
+// on returns op as it is on the canvas of at, moved back by dx, dy: what
+// counts from the canvas is a transform set anew, and shadows, which no
+// transform sizes but a camera does.
+func (at placement) on(op core.DrawOp, dx, dy float32) core.DrawOp {
+	if op.Kind == core.DrawShadow {
+		return shadowAt(op, at.seen)
+	}
+	if op.Kind != core.DrawSetTransform {
+		return op
+	}
+	if m := at.canvas; m[0] != 1 || m[1] != 0 || m[2] != 0 || m[3] != 1 {
+		m = m.play(core.DrawOp{Kind: core.DrawTransform, X1: op.X1, Y1: op.Y1, X2: op.X2, Y2: op.Y2, X: op.X, Y: op.Y})
+		op.X1, op.Y1, op.X2, op.Y2 = float32(m[0]), float32(m[1]), float32(m[2]), float32(m[3])
+		op.X, op.Y = float32(m[4])-dx, float32(m[5])-dy
+		return op
+	}
+	op.X += float32(at.canvas[4]) - dx
+	op.Y += float32(at.canvas[5]) - dy
+	return op
+}
+
+// shadowAt returns op, which sets a shadow, k times as large.
+func shadowAt(op core.DrawOp, k float64) core.DrawOp {
+	if k != 1 {
+		op.X, op.Y, op.R = float32(float64(op.X)*k), float32(float64(op.Y)*k), float32(float64(op.R)*k)
+	}
+	return op
 }
 
 // apply takes the state op leaves; an op that paints leaves it alone.
@@ -153,7 +199,7 @@ func (w *opWalker) apply(op core.DrawOp) {
 			st.clippedComplex = true
 		}
 	case core.DrawShadow:
-		st.shadow = op
+		st.shadow = shadowAt(op, st.seen)
 	case core.DrawComposite:
 		st.composite = op.Composite
 	case core.DrawLineWidth:
@@ -370,6 +416,12 @@ func (t *textWalk) drawing(d *core.Drawing, to projection, clip box, alpha float
 			}
 			t.picture(t.pics[e.img.Version], core.DrawOp{W: e.w, H: e.h}, to.mul(flat), within, a, joins)
 		case effectLayer:
+			if p := e.layer.place; p != nil {
+				if p[6] == 0 && p[7] == 0 && p[8] < nearest {
+					continue
+				}
+				at = at.mul(*p)
+			}
 			t.drawing(e.layer.drawing, at, within, a, joins)
 		case effectTransition:
 			// A shader bends the scenes on their way; where they rest is

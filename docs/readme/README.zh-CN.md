@@ -67,7 +67,7 @@ func main() {
 }
 ```
 
-场景之间可以加转场，帧里可以显示按字、词或行做动画的文字、视频片段、字幕、图形、噪声、运动模糊、背景模糊、液态玻璃、3D 变换，以及整体模糊、调色、发光、加遮罩和混合的图层，详见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion)。帧里不要读 `time.Now`，图片、字体和视频片段要在渲染前加载：一帧可能被绘制多次，每次都必须一样。
+场景之间可以加转场，帧里可以显示按字、词或行做动画的文字、视频片段、字幕、图形、噪声、运动模糊、背景模糊、液态玻璃、3D 变换，以及整体模糊、调色、发光、加遮罩和混合，或放在摄像机前不同深度的图层，详见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion)。帧里不要读 `time.Now`，图片、字体和视频片段要在渲染前加载：一帧可能被绘制多次，每次都必须一样。
 
 ## 音频
 
@@ -123,6 +123,7 @@ func main() {
 - `go run ./hello`：一张标题卡，字母伴着渐强的和弦依次升起。
 - `go run ./layers`：逐渐对焦的标题、透过字母看到的波浪和被柔边揭开的卡片，每个都是一个[图层](../../examples/layers/main.go)。
 - `go run ./grade`：一幅风景调成暖色胶片观感前后的对比，再转为夜晚，全靠图层的[调色](../../examples/grade/main.go)。
+- `go run ./camera`：在海底缓慢推近，焦点从一条鱼移到水母，全靠[摄像机](../../examples/camera/main.go)和有深度的图层。
 - `go run ./rain`：一首分[段落](../../examples/rain/main.go)写成的视频钢琴配乐。
 - `go run ./lanterns`：一首钢琴、竖琴、大提琴和弦乐的[室内乐小品](../../examples/lanterns/main.go)，像演奏者一样按乐句起伏，在尾声渐慢。
 - `go run ./heartbreak`：一首 D 小调四段式[失恋主题乐曲](../../examples/heartbreak/main.go)，由钢琴、大提琴、中提琴、小提琴和慢弦乐演奏，从稀疏独白推向全编制爆发后再渐慢消散。

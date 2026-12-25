@@ -249,6 +249,49 @@ f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
 - Grain needs more bits than a clean picture: raise `opts.Quality` or `opts.Bitrate`, or the encoder smears it.
 - To compare before and after, draw the scene plainly, clip to half the frame, and draw it again in a graded layer, as the `grade` [example](examples.md) does.
 
+## Move a camera through layers in depth
+
+`f.Space` shows layers placed in depth as a camera sees them, so near ones move faster than far ones:
+
+```go
+cam := f.Camera()                                                // Shows depth 0 as it is drawn
+cam.Position.Z -= float32(f.Interpolate([]float64{0, 120}, []float64{0, 90})) // Push in
+cam.Aperture = 14                                                // Blur what is out of focus
+cam.Focus = cam.Depth(motion.Point3{Z: -300})                    // Focus on that depth
+
+f.Space(d, cam, func(d *core.Drawing, s *motion.Space) {
+	s.Layer(d, motion.Place{Z: -600}, motion.LayerOptions{}, drawHills)
+	s.Layer(d, motion.Place{X: 320, Y: 180, Z: -300, RotateY: 20}, motion.LayerOptions{}, func(d *core.Drawing) {
+		d.FillRect(-100, -60, 200, 120) // Around its place, about which it turns
+	})
+	s.Layer(d, motion.Place{Z: 150}, motion.LayerOptions{}, drawLeaves)
+})
+```
+
+**Space.** Units are the frame's points. X goes right, Y down and Z toward the viewer, from the frame's top left at depth `0`. A `Place` scales a layer, turns it about Z, Y and X in that order, as `Draw3D` does, and puts its point `0, 0` at `X, Y, Z`.
+
+**Camera.** `f.Camera()` stands in front of the middle of the frame with a vertical `FOV` of 40 degrees, and leaves a layer at depth `0` that faces it pixel for pixel as `f.Layer` draws it. Change its numbers for a move; nothing else keeps them:
+
+| Move | How |
+| --- | --- |
+| Push in or pull out | Change `Position.Z` |
+| Pan | Change `Target.X`, or `Position.X` too to slide along |
+| Roll | Change `Roll`; clockwise turns the picture the other way |
+| Closer and wider at once | Change `Position.Z`, and keep what lies `far` away as high as it was: `FOV = 2*atan(height/2/far)` in degrees |
+| Focus pull | Change `Focus` between two depths from `cam.Depth` |
+| Handheld | Add `motion.NewNoise` of `f.Seconds()` to `Position` and `Target` |
+
+**Focus.** `Aperture` is the lens's diameter in points. The blur grows evenly from none at the depth `Focus`, and what is far away never spreads past the aperture. A tilted layer is blurred as a whole, by the depth of its place; to blur a floor by distance, place it in strips.
+
+- Layers are drawn from the farthest to the nearest by the depth of their places, and in the order placed at one depth, tilted ones too. Layers that cut through each other are not parted: split them.
+- A layer that faces the camera is as sharp close up as at rest. A tilted one is drawn flat and turned into perspective, with at most four times the frame's pixels, so it softens when it comes very close.
+- Text moves evenly in a slow move, less so when it has a gradient, a shadow or font features: put its shadow on a layer around it.
+- What comes closer than a hundredth of the distance at rest is cut off, and what lies behind the camera is not drawn.
+- `LayerOptions`, and the alpha, clip, shadow and blend mode set in the space, work on every layer. A blend mode mixes with the layers of the space alone. Everything in a layer grows as it comes closer, shadows included; a shadow set around it in the space keeps its size.
+- The vignette and grain of a layer's `Grade` stay on the frame. To treat the whole view, draw the space in a layer.
+- To compose a scene flat and let the camera take it apart, scale each layer with its depth `z`, as the `camera` [example](examples.md) does: `k := rest.Depth(motion.Point3{Z: z}) / rest.Depth(motion.Point3{})` and `motion.Place{X: w / 2 * (1 - k), Y: h / 2 * (1 - k), Z: z, Scale: k}`.
+- Only layers may be drawn in a space. Every layer out of focus costs a blur, so a frame full of them is slow without a hardware GPU.
+
 ## Draw with canvas shaders
 
 Compile Kage (`core.MustCompileShader`) or WGSL (`core.CompileWGSL`) canvas shaders once before rendering, and pass frame time through uniforms:

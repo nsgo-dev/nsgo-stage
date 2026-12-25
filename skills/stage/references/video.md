@@ -178,6 +178,39 @@ f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
 - Grain is the same in every render of a frame and is not blurred by `MotionBlur`. It needs bits: raise `opts.Quality` or `opts.Bitrate`.
 - Without a hardware GPU a full-frame grade can take seconds a frame.
 
+## Camera and Depth (`Frame.Space`)
+
+Place layers in depth and move a camera through them for parallax, push-ins and focus pulls:
+
+```go
+cam := f.Camera()             // depth 0 looks exactly as f.Layer draws it
+cam.Position.Z -= 90 * in     // push in; X right, Y down, Z toward the viewer, in points
+cam.Position.X += 12 * in     // slide; change Target.X to pan, Roll to roll, FOV (vertical degrees) to zoom
+cam.Aperture = 14             // lens diameter in points; 0 keeps everything sharp
+cam.Focus = cam.Depth(motion.Point3{Z: -300}) // sharp depth; 0 is the target's
+
+rest := f.Camera()
+at := func(z float32) motion.Place { // looks as drawn from the camera at rest, at any depth
+    k := rest.Depth(motion.Point3{Z: z}) / rest.Depth(motion.Point3{})
+    return motion.Place{X: w / 2 * (1 - k), Y: h / 2 * (1 - k), Z: z, Scale: k}
+}
+f.Space(d, cam, func(d *core.Drawing, s *motion.Space) {
+    s.Layer(d, at(-1500), motion.LayerOptions{}, func(d *core.Drawing) { ... }) // draw past the frame's edges: the camera moves
+    s.Layer(d, motion.Place{X: 320, Y: 180, Z: -300, RotateY: 20}, motion.LayerOptions{}, func(d *core.Drawing) {
+        d.FillRect(-100, -60, 200, 120) // around 0, 0, which it turns about
+    })
+})
+```
+
+- There are no named moves: animate the camera's numbers with `f.Interpolate`, springs or `motion.NewNoise`. Keep them restrained: 10 to 25% of the distance at rest (1.37 times the frame's height) over a scene, eased in and out. Keep `Position` off the layers.
+- For an even focus pull, interpolate `1 / Focus` rather than `Focus`.
+- Layers are drawn from far to near by the depth of their `X, Y, Z`, in the order placed when equal. Layers that cut through each other are not parted: split them.
+- A tilted layer has one blur, by the depth of its place, and softens when very close. Split a long floor into strips to blur it by distance.
+- For small text in a slow move, set a shadow on an `f.Layer` around the text, not on the text: text with a shadow, gradient or font features moves less evenly.
+- Only `s.Layer` may draw in a space, or the frame fails. `LayerOptions`, and alpha, clip, shadow and blend modes set on the space's `d`, apply to each layer; blend modes mix with the space's layers only, so draw the background in the space or put none on it.
+- Grade the whole view by drawing the space in an `f.Layer`.
+- `motion.Check` judges texts where the camera shows them. Without a hardware GPU, each large layer out of focus takes seconds a frame.
+
 ## Canvas Shaders
 
 NSGo's canvas shaders draw procedural fills (backgrounds, noise, light) inside a frame. Compile once, outside `Draw`:

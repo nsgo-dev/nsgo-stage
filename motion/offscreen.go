@@ -80,11 +80,12 @@ func (s *surface) pass(enc *gpu.Encoder, load gpu.LoadOp) *gpu.RenderPass {
 	}}})
 }
 
-// backdrop is what lies under a target: the pixels of on, where m maps those
-// of the target, over what is behind them.
+// backdrop is what lies under a target: the pixels of on, where m, or tilted
+// when set, maps those of the target, over what is behind them.
 type backdrop struct {
 	on     *surface
 	m      matrix
+	tilted *projection
 	behind *backdrop
 }
 
@@ -92,13 +93,31 @@ type backdrop struct {
 func (c *compositor) drawBackdrop(enc *gpu.Encoder, dst *surface, b *backdrop, st *compositeState) error {
 	var verts []float32
 	var binds []*gpu.BindGroup
+	// ends is where the vertices of each end.
+	var ends []uint32
 	m := identity
+	// tilted takes the place of m once something on the way is.
+	var tilted *projection
 	for ; b != nil; b = b.behind {
-		m = b.m.mul(m)
 		bind, err := c.cachedTexBG(b.on.rt.Color)
 		if err != nil {
 			return err
 		}
+		if b.tilted != nil || tilted != nil {
+			to, from := projectionOf(b.m), projectionOf(m)
+			if b.tilted != nil {
+				to = *b.tilted
+			}
+			if tilted != nil {
+				from = *tilted
+			}
+			to = to.mul(from)
+			tilted = &to
+			verts = tiltedBackdrop(verts, dst.size, b.on.size, to)
+			binds, ends = append(binds, bind), append(ends, uint32(len(verts)/10))
+			continue
+		}
+		m = b.m.mul(m)
 		// Past b's edges its last pixels go on, as they do in its own blurs.
 		var uv [4][2]float32
 		w, h := float64(dst.size.X), float64(dst.size.Y)
@@ -107,7 +126,7 @@ func (c *compositor) drawBackdrop(enc *gpu.Encoder, dst *surface, b *backdrop, s
 			uv[i] = [2]float32{float32(x / float64(b.on.size.X)), float32(y / float64(b.on.size.Y))}
 		}
 		verts = quadUV(verts, [4][4]float32{{-1, 1, 0, 1}, {1, 1, 0, 1}, {1, -1, 0, 1}, {-1, -1, 0, 1}}, uv, [4]float32{1, 1, 1, 1})
-		binds = append(binds, bind)
+		binds, ends = append(binds, bind), append(ends, uint32(len(verts)/10))
 	}
 	buf, err := c.pooledVerts(&c.subVerts, st.vertIdx, verts, 10)
 	if err != nil {
@@ -118,8 +137,14 @@ func (c *compositor) drawBackdrop(enc *gpu.Encoder, dst *surface, b *backdrop, s
 	p.SetPipeline(c.pipe)
 	p.SetVertexBuffer(0, buf, 0)
 	for i, bind := range slices.Backward(binds) {
-		p.SetBindGroup(0, bind)
-		p.Draw(6, uint32(6*i))
+		from := uint32(0)
+		if i > 0 {
+			from = ends[i-1]
+		}
+		if ends[i] > from {
+			p.SetBindGroup(0, bind)
+			p.Draw(ends[i]-from, from)
+		}
 	}
 	p.End()
 	return nil
@@ -160,6 +185,25 @@ func (g gaussian) axes() (dir [2][2]float64, variance [2]float64) {
 	return [2][2]float64{{cos, sin}, {-sin, cos}}, [2]float64{mid + off, max(mid-off, 0)}
 }
 
+// cover covers dst with src through pipe, params in its uniform.
+func (c *compositor) cover(enc *gpu.Encoder, dst *surface, src *gpu.Texture, pipe *gpu.Pipeline, st *compositeState, params ...float32) error {
+	buf, err := c.uniformBuf(&c.blurBufs, st.blurIdx, params)
+	if err != nil {
+		return err
+	}
+	st.blurIdx++
+	bg, err := c.cachedBG1(c.blurLayout, src, buf)
+	if err != nil {
+		return err
+	}
+	p := dst.pass(enc, gpu.LoadClear)
+	p.SetPipeline(pipe)
+	p.SetBindGroup(0, bg)
+	p.Draw(3, 0)
+	p.End()
+	return nil
+}
+
 // blur returns src blurred by g, to be stretched over src's size and released
 // by the caller. A wide blur works on src averaged down, which looks the same
 // at a fraction of the cost.
@@ -173,23 +217,8 @@ func (c *compositor) blur(enc *gpu.Encoder, src *surface, g gaussian, st *compos
 		}
 		level++
 	}
-	// draw covers dst with src through pipe, params in its uniform.
 	draw := func(dst, src *surface, pipe *gpu.Pipeline, params ...float32) error {
-		buf, err := c.uniformBuf(&c.blurBufs, st.blurIdx, params)
-		if err != nil {
-			return err
-		}
-		st.blurIdx++
-		bg, err := c.cachedBG1(c.blurLayout, src.rt.Color, buf)
-		if err != nil {
-			return err
-		}
-		p := dst.pass(enc, gpu.LoadClear)
-		p.SetPipeline(pipe)
-		p.SetBindGroup(0, bg)
-		p.Draw(3, 0)
-		p.End()
-		return nil
+		return c.cover(enc, dst, src.rt.Color, pipe, st, params...)
 	}
 	at := src
 	// next moves on to dst, drawn from at.
