@@ -281,6 +281,29 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 	if err != nil {
 		return err
 	}
+	r := s.box.pixels(image.Rectangle{Max: target.size})
+	if k := look.grade; k != nil {
+		if mask == nil && look.shadow[3] == 0 && !look.glows && groupBlends[s.blend] == "" {
+			// Nothing comes after it.
+			if s.hasScissor {
+				x, y := int(s.scissor[0]), int(s.scissor[1])
+				r = r.Intersect(image.Rect(x, y, x+int(s.scissor[2]), y+int(s.scissor[3])))
+			}
+			if r.Empty() {
+				return nil
+			}
+			return c.drawGrade(enc, target, gpu.LoadLoad, r, shown, g.origin, k, s.blend, g.alpha, st)
+		}
+		graded, err := acquire()
+		if err != nil {
+			return err
+		}
+		if err := c.drawGrade(enc, graded, gpu.LoadClear, image.Rectangle{Max: g.size}, shown, image.Point{}, k, core.CompositeCopy, 1, st); err != nil {
+			return err
+		}
+		// It did the filters too.
+		shown, look.hasColor = graded, false
+	}
 	if look.shadow[3] > 0 {
 		if shadow, err = blurred(layer, look.shadowBlur); err != nil {
 			return err
@@ -345,7 +368,6 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 		p.End()
 		return nil
 	}
-	r := s.box.pixels(image.Rectangle{Max: target.size})
 	if r.Empty() {
 		return nil
 	}
@@ -360,6 +382,9 @@ func (c *compositor) drawGroup(enc *gpu.Encoder, sample int, runs *int, target *
 	}
 	// All of a layer in its own colors glows as the layer blurred once more.
 	light, by := layer, look.blur.add(look.glowBlur)
+	if look.grade != nil {
+		light, by = shown, look.glowBlur
+	}
 	if look.threshold > 0 || look.hasColor {
 		if light, err = acquire(); err != nil {
 			return err

@@ -67,7 +67,7 @@ func main() {
 }
 ```
 
-Scenes join with transitions, and frames can show text animated by character, word or line, video clips, captions, shapes, noise, motion blur, backdrop blur, Liquid Glass, 3D transforms, and layers blurred, lit, masked and blended as a whole; see the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion). Never read `time.Now` in a frame, and load images, fonts and clips before rendering: a frame may be drawn several times and must come out the same.
+Scenes join with transitions, and frames can show text animated by character, word or line, video clips, captions, shapes, noise, motion blur, backdrop blur, Liquid Glass, 3D transforms, and layers blurred, graded, lit, masked and blended as a whole; see the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion). Never read `time.Now` in a frame, and load images, fonts and clips before rendering: a frame may be drawn several times and must come out the same.
 
 ## Audio
 
@@ -122,6 +122,7 @@ From `examples`, each renders into `dist/`:
 
 - `go run ./hello`: a title card whose letters rise one after another over a swelling chord.
 - `go run ./layers`: a title blurring into focus, waves seen through letters, and cards uncovered by a soft edge, each a [layer](examples/layers/main.go).
+- `go run ./grade`: a landscape before and after a warm film look, turning into night, by [grades](examples/grade/main.go) of a layer.
 - `go run ./rain`: a piano piece in [sections](examples/rain/main.go) for a video.
 - `go run ./lanterns`: a [chamber piece](examples/lanterns/main.go) for piano, harp, cello and strings, phrased as players would and slowing into its coda.
 - `go run ./heartbreak`: a four-part [heartbreak piece](examples/heartbreak/main.go) in D minor for piano, cello, viola, violin and slow strings, rising from sparse solitude to a full-ensemble climax before fading out.

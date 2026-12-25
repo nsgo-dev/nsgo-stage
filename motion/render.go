@@ -243,7 +243,9 @@ func (c Composition) record(index int, pics *pictures, fx *effects) ([]*core.Dra
 	out := make([]*core.Drawing, n)
 	for i := range n {
 		at := max(float64(index)-shutter/360*float64(n-1-i)/float64(n), 0)
-		d, err := c.drawFrame(c.frame(at), pics, fx)
+		f := c.frame(at)
+		f.number = index
+		d, err := c.drawFrame(f, pics, fx)
 		if err != nil {
 			return nil, err
 		}

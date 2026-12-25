@@ -53,17 +53,22 @@ func (c *compositor) shrink() {
 			if c.frame-s.used <= keepSurface {
 				return false
 			}
-			for k, bg := range c.bgCache {
-				if slices.Contains(k.tex[:], s.rt.Color) {
-					bg.Close()
-					delete(c.bgCache, k)
-				}
-			}
+			c.unbind(s.rt.Color)
 			s.rt.Close()
 			return true
 		})
 		if len(c.free[size]) == 0 {
 			delete(c.free, size)
+		}
+	}
+}
+
+// unbind closes the cached bind groups of tex, which is to be closed.
+func (c *compositor) unbind(tex *gpu.Texture) {
+	for k, bg := range c.bgCache {
+		if slices.Contains(k.tex[:], tex) {
+			bg.Close()
+			delete(c.bgCache, k)
 		}
 	}
 }

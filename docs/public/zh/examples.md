@@ -1,6 +1,6 @@
 ---
 title: 示例
-description: 运行并浏览 NSGo Stage 的九个示例程序，涵盖视频、图层特效、配乐、合成器、无窗口 3D 和多语言成片。
+description: 运行并浏览 NSGo Stage 的十个示例程序，涵盖视频、图层特效、调色、配乐、合成器、无窗口 3D 和多语言成片。
 group: 参考
 order: 30
 ---
@@ -18,6 +18,7 @@ go run ./hello
 | --- | --- | --- | --- |
 | `hello` | `go run ./hello [out.mp4]` | `dist/hello.mp4` | 3 秒标题卡：字母以弹簧动效依次升起（`motion.SplitText`），伴随渐强和弦 |
 | `layers` | `go run ./layers [out.mp4]` | `dist/layers.mp4` | 三个 `f.Layer` 场景：逐渐对焦并发光的标题、透过单词显示的波浪，以及在滤色光线下被柔边揭开的卡片 |
+| `grade` | `go run ./grade [out.mp4]` | `dist/grade.mp4` | 同一幅风景在 `motion.Grade` 调色（含 LUT、暗角与颗粒）前后的对比，再用 `motion.InterpolateGrade` 转为夜晚 |
 | `model3d` | `go run ./model3d [out.mp4\|out.png]` | `dist/model3d.mp4` | 用 `stage3d` 渲染透明背景 Kiln 3D 场景，叠加在 2D 渐变与液态玻璃卡片（`f.Glass`）上；`.png` 仅出单帧静图 |
 | `launch` | `go run ./launch [outDir]` | `dist/launch-<lang>.mp4` | 七场景首发宣传片：小节线转场、八乐器配乐、内嵌 `stage3d` 过场动画及 NSGo `locales` 多语言目录 |
 

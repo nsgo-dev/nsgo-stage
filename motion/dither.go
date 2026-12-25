@@ -221,7 +221,7 @@ var halfFloats = sync.OnceValue(func() *[1 << 16]float32 {
 	return &t
 })
 
-// halfBits returns the half float nearest to v, which is from 0 to 1.
+// halfBits returns the half float nearest to v, from 0 to less than 65504.
 func halfBits(v float32) uint16 {
 	if v < 1.0/(1<<14) {
 		return uint16(v*(1<<24) + 0.5)
