@@ -108,7 +108,7 @@ title.Fill(d, x, y, func(p motion.TextPiece, s *motion.PieceStyle) {
 - `p.Index`, `p.Word`, and `p.Line` are what to stagger by. `f.Stagger` works for cards and shapes as well.
 - `Mask` is a box that stays at the piece's place: `p.Row()` for pieces that rise or fall, `p.Bounds()` for those that slide sideways.
 - Emoji sequences, ligatures, and accented letters stay whole. Chinese and Japanese split into characters with their punctuation, also by word. Arabic, Hebrew, Devanagari, and other joined scripts split into words, and a line mixing directions may stay whole.
-- Use `motion.ByWord` for script fonts whose letters connect. On Linux, give text mixing Chinese and Latin one family that has both, such as `Noto Sans CJK SC`, or its pieces may sit off the line's baseline.
+- Use `motion.ByWord` for script fonts whose letters connect.
 - Moving and fading many characters costs about as much as drawing the text whole. Scaling or turning each differently costs several times more.
 
 ## Draw shapes and morph paths
@@ -125,7 +125,7 @@ Shape helpers return `*core.Path` ready for `d.FillPath`, `d.StrokePath`, and NS
 
 ## Cache static layers with Frame.Picture
 
-Wrap unchanging cards, icons, shadows, or text blocks in `f.Picture` so they rasterize once per worker and composite on the GPU:
+Wrap unchanging cards, icons, shadows, or text blocks in `f.Picture` so they rasterize once and composite on the GPU:
 
 ```go
 card := f.Picture(320, 200, func(d *core.Drawing) {
@@ -141,7 +141,7 @@ d.Restore()
 
 ## Add blur, Liquid Glass, and 3D transforms
 
-GPU effects composite in draw order (falling back to `gpu.SoftwareRenderer` without a hardware GPU) and follow transform, alpha, transitions, and `MotionBlur`:
+GPU effects composite in draw order (falling back to `gpu.SoftwareRenderer` without a hardware GPU or memory on it) and follow transform, alpha, transitions, and `MotionBlur`:
 
 ```go
 // Frosted backdrop blur

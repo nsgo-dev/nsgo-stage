@@ -5,17 +5,16 @@ group: Get started
 order: 10
 ---
 
-Add the modules you need to your Go project:
+Add the modules you need to your Go project. NSGo Stage has no release yet. It follows the `main` branches of NSGo and the modules around it, so get it from `main` too:
 
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/motion
-go get github.com/nsgo-dev/nsgo-stage/audio
-go get github.com/nsgo-dev/nsgo-stage/stage3d # optional: headless 3D via Kiln
+go get github.com/nsgo-dev/nsgo-stage/motion@main github.com/nsgo-dev/nsgo-stage/audio@main
+go get github.com/nsgo-dev/nsgo-stage/stage3d@main # optional: headless 3D via Kiln
 ```
 
 ## Check platform and FFmpeg requirements
 
-Video rasterization uses NSGo's windowless canvas player on macOS, Windows, and Linux with desktop graphics libraries. FFmpeg shared libraries are loaded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media) only for video and compressed audio:
+Video rasterization uses NSGo's windowless canvas player on macOS, Windows, and Linux with desktop graphics libraries. Frames composite on the GPU, or in software where there is none or its memory is full, which can take seconds a frame. FFmpeg shared libraries are loaded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media) only for video and compressed audio:
 
 | Output or input | Requires FFmpeg |
 | --- | --- |

@@ -38,11 +38,10 @@ bunx skills add nsgo-dev/nsgo-stage
 
 ## 查看已安装模块的源码
 
-核对 API 细节时，先固定最新版本再直接查看本地模块目录：
+NSGo Stage 跟随 NSGo 及周边模块的 `main` 分支。核对 API 细节时，先获取它最新的 `main`，再直接查看本地模块目录：
 
 ```sh
-go get github.com/nsgo-dev/nsgo-stage/motion@latest
-go get github.com/nsgo-dev/nsgo-stage/audio@latest
+go get github.com/nsgo-dev/nsgo-stage/motion@main github.com/nsgo-dev/nsgo-stage/audio@main
 go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo-stage/motion
 go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo-stage/audio
 ```

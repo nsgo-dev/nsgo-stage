@@ -108,7 +108,7 @@ title.Fill(d, x, y, func(p motion.TextPiece, s *motion.PieceStyle) {
 - 用 `p.Index`、`p.Word` 和 `p.Line` 错开时间。`f.Stagger` 也适用于卡片和图形。
 - `Mask` 是停在原位的方框：上升或下落用 `p.Row()`，横向滑动用 `p.Bounds()`。
 - Emoji 序列、连字和带音标的字母保持完整。中文和日文拆成单字并带上各自的标点，按词拆分时也是如此。阿拉伯文、希伯来文、天城文等文字按词拆分，混合书写方向的行可能保持整行。
-- 字母相连的手写体字体请使用 `motion.ByWord`。在 Linux 上，中文与拉丁字母混排时请使用同时包含两者的字体，例如 `Noto Sans CJK SC`，否则部分文字可能偏离该行基线。
+- 字母相连的手写体字体请使用 `motion.ByWord`。
 - 移动和淡入大量字符的开销与整行绘制相近。让每个字符以不同比例缩放或旋转的开销会高出数倍。
 
 ## 绘制图形与路径变形
@@ -125,7 +125,7 @@ title.Fill(d, x, y, func(p motion.TextPiece, s *motion.PieceStyle) {
 
 ## 用 Frame.Picture 缓存静态图层
 
-将内容不变的卡片、图标、阴影或文字块包进 `f.Picture`，每个 worker 只光栅化一次并走 GPU 合成：
+将内容不变的卡片、图标、阴影或文字块包进 `f.Picture`，只光栅化一次并走 GPU 合成：
 
 ```go
 card := f.Picture(320, 200, func(d *core.Drawing) {
@@ -141,7 +141,7 @@ d.Restore()
 
 ## 添加模糊、液态玻璃与 3D 变换
 
-GPU 特效按绘制顺序合成（无硬件 GPU 时回退到 `gpu.SoftwareRenderer`），跟随变换、透明度、转场和 `MotionBlur`：
+GPU 特效按绘制顺序合成（无硬件 GPU 或显存不足时回退到 `gpu.SoftwareRenderer`），跟随变换、透明度、转场和 `MotionBlur`：
 
 ```go
 // 磨砂背景模糊

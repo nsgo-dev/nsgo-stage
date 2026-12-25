@@ -9,9 +9,10 @@ import (
 )
 
 // rasterizeSoft rasterizes d with its pictures as their pixels. A native
-// rasterizer paints in 8 bits without dithering, so gradient fills and soft
-// pictures it would fade, tint or resize are painted here in floats, dithered,
-// and handed to it as pixels. at is where the raster's corner lies in the
+// rasterizer paints in 8 bits, so soft pictures it would fade, tint or resize
+// are painted here in floats, dithered, and handed to it as pixels. So are
+// gradient fills, which NSGo does not dither on Windows yet
+// (nsgo-dev/nsgo#5736). at is where the raster's corner lies in the
 // frame, which the dither's pattern follows.
 func rasterizeSoft(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale float64, at image.Point) (*image.RGBA, error) {
 	d, err := paintSoft(d, pics, size, scale, at)
@@ -25,8 +26,8 @@ func rasterizeSoft(d *core.Drawing, pics map[uint64]*picture, size core.Size, sc
 }
 
 // paintSoft returns d with its soft paints as images of dithered pixels.
-// Gradients in strokes and text, and paints with a shadow, stay native, as an
-// image cannot take their shape.
+// Gradients in strokes and text, and paints with a shadow, are left to NSGo to
+// dither, as an image cannot take their shape.
 func paintSoft(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale float64, at image.Point) (*core.Drawing, error) {
 	if !softDrawing(d, pics) || len(d.Slots) > 0 || len(d.ViewPaints) > 0 {
 		return d, nil

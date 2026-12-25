@@ -23,17 +23,6 @@ func texts(t *TextPieces) []string {
 // atRest leaves pieces as they are, but has Fill draw each of them.
 func atRest(TextPiece, *PieceStyle) {}
 
-// cjkFont is a family with both Han and Latin letters.
-func cjkFont() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "PingFang SC"
-	case "windows":
-		return "Microsoft YaHei"
-	}
-	return "Noto Sans CJK SC"
-}
-
 // slack is how much a pixel of text at the same place may differ: the GPU
 // draws a text at the nearest eighth of a pixel, each piece at its own.
 const slack = 80
@@ -54,6 +43,26 @@ func differ(a, b *image.RGBA) (most, count int) {
 	return most, count
 }
 
+// differNearby is differ for images whose pixels may have moved by one.
+func differNearby(a, b *image.RGBA) (most, count int) {
+	for y := range a.Rect.Dy() {
+		for x := range a.Rect.Dx() {
+			c, least := b.RGBAAt(x, y), 255
+			for dy := -1; dy <= 1; dy++ {
+				for dx := -1; dx <= 1; dx++ {
+					o := a.RGBAAt(x+dx, y+dy)
+					least = min(least, max(abs(int(c.R)-int(o.R)), abs(int(c.G)-int(o.G)), abs(int(c.B)-int(o.B)), abs(int(c.A)-int(o.A))))
+				}
+			}
+			most = max(most, least)
+			if least > slack {
+				count++
+			}
+		}
+	}
+	return most, count
+}
+
 func still(t testing.TB, comp Composition, index int) *image.RGBA {
 	t.Helper()
 	img, err := Still(comp, index, Options{})
@@ -65,27 +74,36 @@ func still(t testing.TB, comp Composition, index int) *image.RGBA {
 
 func TestTextPiecesAtRest(t *testing.T) {
 	needRenderer(t)
-	cjk := cjkFont()
-	for _, c := range []struct{ name, family, text string }{
-		{"kerning", "", "AVATAR To. Wave, Type"},
-		{"ligatures", "", "office affluent flow"},
-		{"title", "", "Animate every title by line, word and char"},
-		{"marks", "", "Crème e\u0301te\u0301 q\u0303a"},
-		{"chinese", "", "你好，世界。逐字动画！"},
-		{"chinese quotes", cjk, "你好，世界。“逐字”动画！"},
-		{"chinese and latin", cjk, "用 Go 写视频, Hi"},
-		{"japanese", cjk, "カメラで「撮影」、ちょっと。"},
-		{"emoji", "", "Go 👨‍👩‍👧‍👦 🇨🇳🇯🇵 👍🏽 1️⃣ ok"},
-		{"arabic", "", "مرحبا بالعالم الجميل"},
-		{"hebrew and latin", "", "Hello שלום world"},
-		{"bidi", "", "Hello שלום! مرحبا (abc)"},
-		{"devanagari", "", "नमस्ते दुनिया क्षत्रिय"},
-		{"thai", "", "สวัสดีชาวโลก กำลัง"},
+	for _, c := range []struct{ name, text string }{
+		{"kerning", "AVATAR To. Wave, Type"},
+		{"ligatures", "office affluent flow"},
+		{"title", "Animate every title by line, word and char"},
+		{"marks", "Crème e\u0301te\u0301 q\u0303a"},
+		{"chinese", "你好，世界。逐字动画！"},
+		{"chinese quotes", "你好，世界。“逐字”动画！"},
+		{"chinese and latin", "用 Go 写视频, Hi"},
+		{"latin first", "NSGo 舞台，Go 写"},
+		{"chinese first", "中文 Hxg 混排 AVATAR"},
+		{"japanese", "カメラで「撮影」、ちょっと。"},
+		{"emoji", "Go 👨‍👩‍👧‍👦 🇨🇳🇯🇵 👍🏽 1️⃣ ok"},
+		{"arabic", "مرحبا بالعالم الجميل"},
+		{"hebrew and latin", "Hello שלום world"},
+		{"bidi", "Hello שלום! مرحبا (abc)"},
+		{"devanagari", "नमस्ते दुनिया क्षत्रिय"},
+		{"thai", "สวัสดีชาวโลก กำลัง"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			differ := differ
+			switch {
+			case c.name == "emoji" && runtime.GOOS == "windows":
+				t.Skip("NSGo snaps the letters of a text with an emoji to half pixels (nsgo-dev/nsgo#6230)")
+			case c.name == "emoji" && runtime.GOOS == "darwin":
+				// Core Graphics places an emoji at quarters of a pixel.
+				differ = differNearby
+			}
 			for _, font := range []core.Font{
-				{Family: c.family, Size: 32},
-				{Family: c.family, Size: 27, Weight: core.FontWeightBold, Italic: true},
+				{Size: 32},
+				{Size: 27, Weight: core.FontWeightBold, Italic: true},
 			} {
 				want := still(t, textComp(func(d *core.Drawing, _ Frame) { d.FillText(c.text, 20.3, 60, font) }), 0)
 				if ink(want).Empty() {
@@ -195,7 +213,7 @@ func TestTextPiecePlaces(t *testing.T) {
 
 func TestTextPieceSpace(t *testing.T) {
 	needRenderer(t)
-	font := core.Font{Size: 24, Family: cjkFont()}
+	font := core.Font{Size: 24}
 	draw := func(align core.TextAlign, by TextUnit, text string, space float32) image.Rectangle {
 		return ink(still(t, textComp(func(d *core.Drawing, _ Frame) {
 			d.SetTextAlign(align)

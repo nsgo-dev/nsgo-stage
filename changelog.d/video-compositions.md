@@ -1,6 +1,6 @@
 ### Added
 
-- Add `motion.Composition`, rendered without a window or gradient banding to images, GIFs or a preview. (#1, #2, #20, #63 by @oneo-me)
+- Add `motion.Composition`, rendered without a window, or bands in gradients and shadows, to images, GIFs or a preview. (#1, #2, #20, #63, #72 by @oneo-me)
 - Add `motion.Video` to write MP4, MOV and WebM files with an `audio.Sound` as their sound track. (#1, #2, #25 by @oneo-me)
 - Add `motion.Series` to join scenes with fade, slide, wipe, zoom, clock wipe or custom transitions. (#15 by @oneo-me)
 - Add `motion.OpenClip` and `Frame.Clip` to show video files in a composition. (#12 by @oneo-me)
@@ -9,7 +9,7 @@
 - Lay out text in registered fonts with the platform's engine, animated by character, word or line. (#13, #23, #62 by @oneo-me)
 - Add `motion.MotionBlur` and `motion.ProgressBar`. (#1, #2, #18, #28 by @oneo-me)
 - Add `Frame.Picture` to composite unchanging drawings, canvas shaders included, on the GPU. (#30, #45, #49 by @oneo-me)
-- Rasterize frames in parallel, so renders run many times faster. (#24, #29, #40 by @oneo-me)
+- Render frames in parallel, composited on the GPU where there is one, so renders run many times faster. (#24, #29, #40, #72 by @oneo-me)
 - Add backdrop blur, Liquid Glass and 3D transforms to frames. (#38 by @oneo-me)
 - Add `Frame.Layer` to blur, filter, light, mask or blend a group of drawings as one. (#68 by @oneo-me)
 - Add `motion.Grade` to grade a layer, a scene or a film, with `.cube` LUTs, a vignette and film grain. (#69 by @oneo-me)

@@ -50,7 +50,7 @@ const keepSurface = 8
 func (c *compositor) shrink() {
 	for size, free := range c.free {
 		c.free[size] = slices.DeleteFunc(free, func(s *surface) bool {
-			if c.frame-s.used <= keepSurface {
+			if c.frame-s.used <= min(keepSurface, c.keep) {
 				return false
 			}
 			c.unbind(s.rt.Color)

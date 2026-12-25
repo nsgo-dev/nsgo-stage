@@ -90,14 +90,14 @@ img := f.Picture(w, h, func(d *core.Drawing) {
 d.DrawImage(img, x, y)
 ```
 
-- Pictures are keyed by the recorded drawing ops, rasterized once per worker, and composited on the GPU when placed with transform, alpha, and tint alone.
+- Pictures are keyed by the recorded drawing ops, rasterized once, and composited on the GPU when placed with transform, alpha, and tint alone.
 - A picture fades as one layer (alpha multiplies its pixels), preventing a translucent card from revealing its own drop shadow.
 - Leave margin around shadowed shapes inside the `w × h` picture box so shadows are not clipped.
 - A picture drawn inside a clip or outer shadow falls back to CPU rasterization with its surroundings.
 
 ## Backdrop Blur, Liquid Glass, and 3D Transforms
 
-Composited on the GPU in draw order (falling back to `gpu.SoftwareRenderer` when no hardware GPU is available); all follow `d`'s current transform, alpha, transitions and `MotionBlur`:
+Composited on the GPU in draw order (falling back to `gpu.SoftwareRenderer` without a hardware GPU or memory on it); all follow `d`'s current transform, alpha, transitions and `MotionBlur`:
 
 ```go
 // Frosted backdrop blur (Gaussian sigma in points, rounded corners, optional color filters & tint)
@@ -261,7 +261,7 @@ title.Fill(d, x, y, func(p motion.TextPiece, s *motion.PieceStyle) {
 - The style function gets `p` (`Text`, `Index`, `Word`, `Line`, `X`, `Y`, `Width`, `Ascent`, `Descent`) and sets only what moves: `X`, `Y`, `Scale`, `Rotate`, `OriginX`, `OriginY`, `Alpha`, `Color`, `Space`, `Mask`. Untouched, the text looks as `FillText` draws it.
 - Letter spacing: the same `s.Space` for every character. Reveal: `s.Mask = p.Row()` for vertical moves, `p.Bounds()` for sideways ones.
 - Total stagger is `gap * float64(title.Len()-1)` frames; leave time for the last piece to settle.
-- Arabic, Hebrew, Devanagari and other joined scripts split into words. Use `motion.ByWord` for connected script fonts. On Linux, set one family for mixed Chinese and Latin text (`Noto Sans CJK SC`), or pieces may sit off the baseline.
+- Arabic, Hebrew, Devanagari and other joined scripts split into words. Use `motion.ByWord` for connected script fonts.
 - Scaling or rotating each character differently renders several times slower than moving and fading; prefer words for those, or fewer motion blur samples.
 
 ## Video Clips (`Clip`)
