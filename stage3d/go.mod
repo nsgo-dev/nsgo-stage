@@ -5,7 +5,9 @@ go 1.27.5
 require (
 	github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225195252-6051224b999e
-	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
+	// The replaces below do not reach other modules: raise this once stage3d
+	// needs something newer of motion.
+	github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20261225223531-fad460721b32
 )
 
 require (
@@ -22,7 +24,7 @@ require (
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261225191041-f0101343a3bf // indirect
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261225141412-4f6b20dd6638 // indirect
-	github.com/nsgo-dev/nsgo-stage/audio v0.0.0 // indirect
+	github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261225223531-fad460721b32 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/udhos/gwob v1.1.0 // indirect
 	github.com/zalando/go-keyring v0.2.9 // indirect
