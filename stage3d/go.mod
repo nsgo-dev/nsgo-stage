@@ -22,7 +22,7 @@ require (
 	github.com/mewkiz/flac v1.0.14 // indirect
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261225191041-f0101343a3bf // indirect
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261226075611-3c410ceb0bf3 // indirect
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261225141412-4f6b20dd6638 // indirect
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261225223531-fad460721b32 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
