@@ -14,7 +14,7 @@ go get github.com/nsgo-dev/nsgo-stage/stage3d@main # optional: headless 3D via K
 
 ## Check platform and FFmpeg requirements
 
-Video rasterization uses NSGo's windowless canvas player on macOS, Windows, and Linux with desktop graphics libraries. Frames composite on the GPU, or in software where there is none or its memory is full, which can take seconds a frame. FFmpeg shared libraries are loaded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media) only for video and compressed audio:
+Video rasterization uses NSGo's windowless canvas player on macOS, Windows, and Linux with desktop graphics libraries. Frames composite on the GPU, or in software where there is none or its memory is full, which can take seconds a frame; `motion.ProgressBar` and `motion.Progress.Software` count those frames. FFmpeg shared libraries are loaded through [nsgo-media](https://github.com/nsgo-dev/nsgo-media) only for video and compressed audio:
 
 | Output or input | Requires FFmpeg |
 | --- | --- |

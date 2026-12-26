@@ -14,7 +14,7 @@ go get github.com/nsgo-dev/nsgo-stage/stage3d@main # 可选：通过 Kiln 无窗
 
 ## 检查平台与 FFmpeg 要求
 
-视频光栅化使用 NSGo 的无窗口画布播放器，支持具备桌面图形库的 macOS、Windows 和 Linux。帧在 GPU 上合成；没有 GPU 或显存不足时改用软件合成，每帧可能需要数秒。仅在视频与压缩音频场景下通过 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 加载 FFmpeg 动态库：
+视频光栅化使用 NSGo 的无窗口画布播放器，支持具备桌面图形库的 macOS、Windows 和 Linux。帧在 GPU 上合成；没有 GPU 或显存不足时改用软件合成，每帧可能需要数秒；`motion.ProgressBar` 和 `motion.Progress.Software` 会统计这些帧。仅在视频与压缩音频场景下通过 [nsgo-media](https://github.com/nsgo-dev/nsgo-media) 加载 FFmpeg 动态库：
 
 | 输出或输入 | 是否需要 FFmpeg |
 | --- | --- |

@@ -19,8 +19,8 @@ const (
 )
 
 // ProgressBar returns a Progress callback that draws a bar on w: the
-// frames written, the time spent and the time the rest is estimated to
-// take. On a terminal it replaces one line; on a log, such as nsgo dev's
+// frames written, the time spent, the time the rest is estimated to take and,
+// when there are any, how many frames were drawn without the GPU. On a terminal it replaces one line; on a log, such as nsgo dev's
 // console or a CI job, it prints a line at most every 100ms, since only
 // complete lines show there. It ends the last line when the render
 // completes; print a newline before an error reported after one.
@@ -73,6 +73,9 @@ func progressLine(p Progress) string {
 		bar, percent, p.Done, p.Total, clock(p.Elapsed))
 	if p.Elapsed >= estimateAfter || p.Done >= p.Total {
 		line += fmt.Sprintf("  %7s left", clock(p.Remaining))
+	}
+	if p.Software > 0 {
+		line += fmt.Sprintf("  %d without GPU", p.Software)
 	}
 	return line
 }

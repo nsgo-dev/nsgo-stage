@@ -189,6 +189,49 @@ func TestNoDevice(t *testing.T) {
 	}
 }
 
+// TestProgressCountsSoftware checks that a render tells how many of its frames
+// the CPU drew.
+func TestProgressCountsSoftware(t *testing.T) {
+	const frames = retry + 4
+	memory := gpu.Error{Code: gpu.ErrOutOfMemory}
+	for _, test := range []struct {
+		name string
+		comp Composition
+		fail func(device, wait int) error
+		// from and to are the frames the CPU draws.
+		from, to int
+	}{
+		{"on the GPU", movingLayer(frames), nil, 0, 0},
+		{"no memory", movingLayer(frames), func(int, int) error { return memory }, 0, frames},
+		{"no memory without effects", opsComp(frames), func(int, int) error { return memory }, 0, frames},
+		{"memory after a while", movingLayer(frames), func(device, _ int) error {
+			if device == 0 {
+				return memory
+			}
+			return nil
+		}, 0, retry},
+		{"memory gone at the end", movingLayer(frames), func(device, wait int) error {
+			// A device waits once when it is made.
+			if device > 0 || wait > 5 {
+				return memory
+			}
+			return nil
+		}, 5, frames},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			(&fakeGPU{fail: test.fail}).use(t)
+			err := Frames(context.Background(), test.comp, Options{Workers: 1, Progress: func(p Progress) {
+				if want := max(min(p.Done, test.to)-test.from, 0); p.Software != want {
+					t.Errorf("%d of the first %d frames in software, want %d", p.Software, p.Done, want)
+				}
+			}}, func(int, *image.RGBA) error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // TestDeviceFault checks that a fault other than a lost device fails the
 // render rather than hiding in software.
 func TestDeviceFault(t *testing.T) {
