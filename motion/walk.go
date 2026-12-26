@@ -103,13 +103,13 @@ func (at placement) on(op core.DrawOp, dx, dy float32) core.DrawOp {
 // shadowAt returns op, which sets a shadow, k times as large.
 func shadowAt(op core.DrawOp, k float64) core.DrawOp {
 	if k != 1 {
-		op.X, op.Y, op.R = float32(float64(op.X)*k), float32(float64(op.Y)*k), float32(float64(op.R)*k)
+		op.X, op.Y, op.X1 = float32(float64(op.X)*k), float32(float64(op.Y)*k), float32(float64(op.X1)*k)
 	}
 	return op
 }
 
-// apply takes the state op leaves; an op that paints leaves it alone.
-func (w *opWalker) apply(op core.DrawOp) {
+// apply takes the state op of d leaves; an op that paints leaves it alone.
+func (w *opWalker) apply(d *core.Drawing, op core.DrawOp) {
 	k, st, tp := op.Kind, &w.st, &w.path
 	if k.BuildsPath() {
 		w.box = w.box.trace(st.m, op)
@@ -124,8 +124,8 @@ func (w *opWalker) apply(op core.DrawOp) {
 		case core.DrawCubicTo:
 			tp.cubicTo(float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y), tol)
 		case core.DrawArc:
-			r := float64(op.R)
-			tp.arc(float64(op.X), float64(op.Y), r, float64(op.A0), float64(op.A1), op.CCW, tol)
+			r := float64(op.R())
+			tp.arc(float64(op.X), float64(op.Y), r, float64(op.A0()), float64(op.A1()), op.CCW(), tol)
 		case core.DrawClosePath:
 			tp.closePath()
 		case core.DrawRect:
@@ -145,10 +145,10 @@ func (w *opWalker) apply(op core.DrawOp) {
 		case core.DrawRoundRect:
 			if tp.kind == pathEmpty {
 				tp.kind = pathRoundRect
-				tp.x, tp.y, tp.w, tp.h, tp.r = float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R)
+				tp.x, tp.y, tp.w, tp.h, tp.r = float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R())
 			} else if tp.kind != pathComplex {
 				tp.ensurePoly(tol)
-				pts := flattenRoundRect(float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R), tol)
+				pts := flattenRoundRect(float64(op.X), float64(op.Y), float64(op.W), float64(op.H), float64(op.R()), tol)
 				if len(pts) > 0 {
 					tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
 					tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
@@ -157,10 +157,10 @@ func (w *opWalker) apply(op core.DrawOp) {
 		case core.DrawEllipse:
 			if tp.kind == pathEmpty {
 				tp.kind = pathEllipse
-				tp.x, tp.y, tp.rx, tp.ry = float64(op.X), float64(op.Y), float64(op.R), float64(op.RY)
+				tp.x, tp.y, tp.rx, tp.ry = float64(op.X), float64(op.Y), float64(op.R()), float64(op.RY())
 			} else if tp.kind != pathComplex {
 				tp.ensurePoly(tol)
-				pts := flattenEllipse(float64(op.X), float64(op.Y), float64(op.R), float64(op.RY), tol)
+				pts := flattenEllipse(float64(op.X), float64(op.Y), float64(op.R()), float64(op.RY()), tol)
 				if len(pts) > 0 {
 					tp.subs = append(tp.subs, pathSub{pts: pts, closed: true})
 					tp.curX, tp.curY, tp.hasCur = pts[0][0], pts[0][1], true
@@ -185,7 +185,7 @@ func (w *opWalker) apply(op core.DrawOp) {
 			st.m = w.canvas.mul(st.m)
 		}
 	case core.DrawAlpha:
-		st.alpha = op.A
+		st.alpha = op.A()
 	case core.DrawClip:
 		st.clipBounds = st.clipBounds.intersect(w.box)
 		if !st.clippedComplex && tp.kind == pathRect && axisAlignedTransform(st.m) {
@@ -201,28 +201,28 @@ func (w *opWalker) apply(op core.DrawOp) {
 	case core.DrawShadow:
 		st.shadow = shadowAt(op, st.seen)
 	case core.DrawComposite:
-		st.composite = op.Composite
+		st.composite = op.Composite()
 	case core.DrawLineWidth:
 		st.lineWidth = float64(op.W)
 	case core.DrawLineCap:
-		st.lineCap = op.Cap
+		st.lineCap = op.Cap()
 	case core.DrawLineJoin:
-		st.lineJoin = op.Join
+		st.lineJoin = op.Join()
 	case core.DrawMiterLimit:
 		st.miterLimit = float64(op.W)
 	case core.DrawFillColor:
 		st.fillColor = op.Color
 		st.fillGrad = nil
 	case core.DrawFillGradient:
-		st.fillGrad = op.Gradient
+		st.fillGrad = d.OpGradient(&op)
 	case core.DrawStrokeColor:
 		st.strokeColor = op.Color
 		st.strokeGrad = nil
 	case core.DrawStrokeGradient:
-		st.strokeGrad = op.Gradient
+		st.strokeGrad = d.OpGradient(&op)
 	case core.DrawLineDash:
-		if op.Dash != nil && len(*op.Dash) > 0 {
-			st.dash = *op.Dash
+		if dash := d.OpDash(&op); dash != nil && len(*dash) > 0 {
+			st.dash = *dash
 		} else {
 			st.dash = nil
 		}
@@ -239,7 +239,7 @@ func (m matrix) play(op core.DrawOp) matrix {
 	case core.DrawScale:
 		return m.mul(matrix{float64(op.X), 0, 0, float64(op.Y), 0, 0})
 	case core.DrawRotate:
-		s, c := math.Sincos(float64(op.A))
+		s, c := math.Sincos(float64(op.A()))
 		return m.mul(matrix{c, s, -s, c, 0, 0})
 	case core.DrawTransform:
 		return m.mul(matrix{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), float64(op.X), float64(op.Y)})
@@ -260,12 +260,12 @@ func (b box) trace(m matrix, op core.DrawOp) box {
 		return b.add(m.apply(float64(op.X1), float64(op.Y1))).add(m.apply(float64(op.X2), float64(op.Y2))).
 			add(m.apply(float64(op.X), float64(op.Y)))
 	case core.DrawArc:
-		r := float64(op.R)
+		r := float64(op.R())
 		return b.union(rect(m, float64(op.X)-r, float64(op.Y)-r, 2*r, 2*r))
 	case core.DrawRect, core.DrawRoundRect:
 		return b.union(rect(m, float64(op.X), float64(op.Y), float64(op.W), float64(op.H)))
 	case core.DrawEllipse:
-		return b.union(rect(m, float64(op.X-op.R), float64(op.Y-op.RY), 2*float64(op.R), 2*float64(op.RY)))
+		return b.union(rect(m, float64(op.X-op.R()), float64(op.Y-op.RY()), 2*float64(op.R()), 2*float64(op.RY())))
 	}
 	return b
 }
@@ -316,6 +316,8 @@ func (p projection) rect(x, y, w, h float64) (box, bool) {
 // textRun is a text a frame draws and where it lands.
 type textRun struct {
 	op        core.DrawOp
+	text      string
+	font      core.Font
 	lineWidth float64
 	// x, y is where its baseline starts, w its width, ascent and descent
 	// its line's reach from the baseline, in points that to maps to the
@@ -366,7 +368,7 @@ func (t *textWalk) drawing(d *core.Drawing, to projection, clip box, alpha float
 	}
 	w := newOpWalker(1, everything)
 	for i, op := range d.Ops {
-		w.apply(op)
+		w.apply(d, op)
 		k := op.Kind
 		if k != core.DrawFillText && k != core.DrawStrokeText && k != core.DrawImage {
 			continue
@@ -389,7 +391,7 @@ func (t *textWalk) drawing(d *core.Drawing, to projection, clip box, alpha float
 			t.text(d, op, st, at, within, a, joins)
 			continue
 		}
-		if op.Tinted {
+		if op.Tinted() {
 			a *= float64(op.Color&0xff) / 255
 		}
 		if p := pictureOf(d, op, t.pics); p != nil {
@@ -465,12 +467,13 @@ func (t *textWalk) text(d *core.Drawing, op core.DrawOp, st *drawState, to proje
 	if plain {
 		alpha *= float64(color&0xff) / 255
 	}
-	if op.Font.Size <= 0 {
+	text, font := d.OpText(&op), d.OpFont(&op)
+	if font.Size <= 0 {
 		return
 	}
-	m := d.TextMetrics(op.Text, op.Font)
+	m := d.TextMetrics(text, font)
 	r := textRun{
-		op: op, lineWidth: st.lineWidth, to: to, clip: clip, alpha: alpha, joining: joining,
+		op: op, text: text, font: font, lineWidth: st.lineWidth, to: to, clip: clip, alpha: alpha, joining: joining,
 		x: float64(op.X + op.X1), y: float64(op.Y + op.Y1),
 		w: float64(m.Width), ascent: float64(m.Ascent), descent: float64(m.Descent),
 	}
@@ -480,7 +483,7 @@ func (t *textWalk) text(d *core.Drawing, op core.DrawOp, st *drawState, to proje
 	}
 	// The font size where the line's middle lands.
 	x0, y0, ok0 := to.apply(r.x+r.w/2, r.y)
-	x1, y1, ok1 := to.apply(r.x+r.w/2, r.y-float64(op.Font.Size))
+	x1, y1, ok1 := to.apply(r.x+r.w/2, r.y-float64(font.Size))
 	if r.em = math.Hypot(x1-x0, y1-y0); !ok0 || !ok1 || !(r.em > 0) {
 		return
 	}

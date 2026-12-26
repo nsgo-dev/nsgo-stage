@@ -358,13 +358,13 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 	for i := range d.Ops {
 		op := &d.Ops[i]
 		// Pack small enum/bool fields into two uint64s.
-		p0 := uint64(op.Kind) | uint64(op.Cap)<<8 | uint64(op.Join)<<16 |
-			uint64(op.Composite)<<24 | uint64(op.Sampling)<<32 |
-			uint64(op.TextAlign)<<40 | uint64(op.TextBaseline)<<48 |
-			uint64(op.TextRendering)<<56
-		p1 := uint64(op.Color) | uint64(boolInt(op.CCW))<<32 |
-			uint64(boolInt(op.EvenOdd))<<33 | uint64(boolInt(op.Tinted))<<34 |
-			uint64(op.ColorSpace)<<35
+		p0 := uint64(op.Kind) | uint64(op.Cap())<<8 | uint64(op.Join())<<16 |
+			uint64(op.Composite())<<24 | uint64(op.Sampling())<<32 |
+			uint64(op.TextAlign())<<40 | uint64(op.TextBaseline())<<48 |
+			uint64(op.TextRendering())<<56
+		p1 := uint64(op.Color) | uint64(boolInt(op.CCW()))<<32 |
+			uint64(boolInt(op.EvenOdd()))<<33 | uint64(boolInt(op.Tinted()))<<34 |
+			uint64(op.ColorSpace())<<35
 		hb.u64(p0)
 		hb.u64(p1)
 		hb.f32(op.X)
@@ -375,16 +375,11 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 		hb.f32(op.Y2)
 		hb.f32(op.W)
 		hb.f32(op.H)
-		hb.f32(op.R)
-		hb.f32(op.A)
-		hb.f32(op.A0)
-		hb.f32(op.A1)
-		hb.f32(op.RY)
 		if op.Kind == core.DrawFillText || op.Kind == core.DrawStrokeText {
-			hb.str(op.Text)
-			hashFontBuf(&hb, op.Font)
+			hb.str(d.OpText(op))
+			hashFontBuf(&hb, d.OpFont(op))
 		}
-		if g := op.Gradient; g != nil {
+		if g := d.OpGradient(op); g != nil {
 			hb.u32(1 | uint32(boolInt(g.Radial))<<1 | uint32(boolInt(g.Conic))<<2 | uint32(g.Spread)<<8)
 			hb.u32(uint32(len(g.Stops)))
 			hb.f32(g.X1)
@@ -402,21 +397,21 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 				hb.u32(uint32(s.Color))
 			}
 		}
-		if op.Dash != nil {
-			hb.u32(uint32(len(*op.Dash)))
-			for _, v := range *op.Dash {
+		if dash := d.OpDash(op); dash != nil {
+			hb.u32(uint32(len(*dash)))
+			for _, v := range *dash {
 				hb.f32(v)
 			}
 		}
-		if op.ImageIndex > 0 && int(op.ImageIndex) <= len(d.Images) {
-			img := d.Images[op.ImageIndex-1]
+		if n := d.OpImageIndex(op); n > 0 && int(n) <= len(d.Images) {
+			img := d.Images[n-1]
 			hb.str(img.Key())
 			hb.f32(float32(img.Size.Width))
 			hb.f32(float32(img.Size.Height))
 		}
-		if op.VertexLen > 0 {
-			hb.u32(uint32(op.VertexLen))
-			for _, v := range d.Vertices[op.VertexStart : op.VertexStart+op.VertexLen] {
+		if vertices := d.MeshVertices(op); len(vertices) > 0 {
+			hb.u32(uint32(len(vertices)))
+			for _, v := range vertices {
 				hb.f32(float32(v.Position.X))
 				hb.f32(float32(v.Position.Y))
 				hb.f32(float32(v.TexCoord.X))
@@ -424,8 +419,8 @@ func hashDrawing(h *maphash.Hash, d *core.Drawing) {
 				hb.u32(uint32(v.Color))
 			}
 		}
-		if op.SpriteLen > 0 {
-			for _, s := range d.Sprites[op.SpriteStart : op.SpriteStart+op.SpriteLen] {
+		if sprites := d.AtlasSprites(op); len(sprites) > 0 {
+			for _, s := range sprites {
 				hb.f32(float32(s.Rect.Origin.X))
 				hb.f32(float32(s.Rect.Origin.Y))
 				hb.f32(float32(s.Rect.Size.Width))

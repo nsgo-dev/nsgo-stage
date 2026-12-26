@@ -61,15 +61,15 @@ func paintSoft(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale 
 				st, stack = stack[n-1], stack[:n-1]
 			}
 		case core.DrawAlpha:
-			st.alpha = op.A
+			st.alpha = op.A()
 		case core.DrawShadow:
 			st.shadow = op
 		case core.DrawComposite:
-			st.composite = op.Composite
+			st.composite = op.Composite()
 		case core.DrawFillColor:
 			st.fillGrad = nil
 		case core.DrawFillGradient:
-			st.fillGrad = op.Gradient
+			st.fillGrad = d.OpGradient(&op)
 		case core.DrawClip:
 			st.clipRect = pathBox()
 		case core.DrawFill:
@@ -79,7 +79,7 @@ func paintSoft(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale 
 			}
 		case core.DrawImage:
 			p := pictureOf(d, op, pics)
-			if !plain || p == nil || !p.soft || op.X2 != 0 || op.Y2 != 0 || op.Sampling == core.ImageSamplingNearest {
+			if !plain || p == nil || !p.soft || op.X2 != 0 || op.Y2 != 0 || op.Sampling() == core.ImageSamplingNearest {
 				break
 			}
 			var err error
@@ -99,21 +99,24 @@ func paintSoft(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale 
 		img := ditherPixels(r, at.Add(r.Min), paint)
 		w, h := float32(float64(r.Dx())/scale), float32(float64(r.Dy())/scale)
 		// NSGo plays images only once a program draws one through DrawImage or
-		// its kin, so one records the op.
+		// its kin, so one records the op, after the images of out to give it their next index.
 		drawn := newDrawing()
+		drawn.Images = out.Images
 		drawn.SetImageSmoothing(false).DrawImageIn(
 			core.ImageSource{Pixels: img, Size: core.Size{Width: core.Points(w), Height: core.Points(h)}},
 			float32(float64(r.Min.X)/scale), float32(float64(r.Min.Y)/scale), w, h)
 		draw := drawn.Ops[len(drawn.Ops)-1]
-		out.Images = append(out.Images, drawn.Images[draw.ImageIndex-1])
-		draw.ImageIndex = int32(len(out.Images))
+		out.Images = drawn.Images
 		out.Ops = append(out.Ops, core.DrawOp{Kind: core.DrawSave})
 		if op.Kind == core.DrawFill {
-			out.Ops = append(out.Ops, core.DrawOp{Kind: core.DrawClip, EvenOdd: op.EvenOdd})
+			// A fill and a clip keep their rule alike.
+			clip := op
+			clip.Kind = core.DrawClip
+			out.Ops = append(out.Ops, clip)
 		}
 		out.Ops = append(out.Ops,
 			core.DrawOp{Kind: core.DrawSetTransform, X1: 1, Y2: 1},
-			core.DrawOp{Kind: core.DrawAlpha, A: 1},
+			core.DrawOp{Kind: core.DrawAlpha, X1: 1},
 			draw,
 			core.DrawOp{Kind: core.DrawRestore})
 	}
@@ -148,7 +151,7 @@ func onlyGradient(d *core.Drawing, size core.Size) *core.CanvasGradient {
 		case core.DrawFillColor:
 			g = nil
 		case core.DrawFillGradient:
-			g = op.Gradient
+			g = d.OpGradient(&op)
 		case core.DrawBeginPath:
 			rects = 0
 		case core.DrawRect:

@@ -226,11 +226,11 @@ func oneOfEach(runs []textRun) []textRun {
 	}
 next:
 	for _, r := range runs {
-		if r.alpha < 0.03 || !strings.ContainsFunc(r.op.Text, readable) || r.box.intersect(r.clip).empty() {
+		if r.alpha < 0.03 || !strings.ContainsFunc(r.text, readable) || r.box.intersect(r.clip).empty() {
 			continue
 		}
 		for i, o := range out {
-			if o.op.Text != r.op.Text || o.joining != r.joining || !o.box.near(r.box) {
+			if o.text != r.text || o.joining != r.joining || !o.box.near(r.box) {
 				continue
 			}
 			// The later is on top, but an outline is not what is read.
@@ -297,7 +297,7 @@ func (c *checker) match(open []*track, runs []textRun, sample int) (started []*t
 	keys := make([]string, len(runs))
 	taken := make([]bool, len(runs))
 	for i, r := range runs {
-		keys[i] = sameText(r.op.Text)
+		keys[i] = sameText(r.text)
 	}
 	// pass takes the closest pairs that fit first.
 	pass := func(fits func(t *track, i int) bool) {
@@ -325,15 +325,15 @@ func (c *checker) match(open []*track, runs []textRun, sample int) (started []*t
 			taken[p.i] = true
 			p.t.seen = append(p.t.seen, sighting{sample: sample, run: runs[p.i]})
 			p.t.key = keys[p.i]
-			if text := runs[p.i].op.Text; len(text) >= len(p.t.text) {
+			if text := runs[p.i].text; len(text) >= len(p.t.text) {
 				p.t.text = text
 			}
 		}
 	}
-	pass(func(t *track, i int) bool { return t.last().run.op.Text == runs[i].op.Text })
+	pass(func(t *track, i int) bool { return t.last().run.text == runs[i].text })
 	// A number counting, and text typed on or erased, change in place.
 	pass(func(t *track, i int) bool {
-		a, b := t.last().run.op.Text, runs[i].op.Text
+		a, b := t.last().run.text, runs[i].text
 		if len(a) > len(b) {
 			a, b = b, a
 		}
@@ -342,7 +342,7 @@ func (c *checker) match(open []*track, runs []textRun, sample int) (started []*t
 	})
 	for i, r := range runs {
 		if !taken[i] {
-			t := &track{text: r.op.Text, key: keys[i], seen: []sighting{{sample: sample, run: r}}}
+			t := &track{text: r.text, key: keys[i], seen: []sighting{{sample: sample, run: r}}}
 			started = append(started, t)
 		}
 	}
@@ -625,7 +625,7 @@ func beside(a, b textRun) bool {
 
 // under reports whether b is the line after a in a paragraph.
 func under(a, b textRun) bool {
-	f, g := a.op.Font, b.op.Font
+	f, g := a.font, b.font
 	if f.Family != g.Family || f.Weight != g.Weight || math.Abs(a.em-b.em) > 0.02*a.em {
 		return false
 	}

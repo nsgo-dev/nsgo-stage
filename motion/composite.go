@@ -380,7 +380,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 	}
 	for i, op := range d.Ops {
 		k := op.Kind
-		w.apply(op)
+		w.apply(d, op)
 		if !k.Paints() || i < skip {
 			continue
 		}
@@ -451,7 +451,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 						tmp.ensurePoly(0.25 / max(st.m.norm()*scale, 1e-3))
 						subs = tmp.subs
 					}
-					if !stroke && !op.EvenOdd {
+					if !stroke && !op.EvenOdd() {
 						if !paint.isGeneral {
 							var base []float32
 							merge := len(cur.ops) == 0 && len(steps) > 0 && steps[len(steps)-1].kind == stepPoly2D &&
@@ -576,8 +576,8 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 				segs = append(segs, nil)
 				continue
 			}
-			if op.ImageIndex > 0 && int(op.ImageIndex) <= len(d.Images) {
-				src := d.Images[op.ImageIndex-1]
+			if n := d.OpImageIndex(&op); n > 0 && int(n) <= len(d.Images) {
+				src := d.Images[n-1]
 				if src.Pixels != nil && !st.clippedComplex && st.shadow.Color&0xff == 0 &&
 					op.Shader == (core.ShaderPaint{}) && gpuBlendSupported(st.composite) {
 					scRect, hasSc, scOK := st.scissorRect(c.Width, c.Height)
@@ -600,8 +600,8 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 		}
 		if k == core.DrawFillText && !st.clippedComplex && st.shadow.Color&0xff == 0 &&
 			st.fillGrad == nil && op.Shader == (core.ShaderPaint{}) && gpuBlendSupported(st.composite) &&
-			len(op.Font.Axes) == 0 && len(op.Font.Features) == 0 {
-			if op.Text == "" || st.alpha <= 0 || st.fillColor&0xff == 0 {
+			len(d.OpFont(&op).Axes) == 0 && len(d.OpFont(&op).Features) == 0 {
+			if d.OpText(&op) == "" || st.alpha <= 0 || st.fillColor&0xff == 0 {
 				continue
 			}
 			scRect, hasSc, scOK := st.scissorRect(c.Width, c.Height)
@@ -661,16 +661,17 @@ func (c Composition) paintBox(d *core.Drawing, op core.DrawOp, st drawState, pat
 	case core.DrawStroke:
 		b = path.grow(st.lineWidth * max(st.miterLimit, 1) / 2 * st.m.norm())
 	case core.DrawFillText, core.DrawStrokeText:
-		size := float64(op.Font.Size)
-		w := float64(d.MeasureText(op.Text, op.Font))
+		text, font := d.OpText(&op), d.OpFont(&op)
+		size := float64(font.Size)
+		w := float64(d.MeasureText(text, font))
 		b = rect(st.m, float64(op.X+op.X1)-size/2, float64(op.Y+op.Y1)-1.4*size, w+size, 2.2*size)
 		if op.Kind == core.DrawStrokeText {
 			b = b.grow(st.lineWidth * st.m.norm())
 		}
 	case core.DrawImage:
 		w, h := float64(op.W), float64(op.H)
-		if w == 0 && h == 0 && op.ImageIndex > 0 {
-			size := d.Images[op.ImageIndex-1].Size
+		if n := d.OpImageIndex(&op); w == 0 && h == 0 && n > 0 {
+			size := d.Images[n-1].Size
 			w, h = float64(size.Width), float64(size.Height)
 		}
 		if w == 0 && h == 0 {
@@ -683,7 +684,7 @@ func (c Composition) paintBox(d *core.Drawing, op core.DrawOp, st drawState, pat
 	}
 	b = box{b.x0 * scale, b.y0 * scale, b.x1 * scale, b.y1 * scale}
 	if sh := st.shadow; sh.Color&0xff != 0 {
-		reach := (2*float64(sh.R) + math.Abs(float64(sh.X)) + math.Abs(float64(sh.Y))) * scale
+		reach := (2*float64(sh.R()) + math.Abs(float64(sh.X)) + math.Abs(float64(sh.Y))) * scale
 		b = b.grow(reach)
 	}
 	return b.grow(2)
@@ -786,7 +787,7 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 			img:     img,
 			clip:    clip,
 			tint:    tint,
-			nearest: op.Sampling == core.ImageSamplingNearest,
+			nearest: op.Sampling() == core.ImageSamplingNearest,
 			box:     bounds,
 		}
 		if st.placed && !s.nearest {
@@ -862,11 +863,11 @@ func (c Composition) placed(p *picture, op core.DrawOp, st drawState, px matrix)
 	m := px.mul(st.m).mul(place)
 	a := min(max(st.alpha, 0), 1)
 	tint := [4]float32{a, a, a, a}
-	if op.Tinted {
+	if op.Tinted() {
 		r, g, b, ta := float32(op.Color>>24)/255, float32(op.Color>>16&0xff)/255, float32(op.Color>>8&0xff)/255, float32(op.Color&0xff)/255
 		tint = [4]float32{r * ta * a, g * ta * a, b * ta * a, ta * a}
 	}
-	s := step{pic: p, m: m, tint: tint, nearest: op.Sampling == core.ImageSamplingNearest, box: rect(m, 0, 0, 1, 1)}
+	s := step{pic: p, m: m, tint: tint, nearest: op.Sampling() == core.ImageSamplingNearest, box: rect(m, 0, 0, 1, 1)}
 	if st.placed && !s.nearest {
 		s.fine = fineOf(texels(m, [2]float32{0, 0}, [2]float32{1, 1}, p.width+2, p.height+2), float64(p.width+2), float64(p.height+2))
 	}
@@ -920,7 +921,7 @@ func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st dra
 		return step{box: nothing}, true
 	}
 	tint := [4]float32{a, a, a, a}
-	if op.Tinted {
+	if op.Tinted() {
 		r, g, bl, ta := float32(op.Color>>24)/255, float32(op.Color>>16&0xff)/255, float32(op.Color>>8&0xff)/255, float32(op.Color&0xff)/255
 		tint = [4]float32{r * ta * a, g * ta * a, bl * ta * a, ta * a}
 	}
@@ -938,7 +939,7 @@ func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st dra
 		uvMin:   uvMin,
 		uvMax:   uvMax,
 		tint:    tint,
-		nearest: op.Sampling == core.ImageSamplingNearest,
+		nearest: op.Sampling() == core.ImageSamplingNearest,
 		box:     sb,
 	}
 	if st.placed && !s.nearest {
@@ -950,8 +951,9 @@ func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st dra
 // placedText returns a GPU step drawing FillText from a cached GPU glyph-run
 // texture, rasterizing the text once per unique (text, font, color, scale).
 func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, px matrix, scale float64) (step, bool) {
+	text, font := d.OpText(&op), d.OpFont(&op)
 	iso, ok := isotropicScale(st.m)
-	if !ok || op.Font.Size <= 0 {
+	if !ok || font.Size <= 0 {
 		return step{}, false
 	}
 	effScale := iso * scale
@@ -959,8 +961,8 @@ func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, p
 		return step{}, false
 	}
 	upright := math.Abs(st.m[1]) < 1e-6 && math.Abs(st.m[2]) < 1e-6 && st.m[0] > 0 && st.m[3] > 0
-	size := float64(op.Font.Size)
-	tw := float64(d.MeasureText(op.Text, op.Font))
+	size := float64(font.Size)
+	tw := float64(d.MeasureText(text, font))
 	padL, padT := size*0.5, size*1.5
 	boxW, boxH := tw+size+1, 2.3*size+1
 	// A rasterizer puts letters on places of its own, which jump as a text
@@ -1035,23 +1037,23 @@ func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, p
 	req := &gpuTextReq{
 		key: textTexKey{
 			fontGen:       fontGeneration.Load(),
-			text:          op.Text,
-			family:        op.Font.Family,
-			language:      op.Font.Language,
-			size:          op.Font.Size,
-			weight:        op.Font.Weight,
-			italic:        op.Font.Italic,
-			variant:       op.Font.Variant,
+			text:          text,
+			family:        font.Family,
+			language:      font.Language,
+			size:          font.Size,
+			weight:        font.Weight,
+			italic:        font.Italic,
+			variant:       font.Variant,
 			color:         st.fillColor,
-			textRendering: op.TextRendering,
+			textRendering: op.TextRendering(),
 			scaleQ:        int32(math.Round(effScale * 1000)),
 			subXQ:         subXQ,
 			subYQ:         subYQ,
 		},
-		text:          op.Text,
-		font:          op.Font,
+		text:          text,
+		font:          font,
 		color:         st.fillColor,
-		textRendering: op.TextRendering,
+		textRendering: op.TextRendering(),
 		effScale:      effScale,
 		pw:            pw,
 		ph:            ph,
@@ -1131,10 +1133,11 @@ func (c Composition) clearColor() (ops int, color core.Color) {
 
 // pictureOf returns the picture op draws, or nil.
 func pictureOf(d *core.Drawing, op core.DrawOp, pics map[uint64]*picture) *picture {
-	if op.ImageIndex <= 0 || int(op.ImageIndex) > len(d.Images) {
+	n := d.OpImageIndex(&op)
+	if n <= 0 || int(n) > len(d.Images) {
 		return nil
 	}
-	img := d.Images[op.ImageIndex-1]
+	img := d.Images[n-1]
 	if img.URI != pictureURI {
 		return nil
 	}
