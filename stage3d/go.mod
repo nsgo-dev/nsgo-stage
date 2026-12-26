@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226075003-6c911f0404a5
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226110654-718520914196
 	// The replaces below do not reach other modules: raise this once stage3d
 	// needs something newer of motion.
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20261225223531-fad460721b32
