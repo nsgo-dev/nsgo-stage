@@ -52,7 +52,10 @@ func TestProgressBar(t *testing.T) {
 	var buf bytes.Buffer
 	bar := progressBar(&buf, true)
 	bar(Progress{Done: 3, Total: 4, Elapsed: 6 * time.Second, Remaining: 2 * time.Second})
-	bar(Progress{Done: 4, Total: 4, Elapsed: 8 * time.Second})
+	if strings.Contains(buf.String(), "GPU") {
+		t.Errorf("a bar of frames the GPU drew mentions it:\n%s", buf.String())
+	}
+	bar(Progress{Done: 4, Total: 4, Software: 1, Elapsed: 8 * time.Second})
 	out := buf.String()
 	if got := strings.Count(out, "\r"); got != 2 {
 		t.Errorf("lines start with %d carriage returns, want 2", got)
@@ -63,7 +66,7 @@ func TestProgressBar(t *testing.T) {
 	for _, want := range []string{
 		"75% 3/4", "0:06.0 elapsed", "0:02.0 left",
 		strings.Repeat("█", 22) + strings.Repeat("░", 8),
-		"100% 4/4", "0:08.0 elapsed",
+		"100% 4/4", "0:08.0 elapsed", "1 without GPU",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("progress bar lacks %q:\n%s", want, out)

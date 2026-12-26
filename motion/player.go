@@ -133,7 +133,7 @@ func (p *Player) Canvas() core.Canvas {
 				fx2 := newEffects()
 				rec, err := p.comp.drawFrame(p.comp.frame(float64(index)), p.fxPics, fx2)
 				if err == nil {
-					img, err := p.comp.render([]*core.Drawing{rec}, p.fxPics.take(p.draws+1), fx2.take(), p.gpus)
+					img, _, err := p.comp.render([]*core.Drawing{rec}, p.fxPics.take(p.draws+1), fx2.take(), p.gpus)
 					if err == nil && img != nil {
 						p.fxVer++
 						d.DrawImageIn(core.ImageSource{Pixels: img, Version: p.fxVer, Size: comp}, 0, 0, float32(comp.Width), float32(comp.Height))

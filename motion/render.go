@@ -48,6 +48,10 @@ type Options struct {
 type Progress struct {
 	// Frame is the frame just written; Done of Total are written.
 	Frame, Done, Total int
+	// Software is how many of the Done frames were drawn on the CPU, which
+	// can take hundreds of times longer: there is no GPU, or it had no memory
+	// left.
+	Software int
 	// Elapsed is the time since the render began, and Remaining
 	// estimates the rest from the frames rendered so far.
 	Elapsed, Remaining time.Duration
@@ -123,7 +127,9 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 	type result struct {
 		index int
 		img   *image.RGBA
-		err   error
+		// software is whether the CPU drew img.
+		software bool
+		err      error
 	}
 	jobs := make(chan job, limit)
 	results := make(chan result, limit)
@@ -145,16 +151,16 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 					continue
 				default:
 				}
-				img, err := comp.render(j.drawings, j.pics, j.fx, gpus)
-				results <- result{j.index, img, err}
+				img, software, err := comp.render(j.drawings, j.pics, j.fx, gpus)
+				results <- result{j.index, img, software, err}
 			}
 		})
 	}
 	pics := newPictures(comp.scale(), false)
 	fx := newEffects()
 
-	pending := map[int]*image.RGBA{}
-	next, deliver, inflight := 0, 0, 0
+	pending := map[int]result{}
+	next, deliver, inflight, software := 0, 0, 0, 0
 	for deliver < total {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -179,14 +185,17 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 		if r.err != nil {
 			return fmt.Errorf("motion: frame %d: %w", at(r.index), r.err)
 		}
-		pending[r.index] = r.img
-		for img, ok := pending[deliver]; ok; img, ok = pending[deliver] {
+		pending[r.index] = r
+		for r, ok := pending[deliver]; ok; r, ok = pending[deliver] {
 			delete(pending, deliver)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := fn(at(deliver), img); err != nil {
+			if err := fn(at(deliver), r.img); err != nil {
 				return err
+			}
+			if r.software {
+				software++
 			}
 			if opts.Progress != nil {
 				done := deliver + 1
@@ -196,7 +205,7 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 					remaining = time.Duration(float64(time.Since(rendered)) * float64(total-done) / float64(done))
 				}
 				opts.Progress(Progress{
-					Frame: at(deliver), Done: done, Total: total,
+					Frame: at(deliver), Done: done, Total: total, Software: software,
 					Elapsed: elapsed, Remaining: remaining,
 				})
 			}
@@ -283,8 +292,8 @@ func (c Composition) drawBackground(d *core.Drawing) {
 
 // render makes a frame's pixels from its drawings: composited on gpus, or
 // rasterized on the CPU where the render has no GPU and the frame no effects,
-// which only a compositor draws.
-func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpus *devices) (*image.RGBA, error) {
+// which only a compositor draws. software is whether the CPU made them.
+func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpus *devices) (img *image.RGBA, software bool, err error) {
 	drawnPics, drawnFX := false, false
 	for _, d := range drawings {
 		drawnPics = drawnPics || hasPictures(d, pics)
@@ -292,19 +301,21 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 	}
 	if !drawnFX {
 		if !drawnPics && !usingDefaultRasterizer() {
-			return c.rasterize(drawings, pics)
+			img, err := c.rasterize(drawings, pics)
+			return img, true, err
 		}
 		if none, err := gpus.absent(); err != nil {
-			return nil, err
+			return nil, false, err
 		} else if none {
-			return c.rasterize(drawings, pics)
+			img, err := c.rasterize(drawings, pics)
+			return img, true, err
 		}
 	}
 	samples := make([][]step, len(drawings))
 	for i, d := range drawings {
 		steps, err := c.plan(d, pics, fx)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		samples[i] = steps
 	}

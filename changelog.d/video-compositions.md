@@ -7,7 +7,7 @@
 - Add shapes with rounded corners, path morphing, and seeded noise and random numbers. (#16 by @oneo-me)
 - Add captions from SRT, WebVTT or word timings, grouped into pages by count, duration or width. (#19 by @oneo-me)
 - Lay out text in registered fonts with the platform's engine, animated by character, word or line. (#13, #23, #62 by @oneo-me)
-- Add `motion.MotionBlur` and `motion.ProgressBar`. (#1, #2, #18, #28 by @oneo-me)
+- Add `motion.MotionBlur` and `motion.ProgressBar`. (#1, #2, #18, #28, #74 by @oneo-me)
 - Add `Frame.Picture` to composite unchanging drawings, canvas shaders included, on the GPU. (#30, #45, #49 by @oneo-me)
 - Render frames in parallel, composited on the GPU where there is one, so renders run many times faster. (#24, #29, #40, #72 by @oneo-me)
 - Add backdrop blur, Liquid Glass and 3D transforms to frames. (#38 by @oneo-me)

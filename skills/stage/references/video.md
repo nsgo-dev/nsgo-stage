@@ -314,5 +314,5 @@ All file writers write atomically (temporary file renamed on completion).
 - **Animated GIF:** `motion.GIF(ctx, comp, "dist/out.gif", opts)` (`opts.Palette`, `opts.Plays`).
 - **Custom consumer:** `motion.Frames(ctx, comp, opts, func(index int, img *image.RGBA) error { ... })`.
 - **Partial range:** `opts.From`, `opts.To` (exclusive; `0` = end), `opts.Workers` (`0` = CPU count).
-- **Progress bar:** `opts.Progress = motion.ProgressBar(os.Stdout)`.
+- **Progress bar:** `opts.Progress = motion.ProgressBar(os.Stdout)`. It shows `N without GPU` when frames were drawn on the CPU, which is far slower; `Progress.Software` is that count.
 - **Window preview (NSGo app):** `player := motion.NewPlayer(cx, comp)` with `player.Canvas()`, `player.Play()`, `player.Pause()`, `player.Seek(i)`, `player.Frame()`, `player.Playing()`.

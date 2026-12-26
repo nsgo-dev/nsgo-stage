@@ -157,12 +157,12 @@ func (ds *devices) drop(c *compositor) bool {
 }
 
 // composite composites a frame's samples on a device, or in software when none
-// is to be had.
-func (ds *devices) composite(samples [][]step) (*image.RGBA, error) {
+// is to be had, which software reports.
+func (ds *devices) composite(samples [][]step) (img *image.RGBA, software bool, err error) {
 	for !noGPU.Load() {
 		c, err := ds.take()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if c == nil {
 			break
@@ -170,17 +170,18 @@ func (ds *devices) composite(samples [][]step) (*image.RGBA, error) {
 		img, err := c.composite(samples)
 		if err == nil {
 			ds.put(c, true)
-			return img, nil
+			return img, false, nil
 		}
 		others := ds.drop(c)
 		if !gpuLost(err) {
-			return nil, err
+			return nil, false, err
 		}
 		if !others {
 			break
 		}
 	}
-	return ds.compositeSoftware(samples)
+	img, err = ds.compositeSoftware(samples)
+	return img, true, err
 }
 
 func (ds *devices) compositeSoftware(samples [][]step) (*image.RGBA, error) {
