@@ -191,7 +191,7 @@ func (c Composition) lookOf(o LayerOptions, st drawState) layerLook {
 			s[3] *= k.colorMat.m[15]
 		}
 		k.shadow = [4]float32{s[0] * s[3], s[1] * s[3], s[2] * s[3], s[3]}
-		k.shadowBlur = k.blur.add(roundGaussian(float64(sh.R) / 2 * scale))
+		k.shadowBlur = k.blur.add(roundGaussian(float64(sh.R()) / 2 * scale))
 		k.shadowAt = [2]float64{float64(sh.X) * scale, float64(sh.Y) * scale}
 	}
 	if g := o.Glow; g.Strength > 0 {
@@ -242,7 +242,7 @@ func (c Composition) covers(d *core.Drawing, pics map[uint64]*picture, fx map[ui
 	w.place(at)
 	out := nothing
 	for _, op := range d.Ops {
-		w.apply(op)
+		w.apply(d, op)
 		if !op.Kind.Paints() {
 			continue
 		}

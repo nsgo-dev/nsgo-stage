@@ -310,7 +310,7 @@ func softTransition(s step, frame box) box {
 // a canvas shader or a soft picture.
 func softDrawing(d *core.Drawing, pics map[uint64]*picture) bool {
 	for _, op := range d.Ops {
-		if op.Gradient != nil || op.Kind == core.DrawShadow && op.Color&0xff != 0 || op.Shader != (core.ShaderPaint{}) {
+		if d.OpGradient(&op) != nil || op.Kind == core.DrawShadow && op.Color&0xff != 0 || op.Shader != (core.ShaderPaint{}) {
 			return true
 		}
 		if op.Kind == core.DrawImage {

@@ -233,10 +233,11 @@ func hasEffects(d *core.Drawing, fx map[uint64]*effectEntry) bool {
 }
 
 func effectOf(d *core.Drawing, op core.DrawOp, fx map[uint64]*effectEntry) *effectEntry {
-	if len(fx) == 0 || op.ImageIndex <= 0 || int(op.ImageIndex) > len(d.Images) {
+	n := d.OpImageIndex(&op)
+	if len(fx) == 0 || n <= 0 || int(n) > len(d.Images) {
 		return nil
 	}
-	img := d.Images[op.ImageIndex-1]
+	img := d.Images[n-1]
 	if img.URI != effectURI {
 		return nil
 	}

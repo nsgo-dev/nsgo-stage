@@ -37,14 +37,14 @@ type glyphsKey struct {
 
 // glyphs returns r's glyphs at about the size the frame draws them.
 func (c *checker) glyphs(r textRun) (*glyphs, error) {
-	f := r.op.Font
+	f := r.font
 	scale := r.em / float64(f.Size)
 	// Large glyphs need no more pixels to be found.
 	const pad, most = 0.5, 2048
 	size := float64(f.Size)
 	w, h := r.w+2*pad*size, r.ascent+r.descent+2*pad*size
 	scale = min(scale, most/max(w, h))
-	key := glyphsKey{r.op.Text, r.op.Kind, f.Size, f.Weight, f.Family, f.Language, f.Italic, f.Variant, r.lineWidth, scale}
+	key := glyphsKey{r.text, r.op.Kind, f.Size, f.Weight, f.Family, f.Language, f.Italic, f.Variant, r.lineWidth, scale}
 	// Axes and features have no key.
 	keep := len(f.Axes) == 0 && len(f.Features) == 0
 	if r.op.Kind == core.DrawFillText {
@@ -60,9 +60,9 @@ func (c *checker) glyphs(r textRun) (*glyphs, error) {
 	d.SetTextRendering(core.TextRenderingGeometricPrecision)
 	x, y := float32(pad*size), float32(pad*size+r.ascent)
 	if r.op.Kind == core.DrawStrokeText {
-		d.SetStrokeColor(core.RGB(0xffffff)).SetLineWidth(float32(r.lineWidth)).StrokeText(r.op.Text, x, y, f)
+		d.SetStrokeColor(core.RGB(0xffffff)).SetLineWidth(float32(r.lineWidth)).StrokeText(r.text, x, y, f)
 	} else {
-		d.SetFillColor(core.RGB(0xffffff)).FillText(r.op.Text, x, y, f)
+		d.SetFillColor(core.RGB(0xffffff)).FillText(r.text, x, y, f)
 	}
 	img, err := rasterize(d, core.Size{Width: core.Points(w), Height: core.Points(h)}, scale)
 	if err != nil {

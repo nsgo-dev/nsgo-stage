@@ -279,7 +279,7 @@ func textState(d *core.Drawing) (align, baseline int, alpha float32) {
 		case core.DrawTextAlign:
 			if !hasAlign {
 				hasAlign = true
-				switch op.TextAlign {
+				switch op.TextAlign() {
 				case core.TextAlignCenter:
 					align = 1
 				case core.TextAlignEnd, core.TextAlignRight:
@@ -290,7 +290,7 @@ func textState(d *core.Drawing) (align, baseline int, alpha float32) {
 			if !hasBaseline {
 				hasBaseline = true
 				for k, b := range baselines {
-					if b == op.TextBaseline {
+					if b == op.TextBaseline() {
 						baseline = k
 					}
 				}
@@ -300,7 +300,7 @@ func textState(d *core.Drawing) (align, baseline int, alpha float32) {
 				hasAlpha = true
 				// A transition multiplies the alphas its scene sets.
 				if op.W != sceneAlpha {
-					alpha = op.A
+					alpha = op.A()
 				}
 			}
 		}
@@ -373,15 +373,15 @@ func newTextPieces(text string, width float32, font core.Font, by TextUnit) *Tex
 		return d.Ops[from:]
 	}
 	for _, op := range record(core.TextAlignLeft, core.BaselineAlphabetic) {
-		if strings.TrimFunc(op.Text, isGap) != "" {
-			t.lines = append(t.lines, pieceLine{text: op.Text})
+		if text := d.OpText(&op); strings.TrimFunc(text, isGap) != "" {
+			t.lines = append(t.lines, pieceLine{text: text})
 		}
-		t.font = op.Font
+		t.font = d.OpFont(&op)
 	}
 	each := func(ops []core.DrawOp, place func(l *pieceLine, op core.DrawOp)) {
 		i := 0
 		for _, op := range ops {
-			if strings.TrimFunc(op.Text, isGap) != "" {
+			if strings.TrimFunc(d.OpText(&op), isGap) != "" {
 				place(&t.lines[i], op)
 				i++
 			}

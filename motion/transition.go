@@ -172,7 +172,7 @@ func layer(draw func(*core.Drawing, Frame), f Frame) Layer {
 		if a < 1 {
 			for i := from; i < len(d.Ops); i++ {
 				if d.Ops[i].Kind == core.DrawAlpha {
-					d.Ops[i].A *= a
+					d.Ops[i].X1 *= a
 				}
 			}
 		}

@@ -315,9 +315,10 @@ func (s *Space) sort(d *core.Drawing) error {
 		switch {
 		case op.Kind.Paints():
 			var depth float64
-			ok := op.ImageIndex > 0 && int(op.ImageIndex) <= len(d.Images) && d.Images[op.ImageIndex-1].URI == effectURI
+			n := d.OpImageIndex(&op)
+			ok := n > 0 && int(n) <= len(d.Images) && d.Images[n-1].URI == effectURI
 			if ok {
-				depth, ok = s.depths[d.Images[op.ImageIndex-1].Version]
+				depth, ok = s.depths[d.Images[n-1].Version]
 			}
 			if !ok {
 				return errors.New("motion: a space holds only layers; draw in a layer placed with Space.Layer")
