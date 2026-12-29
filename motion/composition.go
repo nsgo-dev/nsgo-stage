@@ -37,6 +37,10 @@ type Composition struct {
 	// Draw draws frame f into d, in points from the top left. It must
 	// draw the same frame the same way each time, reading time only
 	// from f.
+	//
+	// Colors must be concrete, here and in all a composition takes: a
+	// video has no theme, so resolve a theme's color, or CurrentColor,
+	// with Scope.ResolveColor before rendering.
 	Draw func(d *core.Drawing, f Frame)
 	// Sound is the video's sound track, from its first frame: music
 	// rendered with audio.Render, effects and recordings included. Past
