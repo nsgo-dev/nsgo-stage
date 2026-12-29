@@ -22,11 +22,19 @@ var Catalog = i18n.NewCatalog("en", "zh-Hans")
 type Messages struct {
 	lang, hc string
 	mark     bool
+	overlay  *i18n.Overlay
 }
 
 // In returns the messages in the catalog's language that suits locale
 // best, as zh-Hant suits zh-TW, else in the source language.
 func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
+
+// In returns the messages in the catalog's language that suits locale
+// best, keeping msgs's surface overrides and hour cycle.
+func (msgs Messages) In(locale string) Messages {
+	msgs.lang = Catalog.MatchOverlay(msgs.overlay, locale)
+	return msgs
+}
 
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
@@ -34,9 +42,12 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 //
 //go:noinline
 func For(cx *core.Scope) Messages {
-	msgs := In(i18n.Language(cx))
-	msgs.hc = cx.Env().LocaleSettings().HourCycle
-	return msgs
+	overlay := Catalog.Overlay(cx)
+	return Messages{
+		lang:    Catalog.MatchFor(cx, i18n.Language(cx)),
+		hc:      cx.Env().LocaleSettings().HourCycle,
+		overlay: overlay,
+	}
 }
 
 // Parameters names the parameters of each message that has some, by
@@ -174,23 +185,123 @@ var keyOfText = [numTexts]string{
 	"join",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("First releaseVideos and their music, written in Go.VideoMusicInstruments3DTransitionsCaptionsVIDEOEvery frame,drawn from its time.AUDIOMusic, writtenbar by bar.The music you hear is fifteen bars of Go.INSTRUMENTSReal instruments,in pure Go.Recorded samples of every General MIDI program,with no cgo and no audio libraries.PianoMusic boxFluteStringsHarpGlockenspielBassDrumsrestingplayingBuilt-in SoundFont: GeneralUser GS by S. Christian Collins3DReal 3D scenes,composited in Go.PBR lightingTransparent RGBAOrbit & cutscenesAND MOREEverything else,built in.TransitionsFade, cube, flip, WGSLCaptionsSRT, WebVTT, word timingsShapes & pathsMorph, trim, followSeeded noise2D, 3D and 4D simplexMotion blurLike a camera's shutterLive previewIn an NSGo windowRENDERS TOJoin us on Telegram",
-	[]uint16{
-		13, 24, 14, 5, 5, 11, 2, 11, 8, 5, 12, 20, 5, 14, 11, 41,
-		11, 17, 11, 47, 35, 5, 9, 5, 7, 4, 12, 4, 5, 7, 7, 58,
-		2, 15, 17, 12, 16, 17, 8, 16, 9, 11, 22, 8, 25, 14, 19, 12,
-		21, 11, 23, 12, 17, 10, 19,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+First release
+"Videos and their music, "
+written in Go.
+Video
+Music
+Instruments
+3D
+Transitions
+Captions
+VIDEO
+Every frame,
+drawn from its time.
+AUDIO
+Music, written
+bar by bar.
+The music you hear is fifteen bars of Go.
+INSTRUMENTS
+Real instruments,
+in pure Go.
+Recorded samples of every General MIDI program,
+with no cgo and no audio libraries.
+Piano
+Music box
+Flute
+Strings
+Harp
+Glockenspiel
+Bass
+Drums
+resting
+playing
+Built-in SoundFont: GeneralUser GS by S. Christian Collins
+3D
+Real 3D scenes,
+composited in Go.
+PBR lighting
+Transparent RGBA
+Orbit & cutscenes
+AND MORE
+Everything else,
+built in.
+Transitions
+Fade, cube, flip, WGSL
+Captions
+SRT, WebVTT, word timings
+Shapes & paths
+Morph, trim, follow
+Seeded noise
+2D, 3D and 4D simplex
+Motion blur
+Like a camera's shutter
+Live preview
+In an NSGo window
+RENDERS TO
+Join us on Telegram
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("首个版本视频和它的音乐，都用 Go 写成。视频音乐乐器3D转场字幕视频每一帧，都由时间画出。音频音乐，一小节一小节写成。你听到的音乐，是十五小节 Go 代码。乐器真实的乐器，纯 Go 实现。每种 General MIDI 音色都来自录制的采样，不用 cgo，也不用任何音频库。钢琴八音盒长笛弦乐竖琴钟琴贝斯鼓休止演奏中内置 SoundFont：GeneralUser GS，作者 S. Christian Collins3D真正的 3D 场景，与画面无缝合成。PBR 光照透明通道合成环绕与动画更多其余一切，全都内置。转场淡入、立方体、翻转、WGSL字幕SRT、WebVTT、逐词计时形状与路径变形、裁剪、沿路径运动种子噪声2D、3D 和 4D 单纯形噪声运动模糊如同相机的快门实时预览在 NSGo 窗口中播放输出格式加入我们的 Telegram 群组",
-	[]uint16{
-		12, 24, 19, 6, 6, 6, 2, 6, 6, 6, 12, 21, 6, 9, 27, 49,
-		6, 18, 16, 53, 40, 6, 9, 6, 6, 6, 6, 6, 3, 6, 9, 63,
-		2, 22, 24, 10, 18, 15, 6, 15, 15, 6, 34, 6, 27, 15, 33, 12,
-		30, 12, 21, 12, 24, 12, 31,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+首个版本
+视频和它的音乐，
+都用 Go 写成。
+视频
+音乐
+乐器
+3D
+转场
+字幕
+视频
+每一帧，
+都由时间画出。
+音频
+音乐，
+一小节一小节写成。
+你听到的音乐，是十五小节 Go 代码。
+乐器
+真实的乐器，
+纯 Go 实现。
+每种 General MIDI 音色都来自录制的采样，
+不用 cgo，也不用任何音频库。
+钢琴
+八音盒
+长笛
+弦乐
+竖琴
+钟琴
+贝斯
+鼓
+休止
+演奏中
+内置 SoundFont：GeneralUser GS，作者 S. Christian Collins
+3D
+真正的 3D 场景，
+与画面无缝合成。
+PBR 光照
+透明通道合成
+环绕与动画
+更多
+其余一切，
+全都内置。
+转场
+淡入、立方体、翻转、WGSL
+字幕
+SRT、WebVTT、逐词计时
+形状与路径
+变形、裁剪、沿路径运动
+种子噪声
+2D、3D 和 4D 单纯形噪声
+运动模糊
+如同相机的快门
+实时预览
+在 NSGo 窗口中播放
+输出格式
+加入我们的 Telegram 群组
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
@@ -218,12 +329,28 @@ func (msgs Messages) text(i int) string {
 	}
 	st := suppliedTexts.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if st != nil {
-			if t := (*st)[lang]; t != nil && t[i] != "" {
-				return t[i]
+		if lang != "" {
+			if msgs.overlay != nil {
+				if s, ok := msgs.overlay.Text(lang, keyOfText[i]); ok {
+					return s
+				}
 			}
-		}
-		if lang == "" {
+			if st != nil {
+				if t := (*st)[lang]; t != nil && t[i] != "" {
+					return t[i]
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if s, ok := msgs.overlay.Text(Source, keyOfText[i]); ok {
+					return s
+				}
+			}
+			if st != nil {
+				if t := (*st)[Source]; t != nil && t[i] != "" {
+					return t[i]
+				}
+			}
 			return textsEn.At(i)
 		}
 		if t := texts(lang); t != nil {
@@ -239,7 +366,13 @@ func (msgs Messages) text(i int) string {
 //
 //go:noinline
 func textFor(cx *core.Scope, i int) string {
-	return In(i18n.Language(cx)).text(i)
+	overlay := Catalog.Overlay(cx)
+	return Messages{lang: Catalog.MatchFor(cx, i18n.Language(cx)), overlay: overlay}.text(i)
+}
+
+// Register the catalog's message schema for runtime partial merges.
+func init() {
+	Catalog.Define(keyOfText[:])
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
