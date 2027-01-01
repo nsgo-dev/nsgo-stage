@@ -7,7 +7,7 @@ require (
 	github.com/nsgo-dev/nsgo v0.8.0
 	// The replaces below do not reach other modules: raise this once stage3d
 	// needs something newer of motion.
-	github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20261226112740-47b6bd98a58a
+	github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20270101103911-c80ac4fda6ff
 )
 
 require (
@@ -24,7 +24,7 @@ require (
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229102546-6f7f04332dc3 // indirect
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228223140-0cb5eace945a // indirect
-	github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261226112740-47b6bd98a58a // indirect
+	github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20270101103911-c80ac4fda6ff // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/udhos/gwob v1.1.0 // indirect
 	github.com/zalando/go-keyring v0.2.9 // indirect

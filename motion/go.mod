@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/nsgo-dev/nsgo v0.8.0
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228223140-0cb5eace945a
-	github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261225135351-67de7c154c51
+	github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20270101103911-c80ac4fda6ff
 )
 
 require (
