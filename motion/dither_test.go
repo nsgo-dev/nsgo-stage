@@ -10,13 +10,13 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// compositeOn renders frames 0 up to n of comp on the GPU compositor, the
+// compositeOn renders frames 0 up to n of tl on the GPU compositor, the
 // software one unless hardware is set, rounding what is soft too if round is.
-func compositeOn(t *testing.T, comp Composition, n int, hardware, round bool) []*image.RGBA {
+func compositeOn(t *testing.T, tl Timeline, n int, hardware, round bool) []*image.RGBA {
 	t.Helper()
 	needRenderer(t)
-	_, clear := comp.clearColor()
-	c, err := newCompositor(comp.Width, comp.Height, comp.MotionBlur.Samples, clear, !hardware)
+	_, clear := tl.clearColor()
+	c, err := newCompositor(tl.Width, tl.Height, tl.MotionBlur.Samples, clear, !hardware)
 	if gpuLost(err) {
 		t.Skip(err)
 	}
@@ -24,17 +24,17 @@ func compositeOn(t *testing.T, comp Composition, n int, hardware, round bool) []
 		t.Fatal(err)
 	}
 	defer c.close()
-	pics, fx := newPictures(comp.scale(), false), newEffects()
+	pics, fx := newPictures(tl.scale(), false), newEffects()
 	var out []*image.RGBA
 	for i := range n {
-		drawings, err := comp.record(i, pics, fx)
+		drawings, err := tl.record(i, pics, fx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		drawn, effects := pics.take(i+1), fx.take()
 		samples := make([][]step, len(drawings))
 		for s, d := range drawings {
-			if samples[s], err = comp.plan(d, drawn, effects); err != nil {
+			if samples[s], err = tl.plan(d, drawn, effects); err != nil {
 				t.Fatal(err)
 			}
 			for i := range samples[s] {
@@ -54,18 +54,18 @@ func compositeOn(t *testing.T, comp Composition, n int, hardware, round bool) []
 
 // onRenderers runs test on the software GPU, the CPU rasterizer and, where
 // there is one, the hardware GPU.
-func onRenderers(t *testing.T, test func(t *testing.T, render func(comp Composition, n int) []*image.RGBA)) {
+func onRenderers(t *testing.T, test func(t *testing.T, render func(tl Timeline, n int) []*image.RGBA)) {
 	for name, hardware := range map[string]bool{"software GPU": false, "GPU": true} {
 		t.Run(name, func(t *testing.T) {
-			test(t, func(comp Composition, n int) []*image.RGBA { return compositeOn(t, comp, n, hardware, false) })
+			test(t, func(tl Timeline, n int) []*image.RGBA { return compositeOn(t, tl, n, hardware, false) })
 		})
 	}
 	t.Run("CPU", func(t *testing.T) {
 		needRenderer(t)
-		test(t, func(comp Composition, n int) []*image.RGBA {
+		test(t, func(tl Timeline, n int) []*image.RGBA {
 			var out []*image.RGBA
 			for i := range n {
-				out = append(out, renderCPU(t, comp, i))
+				out = append(out, renderCPU(t, tl, i))
 			}
 			return out
 		})
@@ -135,7 +135,7 @@ func widest(img *image.RGBA) int {
 }
 
 func TestSlowGradientsHaveNoSteps(t *testing.T) {
-	comp := Composition{Width: softW, Height: softH, Frames: 4, Background: core.RGB(0xffffff)}
+	tl := Timeline{Width: softW, Height: softH, Duration: lasting(4), Background: core.RGB(0xffffff)}
 	check := func(t *testing.T, img *image.RGBA) {
 		t.Helper()
 		if w := widest(img); w > 24 {
@@ -145,36 +145,36 @@ func TestSlowGradientsHaveNoSteps(t *testing.T) {
 		}
 	}
 	for name, draw := range softScenes {
-		comp.Draw = draw
+		tl.Tracks = drawn(draw)
 		t.Run(name, func(t *testing.T) {
 			if name == "shadow" && runtime.GOOS == "windows" {
 				t.Skip("NSGo does not dither shadows on Windows")
 			}
 			// What is rasterized natively is dithered before it is composited,
 			// so rounding the output shows the steps of the rest alone.
-			if w := widest(compositeOn(t, comp, 1, false, true)[0]); name != "faded picture" && name != "clipped" && name != "shadow" && w < 40 {
+			if w := widest(compositeOn(t, tl, 1, false, true)[0]); name != "faded picture" && name != "clipped" && name != "shadow" && w < 40 {
 				t.Errorf("rounded, it stays flat for %d rows only, too few to tell", w)
 			}
-			onRenderers(t, func(t *testing.T, render func(Composition, int) []*image.RGBA) { check(t, render(comp, 1)[0]) })
+			onRenderers(t, func(t *testing.T, render func(Timeline, int) []*image.RGBA) { check(t, render(tl, 1)[0]) })
 		})
 	}
 	t.Run("motion blur", func(t *testing.T) {
-		comp := comp
-		comp.MotionBlur = MotionBlur{Samples: 3}
-		comp.Draw = func(d *core.Drawing, f Frame) {
+		tl := tl
+		tl.MotionBlur = MotionBlur{Samples: 3}
+		tl.Tracks = drawn(func(d *core.Drawing, f Frame) {
 			d.Translate(0, float32(f.Exact)*5)
 			softScenes["glow"](d, f)
-		}
-		onRenderers(t, func(t *testing.T, render func(Composition, int) []*image.RGBA) { check(t, render(comp, 3)[2]) })
+		})
+		onRenderers(t, func(t *testing.T, render func(Timeline, int) []*image.RGBA) { check(t, render(tl, 3)[2]) })
 	})
 	for _, hardware := range []bool{false, true} {
 		t.Run(map[bool]string{false: "blur on the software GPU", true: "blur on the GPU"}[hardware], func(t *testing.T) {
-			comp := comp
-			comp.Draw = func(d *core.Drawing, f Frame) {
+			tl := tl
+			tl.Tracks = drawn(func(d *core.Drawing, f Frame) {
 				softScenes["linear"](d, f)
 				f.BackdropBlur(d, 0, 0, softW, softH, BackdropBlur{Radius: 30, Tint: core.RGBA(0xffffff, 0.2)})
-			}
-			check(t, compositeOn(t, comp, 1, hardware, false)[0])
+			})
+			check(t, compositeOn(t, tl, 1, hardware, false)[0])
 		})
 	}
 }
@@ -190,17 +190,17 @@ func TestDitherKeepsFlatColors(t *testing.T) {
 			d.SetFillColor(core.RGB(uint32(i)*0x010101)).FillRect(float32(i), 10, 1, 20).FillRect(float32(i), 45, 1, 10)
 		}
 	}
-	scene := func(glow bool) Composition {
-		return Composition{Width: w, Height: h, Frames: 1, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
+	scene := func(glow bool) Timeline {
+		return Timeline{Width: w, Height: h, Duration: lasting(1), Background: core.RGB(0xffffff), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			if glow {
 				soft(d)
 			}
 			swatches(d)
 			d.SetFillColor(core.RGBA(0x3050a0, 0.37)).FillRect(4, 60, 40, 30)
 			d.SetFillColor(core.RGB(0x1d1d2c)).FillText("Stage", 60, 80, core.Font{Size: 18, Weight: core.FontWeightBold})
-		}}
+		})}
 	}
-	onRenderers(t, func(t *testing.T, render func(Composition, int) []*image.RGBA) {
+	onRenderers(t, func(t *testing.T, render func(Timeline, int) []*image.RGBA) {
 		img, plain := render(scene(true), 1)[0], render(scene(false), 1)[0]
 		for i := range 256 {
 			for _, y := range []int{10, 20, 29, 45, 54} {
@@ -221,7 +221,7 @@ func TestDitherKeepsFlatColors(t *testing.T) {
 			}
 		}
 
-		clear := Composition{Width: w, Height: h, Frames: 1, Transparent: true, Draw: func(d *core.Drawing, f Frame) { soft(d) }}
+		clear := Timeline{Width: w, Height: h, Duration: lasting(1), Transparent: true, Tracks: drawn(func(d *core.Drawing, f Frame) { soft(d) })}
 		img = render(clear, 1)[0]
 		for y := range h {
 			for x := range w {
@@ -235,9 +235,9 @@ func TestDitherKeepsFlatColors(t *testing.T) {
 			}
 		}
 
-		white := Composition{Width: w, Height: h, Frames: 1, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
+		white := Timeline{Width: w, Height: h, Duration: lasting(1), Background: core.RGB(0xffffff), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			softGlow(d, w, h, 100, 20, 300, core.RGB(0xffffff))
-		}}
+		})}
 		least := uint8(255)
 		if strings.HasSuffix(t.Name(), "/GPU") {
 			// Intel's GPUs round what they blend in half floats down, by up to
@@ -256,14 +256,14 @@ func TestDitherKeepsFlatColors(t *testing.T) {
 // stands still keeps its pixels, and a drifting glow's rarely turn back.
 func TestDitherHoldsStill(t *testing.T) {
 	const w, h, n = 96, 96, 12
-	comp := Composition{Width: w, Height: h, Frames: n, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: w, Height: h, Duration: lasting(n), Background: core.RGB(0xffffff), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		softGlow(d, w/2, h, 20, 20, 300, core.RGB(0x8060ff))
 		// It drifts away from the pixels, which so only brighten.
 		glow := f.Picture(200, 200, func(d *core.Drawing) { softGlow(d, 200, 200, 100, 100, 100, core.RGB(0xffffff)) })
 		d.DrawTintedImage(glow, core.RGB(0xff5e9a), 30+0.31*float32(f.Index), -50)
-	}}
-	onRenderers(t, func(t *testing.T, render func(Composition, int) []*image.RGBA) {
-		frames := render(comp, n)
+	})}
+	onRenderers(t, func(t *testing.T, render func(Timeline, int) []*image.RGBA) {
+		frames := render(tl, n)
 		back, pixels := 0, 0
 		for i, img := range frames[1:] {
 			for y := range h {
@@ -302,13 +302,13 @@ func TestDitherHoldsStill(t *testing.T) {
 // TestLighterStaysWithinWhite checks that light adds up to white at most
 // before anything covers it, as it does in 8 bits.
 func TestLighterStaysWithinWhite(t *testing.T) {
-	comp := Composition{Width: 40, Height: 40, Frames: 1, Background: core.RGB(0x808080), Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: 40, Height: 40, Duration: lasting(1), Background: core.RGB(0x808080), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		d.Save().SetComposite(core.CompositeLighter).SetFillColor(core.RGB(0xc0c040)).
 			FillRect(0, 0, 40, 40).FillRect(0, 0, 40, 20).Restore()
 		d.SetFillColor(core.RGBA(0x000000, 0.5)).FillRect(0, 0, 40, 40)
-	}}
-	onRenderers(t, func(t *testing.T, render func(Composition, int) []*image.RGBA) {
-		img := render(comp, 1)[0]
+	})}
+	onRenderers(t, func(t *testing.T, render func(Timeline, int) []*image.RGBA) {
+		img := render(tl, 1)[0]
 		for y, want := range map[int][3]float64{10: {127.5, 127.5, 127.5}, 30: {127.5, 127.5, 96}} {
 			c := img.RGBAAt(20, y)
 			for i, v := range [3]uint8{c.R, c.G, c.B} {

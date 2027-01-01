@@ -29,7 +29,7 @@ type opWalker struct {
 }
 
 // placement is where a drawing inside another starts: m maps its points to
-// those of the composition, canvas those of its canvas, which only ever moves,
+// those of the timeline, canvas those of its canvas, which only ever moves,
 // and clip bounds its pixels when clipped. Where a camera placed the drawing its
 // canvas is the drawing's own points, and placed is set, with flat on the
 // surface of a tilted layer.

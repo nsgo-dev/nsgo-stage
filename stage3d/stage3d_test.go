@@ -171,14 +171,14 @@ func TestOpenFSAndCompositeTransparent(t *testing.T) {
 	}
 
 	bg := core.RGB(0x204080)
-	comp := motion.Composition{
-		Width: 64, Height: 64, FPS: 30, Frames: 1,
+	tl := motion.Timeline{
+		Width: 64, Height: 64, FPS: 30,
 		Background: bg,
-		Draw: func(d *core.Drawing, f motion.Frame) {
+		Tracks: drawn(func(d *core.Drawing, f motion.Frame) {
 			sc.Draw(d, f, 0, 0, float32(f.Size.Width), float32(f.Size.Height))
-		},
+		}),
 	}
-	img, err := motion.Still(comp, 0, motion.Options{})
+	img, err := motion.Still(tl, 0, motion.Options{})
 	if errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)
 	}
@@ -186,7 +186,7 @@ func TestOpenFSAndCompositeTransparent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Corner should show the 2D composition's background through the transparent 3D sky.
+	// Corner should show the 2D timeline's background through the transparent 3D sky.
 	corner := img.RGBAAt(1, 1)
 	wantBG := color.RGBA{R: 0x20, G: 0x40, B: 0x80, A: 0xff}
 	if diffRGBA(corner, wantBG) > 3 {
@@ -433,7 +433,7 @@ func TestUnseenFrames(t *testing.T) {
 	defer sc.Close()
 	size := core.Size{Width: 48, Height: 48}
 	var unseen, seen int
-	comp := motion.Composition{Width: 64, Height: 64, Frames: 12, Draw: func(d *core.Drawing, f motion.Frame) {
+	tl := motion.Timeline{Width: 64, Height: 64, Duration: 400 * time.Millisecond, Tracks: drawn(func(d *core.Drawing, f motion.Frame) {
 		img, err := sc.Image(f)
 		if err != nil {
 			f.Fail(err)
@@ -456,8 +456,8 @@ func TestUnseenFrames(t *testing.T) {
 		}
 		d.DrawImageIn(img, 0, 0, 64, 64)
 		d.SetFillColor(core.RGB(0xffffff)).FillText("Text", 8, 40, core.Font{Size: 16})
-	}}
-	if _, err := motion.Check(context.Background(), comp, motion.CheckOptions{}); errors.Is(err, motion.ErrNoRenderer) {
+	})}
+	if _, err := motion.Check(context.Background(), tl, motion.CheckOptions{}); errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)
 	} else if err != nil {
 		t.Fatal(err)
@@ -627,13 +627,13 @@ func TestClosedSceneFailsMotionRender(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	comp := motion.Composition{
-		Width: 32, Height: 32, FPS: 30, Frames: 1,
-		Draw: func(d *core.Drawing, f motion.Frame) {
+	tl := motion.Timeline{
+		Width: 32, Height: 32, FPS: 30,
+		Tracks: drawn(func(d *core.Drawing, f motion.Frame) {
 			sc.Draw(d, f, 0, 0, 32, 32)
-		},
+		}),
 	}
-	_, err = motion.Still(comp, 0, motion.Options{})
+	_, err = motion.Still(tl, 0, motion.Options{})
 	if errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)
 	}
@@ -840,4 +840,9 @@ func diffRGBA(a, b color.RGBA) int {
 		return int(y - x)
 	}
 	return max(d(a.R, b.R), d(a.G, b.G), d(a.B, b.B), d(a.A, b.A))
+}
+
+// drawn is one track drawn by draw from the first frame to the last.
+func drawn(draw motion.Draw) []motion.Track {
+	return []motion.Track{{Clips: []motion.Clip{{Source: draw}}}}
 }

@@ -170,7 +170,7 @@ type layerLook struct {
 }
 
 // lookOf returns what o and the state a layer is drawn in do to it.
-func (c Composition) lookOf(o LayerOptions, st drawState) layerLook {
+func (c Timeline) lookOf(o LayerOptions, st drawState) layerLook {
 	scale := c.scale()
 	px := matrix{scale, 0, 0, scale, 0, 0}.mul(st.m)
 	var k layerLook
@@ -236,7 +236,7 @@ func (k layerLook) needs(b box) box {
 }
 
 // covers returns the pixels d, placed by at, may draw on.
-func (c Composition) covers(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement) box {
+func (c Timeline) covers(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement) box {
 	scale := c.scale()
 	w := newOpWalker(scale, everything)
 	w.place(at)
@@ -268,7 +268,7 @@ func (st drawState) clipped(b box, scale float64) box {
 
 // effectBox returns the pixels an effect drawn by op may cover, and for one
 // that blurs what is behind it those it reads as well.
-func (c Composition) effectBox(e *effectEntry, op core.DrawOp, w *opWalker, pics map[uint64]*picture, fx map[uint64]*effectEntry) box {
+func (c Timeline) effectBox(e *effectEntry, op core.DrawOp, w *opWalker, pics map[uint64]*picture, fx map[uint64]*effectEntry) box {
 	scale, st := c.scale(), w.st
 	px := matrix{scale, 0, 0, scale, 0, 0}
 	b := rect(px.mul(st.m), float64(op.X), float64(op.Y), float64(e.w), float64(e.h))
@@ -306,7 +306,7 @@ func (c Composition) effectBox(e *effectEntry, op core.DrawOp, w *opWalker, pics
 // sight is how a layer is seen on the canvas it is drawn on.
 type sight struct {
 	// at places its drawings, or when it is tilted does so about its place,
-	// where tilted maps their points to those of the composition.
+	// where tilted maps their points to those of the timeline.
 	at     placement
 	tilted *projection
 	look   layerLook
@@ -314,7 +314,7 @@ type sight struct {
 
 // sight returns how the layer e is seen that the op in the state of w draws,
 // its look without its grade, and false when it is not.
-func (c Composition) sight(e *effectEntry, w *opWalker) (sight, bool) {
+func (c Timeline) sight(e *effectEntry, w *opWalker) (sight, bool) {
 	l, st := e.layer, w.st
 	s := sight{at: placement{m: st.m, canvas: w.canvas, placed: st.placed, flat: st.flat, seen: st.seen, frameAt: w.frameAt, framePixels: w.framePixels}}
 	if s.at.framePixels == 0 {
@@ -348,7 +348,7 @@ func (c Composition) sight(e *effectEntry, w *opWalker) (sight, bool) {
 
 // showsOn returns the pixels d, a drawing of a layer seen as s says, may draw
 // on, before anything is done to it.
-func (c Composition) showsOn(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, s sight) box {
+func (c Timeline) showsOn(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, s sight) box {
 	if s.tilted != nil {
 		return c.coversTilted(d, pics, fx, s.at, *s.tilted)
 	}
@@ -376,7 +376,7 @@ func surfaceSide(n int) int {
 // planLayer plans the layer op i of d draws, in the state of w, start being
 // where d itself starts. A layer that
 // is drawn as it is needs no surface of its own when nothing in it can tell.
-func (c Composition) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalker, start placement, pics map[uint64]*picture, fx map[uint64]*effectEntry) ([]step, error) {
+func (c Timeline) planLayer(d *core.Drawing, i int, e *effectEntry, w *opWalker, start placement, pics map[uint64]*picture, fx map[uint64]*effectEntry) ([]step, error) {
 	l, st, scale := e.layer, w.st, c.scale()
 	frame := box{0, 0, float64(c.Width), float64(c.Height)}
 	alpha := min(max(st.alpha, 0), 1)
@@ -515,7 +515,7 @@ func (s step) mixes() bool {
 
 // clipStep returns a step that is opaque where the clips on op i of d, in the
 // state of w, let the pixels of b through. start is where d itself starts.
-func (c Composition) clipStep(d *core.Drawing, i int, w *opWalker, b box, pics map[uint64]*picture, start placement) (step, error) {
+func (c Timeline) clipStep(d *core.Drawing, i int, w *opWalker, b box, pics map[uint64]*picture, start placement) (step, error) {
 	inv, _ := w.st.m.inverse()
 	scale := c.scale()
 	all := rect(inv, b.x0/scale, b.y0/scale, (b.x1-b.x0)/scale, (b.y1-b.y0)/scale).grow(1)

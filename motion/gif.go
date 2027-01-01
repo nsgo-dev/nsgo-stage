@@ -14,25 +14,25 @@ import (
 	"strings"
 )
 
-// GIF renders the composition into an animated GIF at path, for short
+// GIF renders the timeline into an animated GIF at path, for short
 // clips in documents and chats, with Go's image/gif rather than FFmpeg.
 // Each frame is dithered to Options.Palette, and the GIF plays
-// Options.Plays times. A transparent composition's pixels less than half
+// Options.Plays times. A transparent timeline's pixels less than half
 // covered become transparent. The frames wait in memory, a byte a pixel,
 // until the file is written, which appears at path only once it is whole;
 // an error or the end of ctx leaves none.
-func GIF(ctx context.Context, comp Composition, path string, opts Options) error {
+func GIF(ctx context.Context, tl Timeline, path string, opts Options) error {
 	if !strings.EqualFold(filepath.Ext(path), ".gif") {
 		return fmt.Errorf("motion: %q is not a GIF", path)
 	}
-	if err := comp.Validate(); err != nil {
+	if err := tl.Validate(); err != nil {
 		return err
 	}
-	from, to, err := opts.span(comp)
+	from, to, err := opts.span(tl)
 	if err != nil {
 		return err
 	}
-	pal, err := gifPalette(opts.Palette, comp.Transparent)
+	pal, err := gifPalette(opts.Palette, tl.Transparent)
 	if err != nil {
 		return err
 	}
@@ -41,17 +41,17 @@ func GIF(ctx context.Context, comp Composition, path string, opts Options) error
 		Delay:     make([]int, to-from),
 		LoopCount: loopCount(opts.Plays),
 	}
-	err = framesOnWorkers(ctx, comp, opts, func(index int, img *image.RGBA) error {
-		g.Image[index-from] = paletted(img, pal, comp.Transparent)
+	err = framesOnWorkers(ctx, tl, opts, func(index int, img *image.RGBA) error {
+		g.Image[index-from] = paletted(img, pal, tl.Transparent)
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	for i := range g.Delay {
-		g.Delay[i] = centiseconds(i+1, comp.fps()) - centiseconds(i, comp.fps())
+		g.Delay[i] = centiseconds(i+1, tl.fps()) - centiseconds(i, tl.fps())
 	}
-	if comp.Transparent {
+	if tl.Transparent {
 		// Clear each frame before the next, which would otherwise show
 		// through its transparent pixels.
 		g.Disposal = make([]byte, len(g.Image))
@@ -63,7 +63,7 @@ func GIF(ctx context.Context, comp Composition, path string, opts Options) error
 }
 
 // gifPalette returns the colors of a GIF's frames, the transparent one
-// first in a transparent composition.
+// first in a transparent timeline.
 func gifPalette(p color.Palette, transparent bool) (color.Palette, error) {
 	limit := 256
 	if transparent {

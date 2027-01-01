@@ -114,11 +114,11 @@ func main() {
 			if err := os.MkdirAll(outDir, 0o755); err != nil {
 				log.Fatal(err)
 			}
-			comp := film(sound, sc3d, locales.In(lang))
+			tl := film(sound, sc3d, locales.In(lang))
 			for _, sf := range stillFrames {
 				path := filepath.Join(outDir, sf.name+".png")
 				fmt.Println(path)
-				img, err := motion.Still(comp, sf.index, motion.Options{})
+				img, err := motion.Still(tl, sf.index, motion.Options{})
 				if err != nil {
 					log.Fatal(err)
 				}
@@ -156,67 +156,65 @@ func main() {
 	}
 }
 
-// length is how long the film plays: its bars of music.
-func length() time.Duration {
-	return time.Duration(series(nil, nil, locales.In(locales.Source)).Frames()) * time.Second / fps
-}
+// barLength is a bar of the music, and lead how long before its cut a scene
+// starts to come in: half of a transition.
+const (
+	barLength = 4 * time.Minute / tempo
+	lead      = time.Second / 3
 
-// film is the composition in say's language: a backdrop that drifts
-// from each scene's colors to the next, under the scenes.
-func film(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motion.Composition {
-	s := series(sound, sc3d, say)
-	return motion.Composition{
-		Width: 1080, Height: 1512, FPS: fps, Frames: s.Frames(), Scale: scale,
+	barFrames  = 4 * 60 * fps / tempo
+	leadFrames = fps / 3
+)
+
+// length is how long the film plays: its bars of music.
+func length() time.Duration { return bars * barLength }
+
+// film is the timeline in say's language: a backdrop that drifts from each
+// scene's colors to the next, the scenes and the music.
+func film(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motion.Timeline {
+	return motion.Timeline{
+		Width: 1080, Height: 1512, FPS: fps, Scale: scale,
 		Background: white,
 		MotionBlur: motion.MotionBlur{Samples: 2},
-		Sound:      sound,
-		Draw: func(d *core.Drawing, f motion.Frame) {
-			backdrop(d, f)
-			s.Draw(d, f)
+		Tracks: []motion.Track{
+			{Clips: []motion.Clip{{Source: motion.Draw(backdrop)}}},
+			{Clips: scenes(sound, sc3d, say)},
+			{Clips: []motion.Clip{{Source: motion.Sound(sound), Duration: length()}}},
 		},
 	}
 }
 
-// A scene lasts two bars, 60 frames each, plus half of the transitions
-// on its sides, so that the middle of each transition falls on a bar
-// line. The last scene lasts three bars.
-const (
-	bar     = 60
-	overlap = 20
-)
+// Every scene is cut on a bar line, sceneBars after the one before, and the
+// last plays to the end.
+const sceneBars = 2
 
-// starts are the frames the scenes start on.
-var starts = []int{0, 110, 230, 350, 470, 590, 710}
-
-// series is the seven scenes joined by silky GPU-composited transitions.
-func series(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) motion.Series {
-	in := func(scene func(*core.Drawing, motion.Frame, locales.Messages)) func(*core.Drawing, motion.Frame) {
-		return func(d *core.Drawing, f motion.Frame) { scene(d, f, say) }
-	}
-	scenes := []motion.Scene{
-		{Frames: 2*bar + overlap/2, Draw: in(cover)},
-		{Frames: 2*bar + overlap, Draw: in(frames)},
-		{Frames: 2*bar + overlap, Draw: func(d *core.Drawing, f motion.Frame) { music(d, f, say, sound) }},
-		{Frames: 2*bar + overlap, Draw: in(instruments)},
-		{Frames: 2*bar + overlap, Draw: func(d *core.Drawing, f motion.Frame) { stage3dShowcase(d, f, say, sc3d) }},
-		{Frames: 2*bar + overlap, Draw: in(features)},
-		{Frames: 3*bar + overlap/2, Draw: in(ending)},
-	}
-	presents := []motion.Presentation{
-		motion.BlurFade(18),
-		motion.SoftWipe(motion.FromRight, 0.22),
-		motion.BlurFade(16),
-		motion.Cube(motion.FromRight),
-		motion.SoftWipe(motion.FromBottom, 0.22),
-		motion.BlurFade(20),
-	}
-	transitions := make([]motion.Transition, len(presents))
-	for i, present := range presents {
-		transitions[i] = motion.Transition{
-			Frames: overlap, Timing: motion.LinearTiming(easeInOut), Present: present,
+// scenes are the seven scenes, joined by silky GPU-composited transitions. Each
+// but the first moves from its first frame as it comes in, lead before its cut.
+func scenes(sound *audio.Sound, sc3d *stage3d.Scene, say locales.Messages) []motion.Clip {
+	scene := func(present motion.Presentation, draw func(*core.Drawing, motion.Frame, locales.Messages)) motion.Clip {
+		return motion.Clip{
+			Source:   motion.Draw(func(d *core.Drawing, f motion.Frame) { draw(d, f, say) }),
+			Duration: sceneBars * barLength,
+			In:       lead,
+			Enter:    motion.Transition{Duration: 2 * lead, Timing: motion.LinearTiming(easeInOut), Present: present},
 		}
 	}
-	return motion.Series{Scenes: scenes, Transitions: transitions}
+	first, last := scene(nil, cover), scene(motion.BlurFade(20), ending)
+	first.In, first.Enter = 0, motion.Transition{}
+	last.Duration = 3 * barLength
+	return motion.InOrder(
+		first,
+		scene(motion.BlurFade(18), frames),
+		scene(motion.SoftWipe(motion.FromRight, 0.22), func(d *core.Drawing, f motion.Frame, say locales.Messages) {
+			music(d, f, say, sound)
+		}),
+		scene(motion.BlurFade(16), instruments),
+		scene(motion.Cube(motion.FromRight), func(d *core.Drawing, f motion.Frame, say locales.Messages) {
+			stage3dShowcase(d, f, say, sc3d)
+		}),
+		scene(motion.SoftWipe(motion.FromBottom, 0.22), features),
+		last,
+	)
 }
 
 // look is a scene's backdrop: a vertical gradient and three luminous radial glow clouds.
@@ -285,8 +283,8 @@ func backdrop(d *core.Drawing, f motion.Frame) {
 	w, h := float64(f.Size.Width), float64(f.Size.Height)
 	// at is the scene showing, with a fraction while the next eases in.
 	var at float64
-	for i := 1; i < len(starts); i++ {
-		mid := float64(starts[i] + overlap/2)
+	for i := 1; i < len(looks); i++ {
+		mid := (time.Duration(i) * sceneBars * barLength).Seconds() * fps
 		at += f.Interpolate([]float64{mid - 24, mid + 24}, []float64{0, 1}, easeInOut)
 	}
 	i := min(int(at), len(looks)-2)

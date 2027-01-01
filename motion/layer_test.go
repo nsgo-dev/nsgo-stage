@@ -14,12 +14,12 @@ import (
 
 // onGPUs runs test on the software GPU and, where there is one, the hardware
 // one: the renderers layers draw on.
-func onGPUs(t *testing.T, test func(t *testing.T, render func(comp Composition) *image.RGBA)) {
+func onGPUs(t *testing.T, test func(t *testing.T, render func(tl Timeline) *image.RGBA)) {
 	for name, hardware := range map[string]bool{"software": false, "hardware": true} {
 		t.Run(name, func(t *testing.T) {
-			test(t, func(comp Composition) *image.RGBA {
-				comp.Frames = max(comp.Frames, 1)
-				return compositeOn(t, comp, comp.Frames, hardware, false)[comp.Frames-1]
+			test(t, func(tl Timeline) *image.RGBA {
+				tl = tl.orStill()
+				return compositeOn(t, tl, tl.Frames(), hardware, false)[tl.Frames()-1]
 			})
 		})
 	}
@@ -73,27 +73,27 @@ func TestLayerKeepsItsPixels(t *testing.T) {
 			f.Layer(d, LayerOptions{}, func(d *core.Drawing) { layerContent(d, f) })
 		},
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for place, at := range places {
-			comp := func(draw func(d *core.Drawing, f Frame)) Composition {
-				return Composition{Width: 120, Height: 90, Background: core.RGB(0x506070), Draw: func(d *core.Drawing, f Frame) {
+			tl := func(draw func(d *core.Drawing, f Frame)) Timeline {
+				return Timeline{Width: 120, Height: 90, Background: core.RGB(0x506070), Tracks: drawn(func(d *core.Drawing, f Frame) {
 					d.Save()
 					at(d)
 					draw(d, f)
 					d.Restore()
-				}}
+				})}
 			}
-			want := render(comp(layerContent))
+			want := render(tl(layerContent))
 			for name, draw := range draws {
-				if over, most := diff(render(comp(draw)), want, 3); over > 150 || most > 60 {
+				if over, most := diff(render(tl(draw)), want, 3); over > 150 || most > 60 {
 					t.Errorf("%s %s: %d values differ from drawing directly, by up to %d", place, name, over, most)
 				}
 			}
 		}
-		moving := func(draw func(d *core.Drawing, f Frame)) Composition {
-			return Composition{
-				Width: 120, Height: 90, Frames: 3, Background: core.RGB(0x506070), MotionBlur: MotionBlur{Samples: 4, Shutter: 360},
-				Draw: func(d *core.Drawing, f Frame) { draw(d.Translate(12*float32(f.Exact), 0), f) },
+		moving := func(draw func(d *core.Drawing, f Frame)) Timeline {
+			return Timeline{
+				Width: 120, Height: 90, Duration: lasting(3), Background: core.RGB(0x506070), MotionBlur: MotionBlur{Samples: 4, Shutter: 360},
+				Tracks: drawn(func(d *core.Drawing, f Frame) { draw(d.Translate(12*float32(f.Exact), 0), f) }),
 			}
 		}
 		want := render(moving(layerContent))
@@ -109,17 +109,17 @@ func TestLayerKeepsItsPixels(t *testing.T) {
 // the output scale and the transform, and past the frame's edge.
 func TestLayerBlur(t *testing.T) {
 	// edge is a white half plane right of x = 100 points, blurred by sigma.
-	edge := func(scale int, sigma float32, place func(d *core.Drawing)) Composition {
-		return Composition{Width: 200 * scale, Height: 40 * scale, Scale: float64(scale), Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+	edge := func(scale int, sigma float32, place func(d *core.Drawing)) Timeline {
+		return Timeline{Width: 200 * scale, Height: 40 * scale, Scale: float64(scale), Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.Translate(100, 20)
 			place(d)
 			f.Layer(d, LayerOptions{Blur: sigma}, func(d *core.Drawing) {
 				d.SetFillColor(core.RGB(0xffffff)).FillRect(0, -400, 400, 800)
 			})
-		}}
+		})}
 	}
 	still := func(d *core.Drawing) {}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, c := range []struct {
 			name  string
 			scale int
@@ -149,9 +149,9 @@ func TestLayerBlur(t *testing.T) {
 			}
 		}
 		// A square wholly outside still shows its blur inside.
-		img := render(Composition{Width: 100, Height: 100, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+		img := render(Timeline{Width: 100, Height: 100, Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			f.Layer(d, LayerOptions{Blur: 10}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xffffff)).FillRect(-60, 0, 58, 100) })
-		}})
+		})})
 		if c := img.RGBAAt(0, 50); c.R < 90 || c.R > 125 {
 			t.Errorf("beside a blurred square outside the frame is %v, want a little under half", c)
 		}
@@ -161,13 +161,13 @@ func TestLayerBlur(t *testing.T) {
 // TestLayerBlurFollowsTransform checks the shape a blurred square spreads to
 // under a transform that turns, stretches and leans it, by its moments.
 func TestLayerBlurFollowsTransform(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, sigma := range []float32{2, 9} {
 			m := matrix{2, 0.3, -0.2, 0.7, 0, 0}
-			img := render(Composition{Width: 241, Height: 121, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+			img := render(Timeline{Width: 241, Height: 121, Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 				d.Translate(120, 60).Transform(float32(m[0]), float32(m[1]), float32(m[2]), float32(m[3]), 0, 0)
 				f.Layer(d, LayerOptions{Blur: sigma}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xffffff)).FillRect(-sigma, -sigma, 2*sigma, 2*sigma) })
-			}})
+			})})
 			var n, mx, my, xx, xy, yy float64
 			for y := range 121 {
 				for x := range 241 {
@@ -200,9 +200,9 @@ func TestLayerDoesNotBand(t *testing.T) {
 			}}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0x282838)).FillRect(0, 0, softW, softH) })
 		},
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for name, draw := range scenes {
-			if w := widest(render(Composition{Width: softW, Height: softH, Background: core.RGB(0x101018), Draw: draw})); w > 24 {
+			if w := widest(render(Timeline{Width: softW, Height: softH, Background: core.RGB(0x101018), Tracks: drawn(draw)})); w > 24 {
 				t.Errorf("%s shows a step %d pixels wide", name, w)
 			}
 		}
@@ -210,11 +210,11 @@ func TestLayerDoesNotBand(t *testing.T) {
 }
 
 func TestLayerFilters(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
-		img := render(Composition{Width: 60, Height: 20, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
+		img := render(Timeline{Width: 60, Height: 20, Background: core.RGB(0xffffff), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			f.Layer(d, LayerOptions{Filters: []core.Filter{core.Grayscale(1)}}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 20, 20) })
 			f.Layer(d, LayerOptions{Filters: []core.Filter{core.Invert(1), core.Fade(0.5)}}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xffff00)).FillRect(20, 0, 20, 20) })
-		}})
+		})})
 		wantPixel(t, img, 10, 10, color.RGBA{54, 54, 54, 255}, 1)
 		wantPixel(t, img, 30, 10, color.RGBA{128, 128, 255, 255}, 1)
 		wantPixel(t, img, 50, 10, color.RGBA{255, 255, 255, 255}, 0)
@@ -225,16 +225,16 @@ func TestLayerGlow(t *testing.T) {
 	square := func(c uint32, x float32) func(d *core.Drawing) {
 		return func(d *core.Drawing) { d.SetFillColor(core.RGB(c)).FillRect(x, 30, 20, 20) }
 	}
-	scene := func(bg uint32, g Glow, draws ...func(d *core.Drawing)) Composition {
-		return Composition{Width: 80, Height: 80, Background: core.RGB(bg), Draw: func(d *core.Drawing, f Frame) {
+	scene := func(bg uint32, g Glow, draws ...func(d *core.Drawing)) Timeline {
+		return Timeline{Width: 80, Height: 80, Background: core.RGB(bg), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			f.Layer(d, LayerOptions{Glow: g}, func(d *core.Drawing) {
 				for _, draw := range draws {
 					draw(d)
 				}
 			})
-		}}
+		})}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		lit := render(scene(0, Glow{Radius: 6, Strength: 1}, square(0xff8000, 30)))
 		if c := lit.RGBAAt(26, 40); c.R < 40 || c.G < 15 || c.B != 0 || c.R < c.G {
 			t.Errorf("beside a glowing square is %v, want its color, dimmer", c)
@@ -267,16 +267,16 @@ func TestLayerGlow(t *testing.T) {
 }
 
 func TestLayerShadow(t *testing.T) {
-	scene := func(alpha float32) Composition {
-		return Composition{Width: 100, Height: 60, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
+	scene := func(alpha float32) Timeline {
+		return Timeline{Width: 100, Height: 60, Background: core.RGB(0xffffff), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetAlpha(alpha).SetShadow(core.RGB(0), 20, 0, 0)
 			f.Layer(d, LayerOptions{}, func(d *core.Drawing) {
 				d.SetFillColor(core.RGB(0xff0000)).FillRect(10, 10, 30, 40)
 				d.SetFillColor(core.RGB(0x0000ff)).FillRect(30, 10, 30, 40)
 			})
-		}}
+		})}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		img := render(scene(1))
 		wantPixel(t, img, 20, 30, color.RGBA{255, 0, 0, 255}, 0)
 		wantPixel(t, img, 50, 30, color.RGBA{0, 0, 255, 255}, 0)
@@ -288,10 +288,10 @@ func TestLayerShadow(t *testing.T) {
 		wantPixel(t, img, 70, 30, color.RGBA{128, 128, 128, 255}, 1)
 
 		// NSGo's blur is twice the deviation, whatever the transform.
-		img = render(Composition{Width: 200, Height: 60, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
+		img = render(Timeline{Width: 200, Height: 60, Background: core.RGB(0xffffff), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetShadow(core.RGB(0), 100, 0, 20).Scale(2, 2)
 			f.Layer(d, LayerOptions{}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xff0000)).FillRect(-100, -100, 125, 300) })
-		}})
+		})})
 		for _, x := range []int{130, 145, 150, 160, 170} {
 			v := uint8(math.Round(127.5 * (1 + math.Erf((float64(x)+0.5-150)/10/math.Sqrt2))))
 			wantPixel(t, img, x, 30, color.RGBA{v, v, v, 255}, 4)
@@ -334,8 +334,8 @@ func TestLayerComposites(t *testing.T) {
 	needRenderer(t)
 	const cell = 12
 	colors := []core.Color{core.RGB(0xe08020), core.RGBA(0x3060ff, 0.5), core.RGB(0x181818), core.RGB(0xf0fff0), core.RGBA(0x40d070, 0.8)}
-	scene := func(op core.CompositeOp, layer bool) Composition {
-		return Composition{Width: cell * (len(colors) + 1), Height: cell * (len(colors) + 1), Transparent: true, Draw: func(d *core.Drawing, f Frame) {
+	scene := func(op core.CompositeOp, layer bool) Timeline {
+		return Timeline{Width: cell * (len(colors) + 1), Height: cell * (len(colors) + 1), Transparent: true, Tracks: drawn(func(d *core.Drawing, f Frame) {
 			for i, c := range colors {
 				d.SetFillColor(c).FillRect(float32(i*cell), 0, cell, float32(cell*(len(colors)+1)))
 			}
@@ -353,9 +353,9 @@ func TestLayerComposites(t *testing.T) {
 				}
 				d.Restore()
 			}
-		}}
+		})}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for op := core.CompositeSourceOver; op <= core.CompositeLuminosity; op++ {
 			got, want := render(scene(op, true)), renderCPU(t, scene(op, false), 0)
 			for y := cell / 2; y < got.Rect.Dy(); y += cell {
@@ -382,12 +382,12 @@ func TestLayerComposites(t *testing.T) {
 }
 
 func TestLayerMask(t *testing.T) {
-	scene := func(by MaskChannel, mask func(d *core.Drawing, f Frame), opts LayerOptions) Composition {
-		return Composition{Width: 100, Height: 40, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+	scene := func(by MaskChannel, mask func(d *core.Drawing, f Frame), opts LayerOptions) Timeline {
+		return Timeline{Width: 100, Height: 40, Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			opts := opts
 			opts.MaskBy, opts.Mask = by, func(d *core.Drawing) { mask(d, f) }
 			f.Layer(d, opts, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 100, 40) })
-		}}
+		})}
 	}
 	bars := func(d *core.Drawing, f Frame) {
 		for i, c := range []core.Color{core.RGB(0), core.RGB(0xffffff), core.RGBA(0xffffff, 0.5), core.RGB(0x00ff00)} {
@@ -395,7 +395,7 @@ func TestLayerMask(t *testing.T) {
 		}
 	}
 	gray := func(v uint8) color.RGBA { return color.RGBA{v, v, v, 255} }
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for by, want := range map[MaskChannel][5]uint8{MaskAlpha: {255, 255, 128, 255, 0}, MaskLuminance: {0, 255, 128, 182, 0}} {
 			img := render(scene(by, bars, LayerOptions{}))
 			for i, v := range want {
@@ -426,8 +426,8 @@ func TestLayerMask(t *testing.T) {
 // TestLayerNests checks layers in layers, in a round clip, and what blurs its
 // backdrop in a layer.
 func TestLayerNests(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
-		img := render(Composition{Width: 120, Height: 60, Background: core.RGB(0xffffff), Draw: func(d *core.Drawing, f Frame) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
+		img := render(Timeline{Width: 120, Height: 60, Background: core.RGB(0xffffff), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.Save().Translate(10, 0).SetAlpha(0.5)
 			f.Layer(d, LayerOptions{Filters: []core.Filter{core.Invert(1)}}, func(d *core.Drawing) {
 				d.Translate(10, 10).SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 40, 40)
@@ -440,7 +440,7 @@ func TestLayerNests(t *testing.T) {
 			d.Save().BeginPath().Arc(100, 30, 15, 0, 7, false).Clip()
 			f.Layer(d, LayerOptions{Blur: 1}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0x00ff00)).FillRect(70, 0, 60, 60) })
 			d.Restore()
-		}})
+		})})
 		wantPixel(t, img, 25, 30, color.RGBA{128, 128, 128, 255}, 1)
 		// Red at half over white is inverted to cyan at half over black.
 		wantPixel(t, img, 45, 30, color.RGBA{128, 191, 191, 255}, 1)
@@ -449,8 +449,8 @@ func TestLayerNests(t *testing.T) {
 		wantPixel(t, img, 87, 17, color.RGBA{255, 255, 255, 255}, 0)
 
 		// Glass fading in shows what is behind the layer from the start.
-		behind := func(inLayer bool) Composition {
-			return Composition{Width: 120, Height: 80, Draw: func(d *core.Drawing, f Frame) {
+		behind := func(inLayer bool) Timeline {
+			return Timeline{Width: 120, Height: 80, Tracks: drawn(func(d *core.Drawing, f Frame) {
 				d.SetFillColor(core.RGB(0xd04020)).FillRect(0, 0, 60, 80)
 				d.SetFillColor(core.RGB(0x2060e0)).FillRect(60, 0, 60, 80)
 				blur := func(d *core.Drawing) { f.BackdropBlur(d, 10, 10, 100, 60, BackdropBlur{Radius: 8}) }
@@ -460,7 +460,7 @@ func TestLayerNests(t *testing.T) {
 				}
 				d.SetComposite(core.CompositeSourceAtop)
 				f.Layer(d, LayerOptions{}, func(d *core.Drawing) { f.Layer(d.SetComposite(core.CompositeLighter), LayerOptions{}, blur) })
-			}}
+			})}
 		}
 		if over, most := diff(render(behind(true)), render(behind(false)), 3); over > 0 {
 			t.Errorf("a backdrop blur two layers deep differs in %d values, by up to %d", over, most)
@@ -471,24 +471,25 @@ func TestLayerNests(t *testing.T) {
 // TestLayerInTransition checks layers in the scenes of a transition, and a
 // transition in a layer.
 func TestLayerInTransition(t *testing.T) {
-	scene := func(c uint32) Scene {
-		return Scene{Frames: 20, Draw: func(d *core.Drawing, f Frame) {
+	scene := func(c uint32) Draw {
+		return func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0x101010)).FillRect(0, 0, 80, 40)
 			f.Layer(d, LayerOptions{Blur: 0.5, Glow: Glow{Radius: 4, Strength: 0.5}}, func(d *core.Drawing) { d.SetFillColor(core.RGB(c)).FillRect(20, 10, 40, 20) })
-		}}
+		}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, p := range []Presentation{Fade(), BlurFade(4), Flip(FromLeft)} {
-			s := Series{Scenes: []Scene{scene(0xff0000), scene(0x0000ff)}, Transitions: []Transition{{Frames: 10, Present: p}}}
-			plain := render(Composition{Width: 80, Height: 40, Frames: 14, Draw: s.Draw})
+			s := Timeline{Width: 80, Height: 40, Tracks: crossing(20, 10, Transition{Present: p}, scene(0xff0000), scene(0x0000ff))}
+			s.Duration = lasting(14)
+			plain := render(s)
 			if c := plain.RGBAAt(40, 20); int(c.R)+int(c.B) < 150 {
 				t.Errorf("mid-transition is %v, want the layers' colors", c)
 			}
-			moved := render(Composition{Width: 100, Height: 60, Frames: 14, Draw: func(d *core.Drawing, f Frame) {
+			moved := render(Timeline{Width: 100, Height: 60, Duration: lasting(14), Tracks: drawn(func(d *core.Drawing, f Frame) {
 				f.Size = core.Size{Width: 80, Height: 40}
 				d.Translate(16, 16).SetComposite(core.CompositeSourceAtop)
-				f.Layer(d, LayerOptions{}, func(d *core.Drawing) { s.Draw(d, f) })
-			}})
+				f.Layer(d, LayerOptions{}, func(d *core.Drawing) { s.draw(d, f) })
+			})})
 			for _, x := range []int{8, 25, 40, 55, 72} {
 				wantPixel(t, moved, x+16, 36, plain.RGBAAt(x, 20), 3)
 			}
@@ -499,7 +500,7 @@ func TestLayerInTransition(t *testing.T) {
 // TestLayerRenderersAgree compares the hardware's pixels with the software's
 // for a frame with all layers do.
 func TestLayerRenderersAgree(t *testing.T) {
-	comp := Composition{Width: 480, Height: 270, Scale: 2, Frames: 1, Background: core.RGB(0x203048), Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: 480, Height: 270, Scale: 2, Duration: lasting(1), Background: core.RGB(0x203048), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		content := func(d *core.Drawing) { layerContent(d, f) }
 		f.Layer(d, LayerOptions{Blur: 1.5, Glow: Glow{Radius: 9, Strength: 0.8, Threshold: 0.4}}, content)
 		d.Save().Translate(110, 10).Rotate(0.3).SetAlpha(0.8).SetShadow(core.RGBA(0, 0.6), 4, 6, 12)
@@ -508,8 +509,8 @@ func TestLayerRenderersAgree(t *testing.T) {
 		d.Save().Translate(10, 60).SetComposite(core.CompositeSoftLight)
 		f.Layer(d, LayerOptions{Blur: 12, MaskBy: MaskLuminance, Mask: func(d *core.Drawing) { softGlow(d, 120, 90, 60, 45, 50, core.RGB(0xffffff)) }}, content)
 		d.Restore()
-	}}
-	soft, hard := compositeOn(t, comp, 1, false, true)[0], compositeOn(t, comp, 1, true, true)[0]
+	})}
+	soft, hard := compositeOn(t, tl, 1, false, true)[0], compositeOn(t, tl, 1, true, true)[0]
 	// A pixel whose center lies on a shape's edge may fall to either side.
 	if over, most := diff(hard, soft, 2); over > 10 {
 		t.Errorf("%d values differ, by up to %d", over, most)
@@ -520,14 +521,14 @@ func TestLayerRenderersAgree(t *testing.T) {
 // same surfaces, frame after frame.
 func TestLayersShareSurfaces(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{Width: 300, Height: 200, Frames: 1, Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: 300, Height: 200, Duration: lasting(1), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		for i := range 12 {
 			d.Save().Translate(float32(i%4)*70, float32(i/4)*60)
 			f.Layer(d, LayerOptions{Blur: 2, Glow: Glow{Radius: 4, Strength: 1}}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 40, 30) })
 			d.Restore()
 		}
-	}}
-	c, err := newCompositor(comp.Width, comp.Height, 1, 0, true)
+	})}
+	c, err := newCompositor(tl.Width, tl.Height, 1, 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,11 +541,11 @@ func TestLayersShareSurfaces(t *testing.T) {
 	}
 	for range 2 {
 		fx := newEffects()
-		drawings, err := comp.record(0, newPictures(1, false), fx)
+		drawings, err := tl.record(0, newPictures(1, false), fx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		steps, err := comp.plan(drawings[0], nil, fx.take())
+		steps, err := tl.plan(drawings[0], nil, fx.take())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -567,9 +568,9 @@ func TestLayersShareSurfaces(t *testing.T) {
 
 func TestPictureHoldsNoLayer(t *testing.T) {
 	needRenderer(t)
-	_, err := Still(Composition{Width: 20, Height: 20, Draw: func(d *core.Drawing, f Frame) {
+	_, err := Still(Timeline{Width: 20, Height: 20, Tracks: drawn(func(d *core.Drawing, f Frame) {
 		d.DrawImage(f.Picture(20, 20, func(d *core.Drawing) { f.Layer(d, LayerOptions{Blur: 2}, func(d *core.Drawing) {}) }), 0, 0)
-	}}, 0, Options{})
+	})}, 0, Options{})
 	if err == nil || !strings.Contains(err.Error(), "picture cannot hold a layer") {
 		t.Errorf("a layer in a picture gives %v", err)
 	}
@@ -611,11 +612,11 @@ func TestCheckLooksIntoLayers(t *testing.T) {
 // TestPlayerShowsLayers checks that the preview composites layers.
 func TestPlayerShowsLayers(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{Width: 60, Height: 40, Frames: 1, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: 60, Height: 40, Duration: lasting(1), Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		f.Layer(d, LayerOptions{Blur: 6}, func(d *core.Drawing) { d.SetFillColor(core.RGB(0xffffff)).FillRect(30, -50, 100, 200) })
-	}}
+	})}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		c := NewPlayer(cx, comp).Canvas()
+		c := NewPlayer(cx, tl).Canvas()
 		c.TestID, c.Class = "preview", "w-[60px] h-[40px]"
 		return c
 	})
@@ -634,13 +635,13 @@ func TestPlayerShowsLayers(t *testing.T) {
 func BenchmarkLayer(b *testing.B) {
 	for _, radius := range []float32{0, 4, 60} {
 		b.Run(fmt.Sprint("blur ", radius), func(b *testing.B) {
-			comp := Composition{Width: 1080, Height: 1512, Scale: 2, Draw: func(d *core.Drawing, f Frame) {
+			tl := Timeline{Width: 1080, Height: 1512, Scale: 2, Tracks: drawn(func(d *core.Drawing, f Frame) {
 				f.Layer(d, LayerOptions{Blur: radius}, func(d *core.Drawing) {
 					d.SetFillColor(core.RGB(0xff8800)).BeginPath().RoundRect(100, 200, 340, 300, 40).Fill()
 				})
-			}}
+			})}
 			for b.Loop() {
-				if _, err := Still(comp, 0, Options{}); err != nil {
+				if _, err := Still(tl, 0, Options{}); err != nil {
 					b.Fatal(err)
 				}
 			}

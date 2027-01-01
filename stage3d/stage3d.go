@@ -4,7 +4,7 @@
 //
 // Open any Kiln-supported asset (*.scene.yaml, *.sculpt.yaml, *.cad.yaml,
 // *.assembly.yaml, .glb, .gltf, .obj, or .stl) before rendering, call Draw or
-// Image inside motion.Composition.Draw, and Close when done. By default,
+// Image inside a motion.Draw, and Close when done. By default,
 // frames render on the hardware GPU (falling back to the CPU automatically
 // when no hardware GPU is available) with a transparent background (preserving
 // sky IBL lighting) as premultiplied sRGB RGBA images ready to composite over

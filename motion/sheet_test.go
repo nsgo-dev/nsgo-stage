@@ -15,18 +15,18 @@ import (
 
 func TestContactSheet(t *testing.T) {
 	needRenderer(t)
-	var drawn []int
-	comp := Composition{Width: 200, Height: 100, Frames: 60, Draw: func(d *core.Drawing, f Frame) {
-		drawn = append(drawn, f.Index)
+	var seen []int
+	tl := Timeline{Width: 200, Height: 100, Duration: lasting(60), Tracks: drawn(func(d *core.Drawing, f Frame) {
+		seen = append(seen, f.Index)
 		// Each frame is a red of its own.
 		d.SetFillColor(core.RGB(uint32(f.Index*4)<<16)).FillRect(0, 0, 200, 100)
-	}}
+	})}
 	path := filepath.Join(t.TempDir(), "out", "sheet.png")
-	if err := ContactSheet(context.Background(), comp, path, SheetOptions{Frames: []int{50, 10, 50}, Columns: 2, Width: 100}); err != nil {
+	if err := ContactSheet(context.Background(), tl, path, SheetOptions{Frames: []int{50, 10, 50}, Columns: 2, Width: 100}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(drawn, []int{10, 50}) {
-		t.Errorf("drew frames %v", drawn)
+	if !slices.Equal(seen, []int{10, 50}) {
+		t.Errorf("drew frames %v", seen)
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -68,22 +68,22 @@ func TestContactSheet(t *testing.T) {
 
 func TestContactSheetDefaults(t *testing.T) {
 	needRenderer(t)
-	var drawn []int
-	comp := Composition{Width: 1080, Height: 1920, Frames: 120, Draw: func(d *core.Drawing, f Frame) { drawn = append(drawn, f.Index) }}
-	img, err := contactSheet(context.Background(), comp, SheetOptions{})
+	var seen []int
+	tl := Timeline{Width: 1080, Height: 1920, Duration: lasting(120), Tracks: drawn(func(d *core.Drawing, f Frame) { seen = append(seen, f.Index) })}
+	img, err := contactSheet(context.Background(), tl, SheetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []int{5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115}; !slices.Equal(drawn, want) {
-		t.Errorf("drew frames %v", drawn)
+	if want := []int{5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115}; !slices.Equal(seen, want) {
+		t.Errorf("drew frames %v", seen)
 	}
 	if b := img.Bounds(); b.Dx() > 2000 || b.Dy() > 2100 {
 		t.Errorf("sheet is %v", b)
 	}
-	if _, err := contactSheet(context.Background(), comp, SheetOptions{Frames: []int{120}}); err == nil {
+	if _, err := contactSheet(context.Background(), tl, SheetOptions{Frames: []int{120}}); err == nil {
 		t.Error("a frame past the end shows")
 	}
-	if err := ContactSheet(context.Background(), comp, "sheet.gif", SheetOptions{}); err == nil {
+	if err := ContactSheet(context.Background(), tl, "sheet.gif", SheetOptions{}); err == nil {
 		t.Error("a GIF is written")
 	}
 }

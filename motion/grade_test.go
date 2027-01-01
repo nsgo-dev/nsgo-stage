@@ -37,20 +37,20 @@ func mustParseCube(t testing.TB, data []byte) *LUT {
 }
 
 // patches draws a square of 10 points of each of colors, in a layer with g.
-func patches(g Grade, colors ...core.Color) Composition {
-	return Composition{Width: 10 * len(colors), Height: 10, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+func patches(g Grade, colors ...core.Color) Timeline {
+	return Timeline{Width: 10 * len(colors), Height: 10, Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		f.Layer(d, LayerOptions{Grade: g}, func(d *core.Drawing) {
 			for i, c := range colors {
 				d.SetFillColor(c).FillRect(float32(10*i), 0, 10, 10)
 			}
 		})
-	}}
+	})}
 }
 
 // TestGradeControls checks each control on colors worked out by its formula.
 func TestGradeControls(t *testing.T) {
 	rgb := core.RGB
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, c := range []struct {
 			name     string
 			g        Grade
@@ -137,8 +137,8 @@ func TestNeutralGradeKeepsPixels(t *testing.T) {
 		"a wide identity":      {LUT: mustParseCube(t, []byte(wide)), LUTStrength: 1},
 		"a shapeless vignette": {Vignette: Vignette{Start: 0.4}, Grain: Grain{Size: 3}},
 	}
-	scene := func(g Grade) Composition {
-		return Composition{Width: 200, Height: 90, Background: core.RGB(0x506070), Draw: func(d *core.Drawing, f Frame) {
+	scene := func(g Grade) Timeline {
+		return Timeline{Width: 200, Height: 90, Background: core.RGB(0x506070), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// On a surface without a grade too, as drawing inline rounds
 			// what is translucent in another order.
 			d.SetComposite(core.CompositeSourceAtop)
@@ -147,9 +147,9 @@ func TestNeutralGradeKeepsPixels(t *testing.T) {
 				d.SetFillGradient(core.CanvasLinear(120, 0, 200, 0,
 					core.GradientStop{Offset: 0, Color: core.RGB(0x101018)}, core.GradientStop{Offset: 1, Color: core.RGB(0x282838)})).FillRect(120, 0, 80, 90)
 			})
-		}}
+		})}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		want := render(scene(Grade{}))
 		for name, g := range grades {
 			if over, most := diff(render(scene(g)), want, 0); most > 0 {
@@ -172,7 +172,7 @@ func TestNeutralGradeKeepsPixels(t *testing.T) {
 // TestGradeLight checks a gray under illuminant A, 1.0985 1 0.3558 in XYZ,
 // which lies on the locus while D65 lies a little above it.
 func TestGradeLight(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		img := render(patches(Grade{Temperature: 1e6/2856 - daylight}, core.RGB(0x808080)))
 		wantPixel(t, img, 5, 5, color.RGBA{169, 117, 63, 255}, 4)
 	})
@@ -198,7 +198,7 @@ func TestLUTInterpolation(t *testing.T) {
 		"1 1 1": func(r, g, b float64) float64 { return min(r, g, b) },
 	}
 	level := func(v float64) uint8 { return uint8(min(max(v, 0), 1)*255 + 0.5) }
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		check := func(name string, g Grade, want func(c [3]float64) [3]float64) {
 			t.Helper()
 			img := render(patches(g, colors...))
@@ -313,13 +313,13 @@ func TestInterpolateGrade(t *testing.T) {
 	}
 }
 
-// grayGrain is a composition of gray under grain of a speck of one point.
-func grayGrain(w, h int, scale float64, strength float32) Composition {
-	return Composition{Width: w, Height: h, Scale: scale, Frames: 4, Draw: func(d *core.Drawing, f Frame) {
+// grayGrain is a timeline of gray under grain of a speck of one point.
+func grayGrain(w, h int, scale float64, strength float32) Timeline {
+	return Timeline{Width: w, Height: h, Scale: scale, Duration: lasting(4), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		f.Layer(d, LayerOptions{Grade: Grade{Grain: Grain{Strength: strength}}}, func(d *core.Drawing) {
 			d.SetFillColor(core.RGB(0x808080)).FillRect(0, 0, float32(f.Size.Width), float32(f.Size.Height))
 		})
-	}}
+	})}
 }
 
 // spread returns the mean and the standard deviation of img's greens, each
@@ -341,7 +341,7 @@ func spread(img *image.RGBA, n int) (mean, deviation float64) {
 }
 
 func TestGrain(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		img := render(grayGrain(400, 300, 2, 0.04))
 		if mean, dev := spread(img, 1); math.Abs(mean-128) > 0.5 || math.Abs(dev-0.04*255) > 0.4 {
 			t.Errorf("grain of 0.04 on a gray of 128 has a mean of %.2f and a deviation of %.2f", mean, dev)
@@ -382,11 +382,11 @@ func TestGrain(t *testing.T) {
 // TestGrainFollowsTheFrame checks that grain depends on the frame and the
 // place in it alone.
 func TestGrainFollowsTheFrame(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		grade := LayerOptions{Grade: Grade{Grain: Grain{Strength: 0.05}}}
 		gray := func(d *core.Drawing) { d.SetFillColor(core.RGB(0x808080)).FillRect(-50, -50, 400, 400) }
 		at := func(frame int, blur MotionBlur, draw func(d *core.Drawing, f Frame)) *image.RGBA {
-			return render(Composition{Width: 80, Height: 60, Frames: frame + 1, MotionBlur: blur, Draw: draw})
+			return render(Timeline{Width: 80, Height: 60, Duration: lasting(frame + 1), MotionBlur: blur, Tracks: drawn(draw)})
 		}
 		plain := func(d *core.Drawing, f Frame) { f.Layer(d, grade, gray) }
 		want := at(3, MotionBlur{}, plain)
@@ -406,8 +406,7 @@ func TestGrainFollowsTheFrame(t *testing.T) {
 				f.Layer(d, LayerOptions{}, func(d *core.Drawing) { f.Layer(d.Translate(5, 5), grade, gray) })
 			},
 			"in a cross-fade": func(d *core.Drawing, f Frame) {
-				s := Series{Scenes: []Scene{{Frames: 6, Draw: plain}, {Frames: 6, Draw: plain}}, Transitions: []Transition{{Frames: 6, Present: Fade()}}}
-				s.Draw(d, f)
+				Timeline{Tracks: crossing(6, 6, Transition{Present: Fade()}, plain, plain)}.draw(d, f)
 			},
 		} {
 			if over, most := diff(at(3, MotionBlur{}, draw), want, 1); over > 0 {
@@ -424,8 +423,8 @@ func TestGrainFollowsTheFrame(t *testing.T) {
 // renders them.
 func TestGrainOnWorkers(t *testing.T) {
 	needRenderer(t)
-	comp := grayGrain(60, 40, 1, 0.05)
-	one, many := renderAll(t, comp, Options{Workers: 1}), renderAll(t, comp, Options{Workers: 4})
+	tl := grayGrain(60, 40, 1, 0.05)
+	one, many := renderAll(t, tl, Options{Workers: 1}), renderAll(t, tl, Options{Workers: 4})
 	for i := range one {
 		if over, most := diff(one[i], many[i], 0); over > 0 {
 			t.Errorf("frame %d differs in %d values, by up to %d", i, over, most)
@@ -434,13 +433,13 @@ func TestGrainOnWorkers(t *testing.T) {
 }
 
 func TestVignette(t *testing.T) {
-	vignette := func(v Vignette, place func(d *core.Drawing)) Composition {
-		return Composition{Width: 200, Height: 100, Scale: 2, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+	vignette := func(v Vignette, place func(d *core.Drawing)) Timeline {
+		return Timeline{Width: 200, Height: 100, Scale: 2, Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			place(d)
 			f.Layer(d, LayerOptions{Grade: Grade{Vignette: v}}, func(d *core.Drawing) {
 				d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 100, 50)
 			})
-		}}
+		})}
 	}
 	still := func(d *core.Drawing) {}
 	// want is white after the light a vignette leaves at x, y of 200 by 100.
@@ -450,7 +449,7 @@ func TestVignette(t *testing.T) {
 		c := uint8(math.Round(255 * encodeSRGB(1-float64(v.Strength)*at*at*(3-2*at))))
 		return color.RGBA{c, c, c, 255}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, v := range []Vignette{{Strength: 1}, {Strength: 0.5, Start: 0.4}} {
 			img := render(vignette(v, still))
 			for _, p := range [][2]int{{0, 0}, {199, 99}, {100, 50}, {0, 50}, {40, 20}, {150, 90}} {
@@ -478,23 +477,23 @@ func TestGradesDoNotBand(t *testing.T) {
 		"contrast and no color": {Contrast: 0.2, Saturation: -0.5},
 		"a LUT":                 {LUT: film, LUTStrength: 1},
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for name, g := range grades {
-			w := widest(render(Composition{Width: softW, Height: softH, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+			w := widest(render(Timeline{Width: softW, Height: softH, Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 				f.Layer(d, LayerOptions{Grade: g}, func(d *core.Drawing) {
 					d.SetFillGradient(core.CanvasLinear(0, 0, 0, softH,
 						core.GradientStop{Offset: 0, Color: core.RGB(0x404048)}, core.GradientStop{Offset: 1, Color: core.RGB(0x585868)})).FillRect(0, 0, softW, softH)
 				})
-			}}))
+			})}))
 			if w > 24 {
 				t.Errorf("a gradient through %s shows a step %d pixels wide", name, w)
 			}
 		}
-		img := render(Composition{Width: softW, Height: 2 * softH, Background: core.RGB(0), Draw: func(d *core.Drawing, f Frame) {
+		img := render(Timeline{Width: softW, Height: 2 * softH, Background: core.RGB(0), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			f.Layer(d, LayerOptions{Grade: Grade{Vignette: Vignette{Strength: 0.5}}}, func(d *core.Drawing) {
 				d.SetFillColor(core.RGB(0x303038)).FillRect(0, 0, softW, 2*softH)
 			})
-		}})
+		})})
 		// Its middle and its end are flat by themselves.
 		if w := widest(&image.RGBA{Pix: img.Pix[img.PixOffset(0, softH+150):], Stride: img.Stride, Rect: image.Rect(0, 0, softW, softH-300)}); w > 24 {
 			t.Errorf("a vignette shows a step %d pixels wide", w)
@@ -509,14 +508,14 @@ func TestGradeInLayer(t *testing.T) {
 	square := func(c uint32) func(d *core.Drawing) {
 		return func(d *core.Drawing) { d.SetFillColor(core.RGB(c)).FillRect(20, 20, 40, 40) }
 	}
-	scene := func(bg uint32, opts LayerOptions, set func(d *core.Drawing), draw func(d *core.Drawing)) Composition {
-		return Composition{Width: 80, Height: 80, Background: core.RGB(bg), Draw: func(d *core.Drawing, f Frame) {
+	scene := func(bg uint32, opts LayerOptions, set func(d *core.Drawing), draw func(d *core.Drawing)) Timeline {
+		return Timeline{Width: 80, Height: 80, Background: core.RGB(bg), Tracks: drawn(func(d *core.Drawing, f Frame) {
 			set(d)
 			f.Layer(d, opts, draw)
-		}}
+		})}
 	}
 	still := func(d *core.Drawing) {}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		// Inverted to 0x20 and doubled, not doubled and inverted.
 		img := render(scene(0, LayerOptions{Filters: []core.Filter{core.Invert(1)}, Grade: double}, still, square(0xdfdfdf)))
 		wantPixel(t, img, 40, 40, color.RGBA{0x40, 0x40, 0x40, 255}, 1)
@@ -565,15 +564,15 @@ func TestGradeRenderersAgree(t *testing.T) {
 		Exposure: 0.3, Temperature: 25, Tint: -4, Lift: [3]float32{0.02, 0, 0.05}, Gamma: [3]float32{0.1, 0, -0.1}, Gain: [3]float32{0, 0.1, 0},
 		Contrast: 0.2, Saturation: 0.3, LUT: lut, LUTStrength: 0.7, Vignette: Vignette{Strength: 0.6, Start: 0.2}, Grain: Grain{Strength: 0.03, Size: 1.5},
 	}
-	comp := Composition{Width: 480, Height: 270, Scale: 2, Frames: 1, Background: core.RGB(0x203048), Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: 480, Height: 270, Scale: 2, Duration: lasting(1), Background: core.RGB(0x203048), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		f.Layer(d, LayerOptions{Grade: InterpolateGrade(0.3, all, Grade{LUT: curve, LUTStrength: 1})}, func(d *core.Drawing) {
 			for i := range 24 {
 				d.SetFillColor(core.RGB(uint32(i*0x3a1f57)&0xffffff)).FillRect(float32(i%8)*30, float32(i/8)*45, 30, 45)
 			}
 			layerContent(d, f)
 		})
-	}}
-	soft, hard := compositeOn(t, comp, 1, false, true)[0], compositeOn(t, comp, 1, true, true)[0]
+	})}
+	soft, hard := compositeOn(t, tl, 1, false, true)[0], compositeOn(t, tl, 1, true, true)[0]
 	if over, most := diff(hard, soft, 2); over > 10 {
 		t.Errorf("%d values differ, by up to %d", over, most)
 	}
@@ -619,12 +618,12 @@ func BenchmarkGrade(b *testing.B) {
 	}{{"none", Grade{}}, {"contrast", Grade{Contrast: 0.2}}, {"exposure", Grade{Exposure: 0.3}}, {"LUT", Grade{LUT: lut, LUTStrength: 1}},
 		{"vignette", Grade{Vignette: Vignette{Strength: 0.5}}}, {"grain", Grade{Grain: Grain{Strength: 0.03}}}, {"all", all}} {
 		b.Run(c.name, func(b *testing.B) {
-			comp := Composition{Width: 1080, Height: 1512, Scale: 2, Frames: b.N, Draw: func(d *core.Drawing, f Frame) {
+			tl := Timeline{Width: 1080, Height: 1512, Scale: 2, Duration: lasting(b.N), Tracks: drawn(func(d *core.Drawing, f Frame) {
 				f.Layer(d, LayerOptions{Grade: c.grade}, func(d *core.Drawing) {
 					d.SetFillColor(core.RGB(0xc08050)).FillRect(0, 0, 540, 756)
 				})
-			}}
-			if err := Frames(b.Context(), comp, Options{Workers: 1}, func(int, *image.RGBA) error { return nil }); err != nil {
+			})}
+			if err := Frames(b.Context(), tl, Options{Workers: 1}, func(int, *image.RGBA) error { return nil }); err != nil {
 				b.Fatal(err)
 			}
 		})
@@ -634,14 +633,14 @@ func BenchmarkGrade(b *testing.B) {
 // TestGradeOfBlurredLayer checks that a grade keeps a blurred layer in place,
 // which has fewer pixels the wider it is blurred.
 func TestGradeOfBlurredLayer(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, radius := range []float32{1, 4, 10, 40} {
 			at := func(g Grade) *image.RGBA {
-				return render(Composition{Width: 300, Height: 200, Background: core.RGB(0x204060), Draw: func(d *core.Drawing, f Frame) {
+				return render(Timeline{Width: 300, Height: 200, Background: core.RGB(0x204060), Tracks: drawn(func(d *core.Drawing, f Frame) {
 					f.Layer(d, LayerOptions{Blur: radius, Grade: g}, func(d *core.Drawing) {
 						d.SetFillColor(core.RGB(0xc08040)).FillRect(100, 60, 110, 90)
 					})
-				}})
+				})})
 			}
 			// So little that no color changes by a level.
 			if _, most := diff(at(Grade{Contrast: 1e-4}), at(Grade{}), 0); most > 1 {

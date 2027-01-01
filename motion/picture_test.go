@@ -95,12 +95,12 @@ func scene(pictures bool) func(d *core.Drawing, f Frame) {
 	}
 }
 
-func sceneComp(pictures bool) Composition {
-	return Composition{
-		Width: 440, Height: 300, Frames: 16, Scale: 2, FPS: 30,
+func sceneComp(pictures bool) Timeline {
+	return Timeline{
+		Width: 440, Height: 300, Duration: lasting(16, 30), Scale: 2, FPS: 30,
 		Background: core.RGB(0xffffff),
 		MotionBlur: MotionBlur{Samples: 2},
-		Draw:       scene(pictures),
+		Tracks:     drawn(scene(pictures)),
 	}
 }
 
@@ -118,10 +118,10 @@ func diff(a, b *image.RGBA, tol int) (over, most int) {
 	return over, most
 }
 
-func renderAll(t *testing.T, comp Composition, opts Options) []*image.RGBA {
+func renderAll(t *testing.T, tl Timeline, opts Options) []*image.RGBA {
 	t.Helper()
 	var out []*image.RGBA
-	err := Frames(context.Background(), comp, opts, func(_ int, img *image.RGBA) error {
+	err := Frames(context.Background(), tl, opts, func(_ int, img *image.RGBA) error {
 		out = append(out, img)
 		return nil
 	})
@@ -163,10 +163,10 @@ func TestPicturesWithoutGPU(t *testing.T) {
 // starting anywhere does, and checks them against a render in order.
 func TestPicturesInAnyOrder(t *testing.T) {
 	needGPU(t)
-	comp := sceneComp(true)
-	all := renderAll(t, comp, Options{})
+	tl := sceneComp(true)
+	all := renderAll(t, tl, Options{})
 	for _, i := range []int{15, 3, 9, 0, 9} {
-		img, err := Still(comp, i, Options{})
+		img, err := Still(tl, i, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

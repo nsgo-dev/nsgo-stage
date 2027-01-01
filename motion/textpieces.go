@@ -299,7 +299,7 @@ func textState(d *core.Drawing) (align, baseline int, alpha float32) {
 			if !hasAlpha {
 				hasAlpha = true
 				// A transition multiplies the alphas its scene sets.
-				if op.W != sceneAlpha {
+				if op.W != clipAlpha {
 					alpha = op.A()
 				}
 			}

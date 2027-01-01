@@ -120,8 +120,9 @@ track := &audio.Track{Instrument: audio.Instrument{Name: "warm", Synth: warm}}
 
 | 任务 | 函数 |
 | --- | --- |
-| 渲染给视频 | `sound, err := audio.Render(ctx, comp)`，将 `sound` 传给 `motion.Composition.Sound` |
+| 渲染给视频 | `sound, err := audio.Render(ctx, comp)`，放进片段播放：`motion.Clip{Source: motion.Sound(sound)}` |
 | 写出音频文件 | `audio.Audio(ctx, comp, "dist/song.wav", audio.Options{Bits: 16})`（纯 Go `.wav`；`.m4a`/`.aac`/`.mp3` 走 `nsgo-media`） |
 | 写出已渲染的音频 | `audio.WriteSound(ctx, sound, path, opts)` |
+| 按时间混合多段声音 | `audio.Mix(length, audio.Part{Sound: voice, At: 2 * time.Second, Duration: 5 * time.Second}, ...)`，时间轴就是这样混合片段的 |
 | 加载音效或录音 | `audio.OpenSound(path)`（需 FFmpeg）或 `audio.SoundOf(samples, rate, channels)` |
-| 绘制音画联动画面 | 在 `motion.Composition.Draw` 中读取 `sound.Waveform(f.Time(), window, n)` 和 `sound.Spectrum(f.Time(), n)` |
+| 绘制音画联动画面 | 在 `motion.Draw` 中读取 `sound.Waveform(f.Time(), window, n)` 和 `sound.Spectrum(f.Time(), n)` |

@@ -1,10 +1,10 @@
 # NSGo Stage architecture
 
-NSGo Stage turns compositions written in Go into video, its sound, and optional headless 3D renders, as three Go modules (`motion`, `audio`, `stage3d`), with their examples in a fourth, joined by `go.work`.
+NSGo Stage turns timelines and music written in Go into video, its sound, and optional headless 3D renders, as three Go modules (`motion`, `audio`, `stage3d`), with their examples in a fourth, joined by `go.work`.
 
-A video composition (`motion`) draws each frame into a `core.Drawing` from a `Frame` that holds the frame's time; NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them, and `Player` plays the same composition in a window. An audio composition (`audio`) writes each bar of music into a `Sheet` from a `Bar` that holds the bar's place; a pure-Go engine renders the score from a SoundFont's samples and synthesized voices.
+A video (`motion`) is a `Timeline` of tracks and clips, as an editor cuts one. A clip plays a stretch of a source: a drawing, footage, a photo, a sound or another timeline. Drawings write each frame into a `core.Drawing` from a `Frame` that holds its time; NSGo's windowless canvas player rasterizes the drawings and nsgo-media encodes them, and `Player` plays the same timeline in a window. An audio composition (`audio`) writes each bar of music into a `Sheet` from a `Bar` that holds the bar's place; a pure-Go engine renders the score from a SoundFont's samples and synthesized voices.
 
-All sound is `audio`'s: music, effects and recordings are written on its tracks and rendered into one `audio.Sound`, which a video takes as its sound track. So `motion` imports `audio`, never the reverse, and a sound has one mixer, limiter and timeline.
+All sound is `audio`'s: it renders music and decodes recordings into `audio.Sound`s, and mixes those a timeline places. So `motion` imports `audio`, never the reverse, and only says what plays when.
 
 ## Code map
 
@@ -12,8 +12,10 @@ Paths without a module are in `motion/`.
 
 | Path | Responsibility |
 | --- | --- |
-| `composition.go`, `frame.go`, `interpolate.go`, `spring.go` | `Composition` and `Frame`, with the time helpers a frame reads |
-| `transition.go`, `transition_shaders.go` | `Series` of scenes and their 2D, 3D and WGSL transitions |
+| `timeline.go`, `clip.go` | `Timeline`, `Track` and `Clip`: where clips fall on frames, and how they are styled and joined |
+| `source.go`, `footage.go` | What clips play: drawings, photos, video files read through `mediafile.VideoReader`, sounds and timelines, and the mix of their sounds |
+| `frame.go`, `interpolate.go`, `spring.go` | `Frame`, with the time helpers a drawing reads |
+| `transition.go`, `transition_shaders.go` | `Transition` and its 2D, 3D and WGSL presentations |
 | `shapes.go`, `paths.go`, `noise.go`, `captions.go` | Shapes and path morphing, seeded noise, and captions |
 | `render.go` | `Frames` and `Still`: drawings recorded in order, then rendered on several goroutines |
 | `picture.go` | `Frame.Picture`: drawings rasterized once |
@@ -29,13 +31,13 @@ Paths without a module are in `motion/`.
 | `images.go`, `sheet.go`, `gif.go` | Stills, image sequences, contact sheets and GIFs |
 | `text.go` | The platform text engine frames are recorded with, and `RegisterFont` |
 | `textpieces.go`, `textsplit.go` | Text split into characters, words or lines, each drawn in a style of its own |
-| `clip.go` | Video files a composition shows, read through `mediafile.VideoReader` |
 | `video.go` | Video files and their sound, through nsgo-media's `mediafile` |
 | `player.go` | `Player`, the preview on an NSGo canvas |
 | `audio/composition.go`, `audio/bar.go` | The audio `Composition`, its tracks and instruments, and `Bar`, the time a composition reads |
 | `audio/sheet.go`, `audio/accompaniment.go` | What a bar writes: notes, melodies, pedal, tempo and piano accompaniment patterns |
 | `audio/sound.go` | `Sound`: made, decoded through `mediafile` or rendered, played by a `Sheet`, and the waveforms and spectra frames draw from |
 | `audio/render.go` | Records every bar into a score, phrases, humanizes and synthesizes it; WAV here, AAC and MP3 through `mediafile` |
+| `audio/mix.go` | `Mix`: sounds placed in time, for a timeline |
 | `audio/theory` | Notes, scales, chords, progressions and voice leading |
 | `audio/internal/score` | The event IR the synthesizer plays, the beat-to-sample timeline, phrasing and humanizing |
 | `audio/synth` | The synthesizer's public parts and its instruments' models |
@@ -59,12 +61,18 @@ Paths without a module are in `motion/`.
 - 3D lives in the separate `stage3d` module, so `motion` users never pull in Kiln. It uses only Kiln's public `pkg/kiln` and `pkg/kiln/gpu`.
 - Never bind FFmpeg here: encoding and muxing belong to nsgo-media; ask it for what is missing.
 - Frames are drawn, never captured. No virtual clock captures the native views of NSGo's `ui`, so an app cannot become video.
-- A frame depends only on its `Frame`. It is recorded more than once, for motion blur and seeks, so `Draw` must neither read the wall clock nor load anything.
-- A clip is the exception: opened before rendering, its picture at a time is the same in whatever order it is read, as `mediafile` promises.
-- Only the goroutine that called the render calls `Composition.Draw`, so it needs no locks. Only rasterizing and compositing run in parallel.
+- Clips are placed in time and land on the nearest frames, so the frame rate never changes the cut. A transition takes the frames between its own rounded ends, not a rounded length, so transitions that fill a clip fit it.
+- A transition is centered on its cut, with what the sources have on each side, so it changes neither the film's length nor where later clips start, and cuts stay on the music. Overlapping the clips instead would move all that follows.
+- Every source holds its first and last picture outside its range, drawings at their start too, so a drawing never gets a frame below 0.
+- Clips on a track may not overlap. What a nested timeline plays is cut, sped up and styled as one clip, and its sounds are mixed before the clip's own changes.
+- A timeline is data and functions in Go, without a project file or an editor: drawings are code, which neither could hold.
+- Speed changes pitch, as a tape does, unless a clip keeps it: stretching time leaves traces on music and drums, so it is asked for, as a voice needs.
+- A frame depends only on its `Frame`. It is recorded more than once, for motion blur and seeks, so a source must neither read the wall clock nor load anything as it draws.
+- Footage is the exception: opened before rendering, its picture at a time is the same in whatever order it is read, as `mediafile` promises. Its sound is decoded before the first frame, and only when a clip plays it.
+- Only the goroutine that called the render draws sources, so they need no locks. Only rasterizing and compositing run in parallel.
 - A picture depends only on its drawing: a render finds it by the ops its `draw` records, never by the frame, so frames reuse it in any order. It fades as one, so a card covers its own shadow.
 - A layer is composited anew each frame, so it may change without filling a cache, and a picture cannot hold one. `LayerOptions` has only what `core.Drawing` lacks, without presets, in the layer's points.
-- Scenes and films are graded as layers, with nothing of their own. Grain depends on the frame's number and the place in it alone, so moving layers, transitions and motion blur leave it whole.
+- Clips and tracks are styled through layers, and films graded as a clip of another timeline, with nothing of their own. Grain depends on the frame's number and the place in it alone, so moving layers, transitions and motion blur leave it whole.
 - A camera only places and blurs layers. One that faces it is a plain transform, drawn at the size it is seen; a tilted one is drawn flat, finer, and averaged through a projection. Layers sort whole and have one blur each, by the depth of their places.
 - LUTs are 2D textures of differences from their input, read by texel, so devices agree and an identity is exact.
 - A render's workers share a few GPU devices, as all wait for one GPU and each takes memory. A frame whose device is lost or out of memory is composited again on another, or in software by the same shaders until one opens; any other GPU error fails the render.
@@ -75,23 +83,23 @@ Paths without a module are in `motion/`.
 - Fonts change only between renders: `RegisterFont` fails during one, so every recording of a frame measures the same.
 - Frames composite in half floats and turn to 8 bits once, dithered: dithering in each shader left steps under translucent layers and blotches in blurs. Only soft areas dither, by pixel position alone, so flat colors stay exact and nothing shimmers.
 - Native rasterizers composite in 8 bits: NSGo dithers the shadows and shaders, and Go the gradient fills, which NSGo does not on Windows.
-- Built-in GPU transitions composite each scene offscreen before blending, so its overlapping shapes fade as one; custom 2D transitions still multiply alphas in `core.Drawing`.
+- Built-in GPU transitions composite each clip offscreen before blending, so its overlapping shapes fade as one; custom 2D transitions still multiply alphas in `core.Drawing`.
 - A video, GIF or audio file appears only when whole: written under a temporary name and renamed once done, by `mediafile` itself for what it encodes.
 - GIF and WAV are encoded in Go, as they need no codec. A path's extension sets its format.
 
 ## Core flows
 
-**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then `Draw`. Text is not snapped to pixels, as slow snapped glyphs jump; under a camera it is averaged down from few sizes. Workers render them on a hardware GPU (without one, by `nsgotest.Render`, or `gpu.SoftwareRenderer` for effects), and a reorder buffer hands the images on in order.
+**Rendering.** `Frames` drives the other outputs. For each frame it records a fresh drawing: the background, then each track's clips at that frame. Text is not snapped to pixels, as slow snapped glyphs jump; under a camera it is averaged down from few sizes. Workers render them on a hardware GPU (without one, by `nsgotest.Render`, or `gpu.SoftwareRenderer` for effects), and a reorder buffer hands the images on in order.
 
 On the GPU, a worker plans each sample into shapes, gradients, clips, blends, images, text runs, layers and effects. Only shadows, complex clips and canvas shaders rasterize natively, in the boxes they cover.
 
 Each picture, versioned pixel image and text run uploads once per device, and stays while frames draw it.
 
-With motion blur, each frame records samples at fractional times before it, earliest first so that clips decode forward. An error a clip meets while a frame draws fails the render, since `Draw` returns none.
+With motion blur, each frame records samples at fractional times before it, earliest first so that footage decodes forward. An error footage meets while a frame draws fails the render, since a drawing returns none.
 
 `Options.Progress` reads a clock, which never reaches a frame.
 
-**Sound.** A video's sound is rendered first; `Video` writes each frame's share of it to the writer right after the frame, for interleaving. Frames draw waveforms and spectra from its samples in memory, by their own time.
+**Sound.** A timeline's sounds are mixed first, and their peaks limited; what stays under the ceiling is not changed, as music comes mastered. `Video` writes each frame's share of it to the writer right after the frame, for interleaving. Frames draw waveforms and spectra from the samples of sounds in memory, by their own time.
 
 **Music.** `Render` calls `Compose` for each bar, and the tracks' events form a score. A sound a `Sheet` plays becomes a voice of its track, mixed, reverberated and mastered as notes are, and the ending waits for it.
 

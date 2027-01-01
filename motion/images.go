@@ -14,22 +14,20 @@ import (
 	"sync"
 )
 
-// Image renders one frame of the composition into a PNG or JPEG file at
+// Image renders one frame of the timeline into a PNG or JPEG file at
 // path, picking the format from its extension. It renders frame opts.From
-// (0 by default), treats a zero Composition.Frames as 1 for static
-// screens, keeps a transparent composition's alpha in a .png, and encodes
+// (0 by default), gives a timeline without a length, as a static
+// screen is, one frame, keeps a transparent timeline's alpha in a .png, and encodes
 // a .jpg or .jpeg at Options.Quality.
-func Image(ctx context.Context, comp Composition, path string, opts Options) error {
+func Image(ctx context.Context, tl Timeline, path string, opts Options) error {
 	encode, err := fileImageEncoder(path, opts.Quality, png.DefaultCompression)
 	if err != nil {
 		return err
 	}
-	if comp.Frames == 0 {
-		comp.Frames = 1
-	}
+	tl = tl.orStill()
 	opts.To, opts.Workers = opts.From+1, 1
 	var img *image.RGBA
-	if err := Frames(ctx, comp, opts, func(_ int, frame *image.RGBA) error {
+	if err := Frames(ctx, tl, opts, func(_ int, frame *image.RGBA) error {
 		img = frame
 		return nil
 	}); err != nil {
@@ -40,12 +38,12 @@ func Image(ctx context.Context, comp Composition, path string, opts Options) err
 	})
 }
 
-// Images renders the composition's frames into image files named by
+// Images renders the timeline's frames into image files named by
 // pattern, a path with a verb for the frame's index such as
-// "frames/%04d.png". A .png keeps a transparent composition's alpha;
+// "frames/%04d.png". A .png keeps a transparent timeline's alpha;
 // a .jpg or .jpeg is encoded at Options.Quality. The images encode on
 // all workers while the next frames draw.
-func Images(ctx context.Context, comp Composition, pattern string, opts Options) error {
+func Images(ctx context.Context, tl Timeline, pattern string, opts Options) error {
 	encode, err := imageEncoder(pattern, opts.Quality)
 	if err != nil {
 		return err
@@ -53,7 +51,7 @@ func Images(ctx context.Context, comp Composition, pattern string, opts Options)
 	if err := os.MkdirAll(filepath.Dir(fmt.Sprintf(pattern, 0)), 0o755); err != nil {
 		return err
 	}
-	return framesOnWorkers(ctx, comp, opts, func(index int, img *image.RGBA) error {
+	return framesOnWorkers(ctx, tl, opts, func(index int, img *image.RGBA) error {
 		return writeImage(fmt.Sprintf(pattern, index), img, encode)
 	})
 }
@@ -61,9 +59,9 @@ func Images(ctx context.Context, comp Composition, pattern string, opts Options)
 // framesOnWorkers renders like Frames and runs fn on each frame on up to
 // opts.workers() goroutines at once, while the next frames draw. It
 // returns once every fn has, with the first error.
-func framesOnWorkers(ctx context.Context, comp Composition, opts Options, fn func(index int, img *image.RGBA) error) error {
+func framesOnWorkers(ctx context.Context, tl Timeline, opts Options, fn func(index int, img *image.RGBA) error) error {
 	return eachOnWorkers(opts.workers(), func(run func(int, *image.RGBA) error) error {
-		return Frames(ctx, comp, opts, run)
+		return Frames(ctx, tl, opts, run)
 	}, fn)
 }
 

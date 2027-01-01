@@ -17,7 +17,7 @@ import (
 // Options set what a render makes and how.
 type Options struct {
 	// From and To choose the frames, From up to before To; To 0 is the
-	// composition's end.
+	// timeline's end.
 	From, To int
 	// Workers is how many frames rasterize at once, the number of CPUs
 	// when 0.
@@ -34,7 +34,7 @@ type Options struct {
 	// default when 0.
 	AudioBitrate int
 	// Palette is a GIF's colors, at most 256, or 255 in a transparent
-	// composition; nil is Plan 9's, or the web-safe colors when
+	// timeline; nil is Plan 9's, or the web-safe colors when
 	// transparent.
 	Palette color.Palette
 	// Plays is how many times a GIF plays, forever when 0.
@@ -69,13 +69,13 @@ func usingDefaultRasterizer() bool {
 	return reflect.ValueOf(rasterize).Pointer() == defaultRasterizePtr
 }
 
-func (o Options) span(c Composition) (from, to int, err error) {
+func (o Options) span(c Timeline) (from, to int, err error) {
 	from, to = o.From, o.To
 	if to == 0 {
-		to = c.Frames
+		to = c.Frames()
 	}
-	if from < 0 || to > c.Frames || from >= to {
-		return 0, 0, fmt.Errorf("motion: frames %d to %d are outside 0 to %d", from, to, c.Frames)
+	if n := c.Frames(); from < 0 || to > n || from >= to {
+		return 0, 0, fmt.Errorf("motion: frames %d to %d are outside 0 to %d", from, to, n)
 	}
 	return from, to, nil
 }
@@ -87,30 +87,30 @@ func (o Options) workers() int {
 	return runtime.GOMAXPROCS(0)
 }
 
-// Frames renders the composition's frames and hands each to fn in order,
-// for an encoder of one's own. fn owns the image it gets. Draw runs on
+// Frames renders the timeline's frames and hands each to fn in order,
+// for an encoder of one's own. fn owns the image it gets. Sources draw on
 // the calling goroutine and the frames rasterize on others. Canceling ctx
 // stops the render with its error, as an error from fn does.
-func Frames(ctx context.Context, comp Composition, opts Options, fn func(index int, img *image.RGBA) error) error {
-	return renderFrames(ctx, comp, opts, time.Now(), fn)
+func Frames(ctx context.Context, tl Timeline, opts Options, fn func(index int, img *image.RGBA) error) error {
+	return renderFrames(ctx, tl, opts, time.Now(), fn)
 }
 
 // renderFrames renders from start, the time the render began, so that
 // progress reports the whole render.
-func renderFrames(ctx context.Context, comp Composition, opts Options, start time.Time, fn func(index int, img *image.RGBA) error) error {
-	if err := comp.Validate(); err != nil {
+func renderFrames(ctx context.Context, tl Timeline, opts Options, start time.Time, fn func(index int, img *image.RGBA) error) error {
+	if err := tl.Validate(); err != nil {
 		return err
 	}
-	from, to, err := opts.span(comp)
+	from, to, err := opts.span(tl)
 	if err != nil {
 		return err
 	}
-	return renderEach(ctx, comp, opts, start, to-from, func(i int) int { return from + i }, fn)
+	return renderEach(ctx, tl, opts, start, to-from, func(i int) int { return from + i }, fn)
 }
 
-// renderEach renders total frames of a valid composition, the i-th the one
+// renderEach renders total frames of a valid timeline, the i-th the one
 // at(i) names.
-func renderEach(ctx context.Context, comp Composition, opts Options, start time.Time, total int, at func(i int) int, fn func(index int, img *image.RGBA) error) error {
+func renderEach(ctx context.Context, tl Timeline, opts Options, start time.Time, total int, at func(i int) int, fn func(index int, img *image.RGBA) error) error {
 	// rendered clocks the frames alone, so the estimate of the rest
 	// ignores what a video spent before them.
 	rendered := time.Now()
@@ -134,7 +134,7 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 	jobs := make(chan job, limit)
 	results := make(chan result, limit)
 	quit := make(chan struct{})
-	gpus := newDevices(comp, max(comp.MotionBlur.Samples, 1), workers)
+	gpus := newDevices(tl, max(tl.MotionBlur.Samples, 1), workers)
 	var wg sync.WaitGroup
 	// Return only once the workers have, skipping the frames left.
 	defer func() {
@@ -151,12 +151,12 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 					continue
 				default:
 				}
-				img, software, err := comp.render(j.drawings, j.pics, j.fx, gpus)
+				img, software, err := tl.render(j.drawings, j.pics, j.fx, gpus)
 				results <- result{j.index, img, software, err}
 			}
 		})
 	}
-	pics := newPictures(comp.scale(), false)
+	pics := newPictures(tl.scale(), false)
 	fx := newEffects()
 
 	pending := map[int]result{}
@@ -166,7 +166,7 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 			return err
 		}
 		if next < total && inflight < limit {
-			drawings, err := comp.record(at(next), pics, fx)
+			drawings, err := tl.record(at(next), pics, fx)
 			if err != nil {
 				return fmt.Errorf("motion: frame %d: %w", at(next), err)
 			}
@@ -215,15 +215,13 @@ func renderEach(ctx context.Context, comp Composition, opts Options, start time.
 	return nil
 }
 
-// Still renders frame index of the composition. A zero Composition.Frames
-// is treated as 1 for static screens.
-func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
-	if comp.Frames == 0 {
-		comp.Frames = 1
-	}
+// Still renders frame index of the timeline. A timeline without a
+// length, as a static screen is, has one frame.
+func Still(tl Timeline, index int, opts Options) (*image.RGBA, error) {
+	tl = tl.orStill()
 	opts.From, opts.To, opts.Workers, opts.Progress = index, index+1, 1, nil
 	var out *image.RGBA
-	err := Frames(context.Background(), comp, opts, func(_ int, img *image.RGBA) error {
+	err := Frames(context.Background(), tl, opts, func(_ int, img *image.RGBA) error {
 		out = img
 		return nil
 	})
@@ -232,8 +230,8 @@ func Still(comp Composition, index int, opts Options) (*image.RGBA, error) {
 
 // record draws frame index: one drawing, or one per motion blur sample,
 // the earliest first so that clips decode forward. Samples never fall
-// before frame 0, where no scene or sequence has begun.
-func (c Composition) record(index int, pics *pictures, fx *effects) ([]*core.Drawing, error) {
+// before frame 0, where no clip or sequence has begun.
+func (c Timeline) record(index int, pics *pictures, fx *effects) ([]*core.Drawing, error) {
 	n := c.MotionBlur.Samples
 	if n < 2 {
 		d, err := c.drawFrame(c.frame(float64(index)), pics, fx)
@@ -258,28 +256,28 @@ func (c Composition) record(index int, pics *pictures, fx *effects) ([]*core.Dra
 }
 
 // drawFrame records f into a new drawing over the background.
-func (c Composition) drawFrame(f Frame, pics *pictures, fx *effects) (*core.Drawing, error) {
+func (c Timeline) drawFrame(f Frame, pics *pictures, fx *effects) (*core.Drawing, error) {
 	var err error
 	f.err, f.pics, f.effects = &err, pics, fx
 	d := newDrawing()
 	bindEffects(d, fx)
 	defer unbindEffects(d)
 	c.drawStart(d)
-	c.Draw(d, f)
+	c.draw(d, f)
 	return d, err
 }
 
 // drawStart sets up d, an app's own drawing in a preview, for a frame: glyphs
 // placed exactly, so that text moving by fractions of a pixel moves smoothly
 // and stays on its outline, and soft ramps dithered, then the background.
-func (c Composition) drawStart(d *core.Drawing) {
+func (c Timeline) drawStart(d *core.Drawing) {
 	d.SetTextRendering(core.TextRenderingGeometricPrecision).SetDither(true)
 	c.drawBackground(d)
 }
 
-// drawBackground fills the composition with its background, black
+// drawBackground fills the timeline with its background, black
 // unless it is transparent.
-func (c Composition) drawBackground(d *core.Drawing) {
+func (c Timeline) drawBackground(d *core.Drawing) {
 	bg := c.Background
 	if !c.Transparent {
 		bg = bg.Over(core.RGB(0))
@@ -293,7 +291,7 @@ func (c Composition) drawBackground(d *core.Drawing) {
 // render makes a frame's pixels from its drawings: composited on gpus, or
 // rasterized on the CPU where the render has no GPU and the frame no effects,
 // which only a compositor draws. software is whether the CPU made them.
-func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpus *devices) (img *image.RGBA, software bool, err error) {
+func (c Timeline) render(drawings []*core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, gpus *devices) (img *image.RGBA, software bool, err error) {
 	drawnPics, drawnFX := false, false
 	for _, d := range drawings {
 		drawnPics = drawnPics || hasPictures(d, pics)
@@ -324,7 +322,7 @@ func (c Composition) render(drawings []*core.Drawing, pics map[uint64]*picture, 
 
 // rasterize plays a frame's drawings, the pictures they draw as their
 // pixels, and averages them.
-func (c Composition) rasterize(drawings []*core.Drawing, pics map[uint64]*picture) (*image.RGBA, error) {
+func (c Timeline) rasterize(drawings []*core.Drawing, pics map[uint64]*picture) (*image.RGBA, error) {
 	size, scale := c.Size(), c.scale()
 	if len(drawings) == 1 {
 		return c.pixels(drawings[0], pics, size, scale)
@@ -350,8 +348,8 @@ func (c Composition) rasterize(drawings []*core.Drawing, pics map[uint64]*pictur
 	return out, nil
 }
 
-// pixels rasterizes d and checks it came out at the composition's size.
-func (c Composition) pixels(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale float64) (*image.RGBA, error) {
+// pixels rasterizes d and checks it came out at the timeline's size.
+func (c Timeline) pixels(d *core.Drawing, pics map[uint64]*picture, size core.Size, scale float64) (*image.RGBA, error) {
 	img, err := rasterizeSoft(d, pics, size, scale, image.Point{})
 	if err != nil {
 		return nil, err

@@ -120,8 +120,9 @@ The master stage measures integrated loudness (BS.1770), targets `Composition.Lo
 
 | Task | Function |
 | --- | --- |
-| Render for video | `sound, err := audio.Render(ctx, comp)` -> pass `sound` to `motion.Composition.Sound` |
+| Render for video | `sound, err := audio.Render(ctx, comp)` -> play it in a clip: `motion.Clip{Source: motion.Sound(sound)}` |
 | Write audio file | `audio.Audio(ctx, comp, "dist/song.wav", audio.Options{Bits: 16})` (pure-Go `.wav`; `.m4a`/`.aac`/`.mp3` via `nsgo-media`) |
 | Write rendered sound | `audio.WriteSound(ctx, sound, path, opts)` |
+| Mix sounds placed in time | `audio.Mix(length, audio.Part{Sound: voice, At: 2 * time.Second, Duration: 5 * time.Second}, ...)`, as a timeline does for its clips |
 | Load sound effects or clips | `audio.OpenSound(path)` (requires FFmpeg) or `audio.SoundOf(samples, rate, channels)` |
-| Draw audio-reactive visuals | Read `sound.Waveform(f.Time(), window, n)` and `sound.Spectrum(f.Time(), n)` inside `motion.Composition.Draw` |
+| Draw audio-reactive visuals | Read `sound.Waveform(f.Time(), window, n)` and `sound.Spectrum(f.Time(), n)` inside a `motion.Draw` |

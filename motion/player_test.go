@@ -9,22 +9,22 @@ import (
 )
 
 func TestPlayer(t *testing.T) {
-	var drawn []int
-	comp := Composition{
-		Width: 200, Height: 100, FPS: 10, Frames: 20,
-		Draw: func(d *core.Drawing, f Frame) { drawn = append(drawn, f.Index) },
+	var seen []int
+	tl := Timeline{
+		Width: 200, Height: 100, FPS: 10, Duration: lasting(20, 10),
+		Tracks: drawn(func(d *core.Drawing, f Frame) { seen = append(seen, f.Index) }),
 	}
 	var p *Player
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		p = NewPlayer(cx, comp)
+		p = NewPlayer(cx, tl)
 		c := p.Canvas()
 		c.TestID = "preview"
 		c.Class = "w-[400px] h-[400px]"
 		return c
 	})
 	app.Advance(0)
-	if len(drawn) == 0 || drawn[len(drawn)-1] != 0 {
-		t.Fatalf("drawn = %v, want frame 0", drawn)
+	if len(seen) == 0 || seen[len(seen)-1] != 0 {
+		t.Fatalf("drawn = %v, want frame 0", seen)
 	}
 	if v := app.Find("preview"); v.Drawing == nil || len(v.Drawing.Ops) == 0 {
 		t.Fatal("preview drew nothing")
@@ -32,8 +32,8 @@ func TestPlayer(t *testing.T) {
 
 	p.Seek(7)
 	app.Advance(0)
-	if p.Frame() != 7 || drawn[len(drawn)-1] != 7 {
-		t.Fatalf("after Seek(7): frame %d, drawn %v", p.Frame(), drawn)
+	if p.Frame() != 7 || seen[len(seen)-1] != 7 {
+		t.Fatalf("after Seek(7): frame %d, drawn %v", p.Frame(), seen)
 	}
 
 	p.Play()

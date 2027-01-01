@@ -55,12 +55,12 @@ defer sc.Close()
 | 程序化构建与缓存 | `Quality`（`kiln.QualityFull` 或 `QualityDraft`）、`Params`、`Seed`、`CacheDir`、`CacheMaxBytes` |
 | 过场动画 | `CutscenePath`、`CutsceneLoop`、`CutsceneFPS` |
 
-## 在 motion.Composition.Draw 中绘制
+## 在 motion.Draw 中绘制
 
-在 `motion.Composition.Draw` 里调用 `sc.Draw`；需要直接拿到 `core.ImageSource`（例如交给 `f.Draw3D`）时调用 `sc.Image`：
+在 `motion.Draw` 里调用 `sc.Draw`；需要直接拿到 `core.ImageSource`（例如交给 `f.Draw3D`）时调用 `sc.Image`：
 
 ```go
-Draw: func(d *core.Drawing, f motion.Frame) {
+model := motion.Draw(func(d *core.Drawing, f motion.Frame) {
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
 
 	// 在视频时长内平滑环绕资产旋转相机。
@@ -75,7 +75,7 @@ Draw: func(d *core.Drawing, f motion.Frame) {
 			FocalLengthMM: 50, // 可选 35mm 焦距；或设置 Ortho: true 使用正交相机
 		},
 	})
-}
+})
 ```
 
 `stage3d.DrawOptions` 按以下优先级选择相机：

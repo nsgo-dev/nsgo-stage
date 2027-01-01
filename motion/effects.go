@@ -165,7 +165,7 @@ type effectEntry struct {
 }
 
 // drawingEffects associates an active frame's Drawing with its effects collector
-// during Series transitions, so Presentation functions can register GPU-composited
+// during transitions, so Presentation functions can register GPU-composited
 // transitions without changing the Presentation signature.
 var drawingEffects sync.Map // map[*core.Drawing]*effects
 
@@ -512,7 +512,7 @@ func project3DQuad(
 
 // resolveEffectImage loads or rasterizes a non-Picture ImageSource into an
 // *image.RGBA with a 1-pixel transparent border for smooth 3D edge sampling.
-func (c Composition) resolveEffectImage(src core.ImageSource, w, h float32) (*image.RGBA, error) {
+func (c Timeline) resolveEffectImage(src core.ImageSource, w, h float32) (*image.RGBA, error) {
 	if src.Pixels != nil {
 		b := src.Pixels.Bounds()
 		pw, ph := b.Dx(), b.Dy()

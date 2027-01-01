@@ -10,11 +10,11 @@ import (
 
 func still(t *testing.T, frame int) *image.RGBA {
 	t.Helper()
-	comp, err := film()
+	tl, err := film()
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := motion.Still(comp, frame, motion.Options{})
+	img, err := motion.Still(tl, frame, motion.Options{})
 	if errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)
 	}

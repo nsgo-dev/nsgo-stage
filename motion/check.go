@@ -21,7 +21,7 @@ import (
 // look; tighten them for a stricter brief.
 type CheckOptions struct {
 	// From and To choose the frames, From up to before To; To 0 is the
-	// composition's end.
+	// timeline's end.
 	From, To int
 	// Every is how many frames apart the samples are, a tenth of a second
 	// when 0.
@@ -59,7 +59,7 @@ const (
 	TextBrief Problem = "brief"
 )
 
-// Finding is a text of a composition and what Check measured of it.
+// Finding is a text of a timeline and what Check measured of it.
 type Finding struct {
 	Problem Problem
 	// Text is what the frame draws. Texts side by side on a line, and for
@@ -91,16 +91,16 @@ func (f Finding) String() string {
 }
 
 // Check looks for text that viewers would miss: outside the frame, too
-// faint, or gone too soon. It samples the composition's frames, finds the
-// texts they draw, inside pictures, 3D transforms and scenes too, and
+// faint, or gone too soon. It samples the timeline's frames, finds the
+// texts they draw, inside pictures, 3D transforms and nested timelines too, and
 // follows each from sample to sample. What it returns are measurements,
 // for the caller to weigh; an error means only that a frame failed to
 // render.
 //
 // Where a text is and how it contrasts are judged only while it rests: not
-// while it moves, fades or is in a transition between scenes. One moment
+// while it moves, fades or is in a transition between clips. One moment
 // at rest that is right is enough, and text that something covers is not
-// judged. Text without a letter or digit is ignored, and a composition of
+// judged. Text without a letter or digit is ignored, and a timeline of
 // one frame has no reading time.
 //
 // Contrast is WCAG 2's, (L1 + 0.05) / (L2 + 0.05), of the relative
@@ -108,19 +108,17 @@ func (f Finding) String() string {
 // rendered frame, so an outline, a shadow or glass counts as it looks. It
 // is taken per em of the text's length, and the text's is the one a
 // quarter of it falls below. Text over transparent pixels has none.
-func Check(ctx context.Context, comp Composition, opts CheckOptions) ([]Finding, error) {
-	if comp.Frames == 0 {
-		comp.Frames = 1
-	}
-	if err := comp.Validate(); err != nil {
+func Check(ctx context.Context, tl Timeline, opts CheckOptions) ([]Finding, error) {
+	tl = tl.orStill()
+	if err := tl.Validate(); err != nil {
 		return nil, err
 	}
-	from, to, err := Options{From: opts.From, To: opts.To}.span(comp)
+	from, to, err := Options{From: opts.From, To: opts.To}.span(tl)
 	if err != nil {
 		return nil, err
 	}
 	if opts.Every <= 0 {
-		opts.Every = max(int(comp.fps()/10), 1)
+		opts.Every = max(int(tl.fps()/10), 1)
 	}
 	if opts.MinContrast == 0 {
 		opts.MinContrast = 2
@@ -132,11 +130,11 @@ func Check(ctx context.Context, comp Composition, opts CheckOptions) ([]Finding,
 		opts.CharactersPerSecond = 12
 	}
 	// Text at rest does not blur.
-	comp.MotionBlur = MotionBlur{}
+	tl.MotionBlur = MotionBlur{}
 	fonts.RLock()
 	defer fonts.RUnlock()
 
-	c := &checker{comp: comp, opts: opts, shapes: map[glyphsKey]*glyphs{}}
+	c := &checker{tl: tl, opts: opts, shapes: map[glyphsKey]*glyphs{}}
 	for i := from; i < to; i += opts.Every {
 		c.frames = append(c.frames, i)
 	}
@@ -154,7 +152,7 @@ func Check(ctx context.Context, comp Composition, opts CheckOptions) ([]Finding,
 
 // checker is a Check under way.
 type checker struct {
-	comp   Composition
+	tl     Timeline
 	opts   CheckOptions
 	frames []int // sampled
 	tracks []*track
@@ -184,18 +182,18 @@ type sighting struct {
 
 // follow records the sampled frames and follows their texts.
 func (c *checker) follow(ctx context.Context) error {
-	pics, fx := newPictures(c.comp.scale(), false), newEffects()
-	scale := c.comp.scale()
+	pics, fx := newPictures(c.tl.scale(), false), newEffects()
+	scale := c.tl.scale()
 	// Text that blinks is the same text.
-	gap := max(int(math.Round(c.comp.fps()/2/float64(c.opts.Every))), 1)
+	gap := max(int(math.Round(c.tl.fps()/2/float64(c.opts.Every))), 1)
 	var open []*track
 	for i, index := range c.frames {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		f := c.comp.frame(float64(index))
+		f := c.tl.frame(float64(index))
 		f.unseen = true
-		d, err := c.comp.drawFrame(f, pics, fx)
+		d, err := c.tl.drawFrame(f, pics, fx)
 		if err != nil {
 			return fmt.Errorf("motion: frame %d: %w", index, err)
 		}
@@ -207,7 +205,7 @@ func (c *checker) follow(ctx context.Context) error {
 		open = append(open, c.match(open, runs, i)...)
 	}
 	for _, t := range c.tracks {
-		t.settle(len(c.frames) == 1, c.comp.fps()/float64(c.opts.Every))
+		t.settle(len(c.frames) == 1, c.tl.fps()/float64(c.opts.Every))
 	}
 	return nil
 }
@@ -351,7 +349,7 @@ func (c *checker) match(open []*track, runs []textRun, sample int) (started []*t
 }
 
 // settle finds the samples a text rests in: steady against the samples
-// before and after it, and in no transition. still is a composition of one
+// before and after it, and in no transition. still is a timeline of one
 // sample, where everything rests; rate is samples per second.
 func (t *track) settle(still bool, rate float64) {
 	steady := func(a, b *sighting) bool {
@@ -384,7 +382,7 @@ func (c *checker) measure(ctx context.Context) error {
 	}
 	// A need is a stretch of rest to measure in one of its samples.
 	var needs [][]int
-	rate := c.comp.fps() / float64(c.opts.Every)
+	rate := c.tl.fps() / float64(c.opts.Every)
 	for _, t := range c.tracks {
 		var rests []int
 		clearest := &sighting{}
@@ -423,7 +421,7 @@ func (c *checker) measure(ctx context.Context) error {
 		needs = slices.DeleteFunc(needs, func(n []int) bool { return slices.Contains(n, best) })
 	}
 	slices.Sort(chosen)
-	err := c.render(ctx, c.comp, chosen, func(sample int, img *image.RGBA) error {
+	err := c.render(ctx, c.tl, chosen, func(sample int, img *image.RGBA) error {
 		for _, t := range c.tracks {
 			for i := range t.seen {
 				if s := &t.seen[i]; s.sample == sample && s.rests {
@@ -447,15 +445,15 @@ func (c *checker) measure(ctx context.Context) error {
 	return err
 }
 
-// render renders samples of comp and hands each to fn, several at once.
-func (c *checker) render(ctx context.Context, comp Composition, samples []int, fn func(sample int, img *image.RGBA) error) error {
+// render renders samples of tl and hands each to fn, several at once.
+func (c *checker) render(ctx context.Context, tl Timeline, samples []int, fn func(sample int, img *image.RGBA) error) error {
 	if len(samples) == 0 {
 		return nil
 	}
 	opts := Options{Workers: min(Options{Workers: c.opts.Workers}.workers(), len(samples))}
 	i := 0
 	return eachOnWorkers(opts.workers(), func(run func(int, *image.RGBA) error) error {
-		return renderEach(ctx, comp, opts, time.Now(), len(samples), func(i int) int { return c.frames[samples[i]] },
+		return renderEach(ctx, tl, opts, time.Now(), len(samples), func(i int) int { return c.frames[samples[i]] },
 			func(_ int, img *image.RGBA) error {
 				i++
 				return run(samples[i-1], img)
@@ -474,7 +472,7 @@ func (c *checker) report(ctx context.Context, from, to int) ([]Finding, error) {
 		out = append(out, outside...)
 		out = append(out, c.faint(g)...)
 	}
-	if c.comp.Frames > 1 {
+	if c.tl.Frames() > 1 {
 		for _, g := range c.lines(true) {
 			if s, ok := c.brief(g, from, to); ok {
 				out = append(out, s)
@@ -504,7 +502,7 @@ type suspect struct {
 func (c *checker) suspectOf(p Problem, tracks []*track, at func(*track) *sighting) suspect {
 	s := suspect{sample: at(tracks[0]).sample}
 	s.Problem, s.Frame = p, c.frames[s.sample]
-	s.From, s.To = c.comp.Frames, 0
+	s.From, s.To = c.tl.Frames(), 0
 	b := nothing
 	var text string
 	for i, t := range tracks {
@@ -527,7 +525,7 @@ func (c *checker) suspectOf(p Problem, tracks []*track, at func(*track) *sightin
 		s.To = max(s.To, c.frames[t.last().sample])
 	}
 	s.Text = strings.TrimSpace(text)
-	k := c.comp.scale()
+	k := c.tl.scale()
 	s.Box = core.Bounds{
 		Origin: core.Point{X: core.Points(b.x0 / k), Y: core.Points(b.y0 / k)},
 		Size:   core.Size{Width: core.Points((b.x1 - b.x0) / k), Height: core.Points((b.y1 - b.y0) / k)},
@@ -637,8 +635,8 @@ func under(a, b textRun) bool {
 // outside finds the texts of a line that rest past the safe area and never
 // in it.
 func (c *checker) outside(line []*track) ([]suspect, error) {
-	k := c.comp.scale()
-	frame := box{0, 0, float64(c.comp.Width), float64(c.comp.Height)}
+	k := c.tl.scale()
+	frame := box{0, 0, float64(c.tl.Width), float64(c.tl.Height)}
 	e := c.opts.SafeArea
 	area := box{float64(e.Left) * k, float64(e.Top) * k, frame.x1 - float64(e.Right)*k, frame.y1 - float64(e.Bottom)*k}
 	past := func(b box) float64 {
@@ -714,7 +712,7 @@ func (c *checker) faint(line []*track) []suspect {
 // brief reports whether a paragraph is gone before it can be read. Samples
 // miss up to a step at both ends of the time it shows, which counts for it.
 func (c *checker) brief(g []*track, from, to int) (suspect, bool) {
-	frame := box{0, 0, float64(c.comp.Width), float64(c.comp.Height)}
+	frame := box{0, 0, float64(c.tl.Width), float64(c.tl.Height)}
 	first, last := math.MaxInt, -1
 	for _, t := range g {
 		most := 0.0
@@ -728,7 +726,7 @@ func (c *checker) brief(g []*track, from, to int) (suspect, bool) {
 			}
 		}
 	}
-	if last < 0 || first == 0 && from > 0 || last == len(c.frames)-1 && to < c.comp.Frames {
+	if last < 0 || first == 0 && from > 0 || last == len(c.frames)-1 && to < c.tl.Frames() {
 		return suspect{}, false
 	}
 	start, end := c.frames[first], c.frames[last]+1
@@ -739,7 +737,7 @@ func (c *checker) brief(g []*track, from, to int) (suspect, bool) {
 		end = c.frames[last+1]
 	}
 	s := c.suspectOf(TextBrief, g, (*track).rest)
-	s.Value, s.Limit = float64(end-start)/c.comp.fps(), c.reading(s.Text)
+	s.Value, s.Limit = float64(end-start)/c.tl.fps(), c.reading(s.Text)
 	return s, s.Value < s.Limit
 }
 
@@ -782,7 +780,7 @@ func (c *checker) uncovered(ctx context.Context, all []suspect) ([]suspect, erro
 	for i, color := range []core.Color{core.RGB(0), core.RGB(0xffffff)} {
 		painted[i] = map[int]*image.RGBA{}
 		var mu sync.Mutex
-		err := c.render(ctx, repainted(c.comp, color), samples, func(sample int, img *image.RGBA) error {
+		err := c.render(ctx, repainted(c.tl, color), samples, func(sample int, img *image.RGBA) error {
 			mu.Lock()
 			defer mu.Unlock()
 			painted[i][sample] = img
@@ -812,8 +810,8 @@ func (c *checker) uncovered(ctx context.Context, all []suspect) ([]suspect, erro
 	return out, nil
 }
 
-// repainted returns comp with all its text in color.
-func repainted(comp Composition, color core.Color) Composition {
+// repainted returns tl with all its text in color.
+func repainted(tl Timeline, color core.Color) Timeline {
 	paint := func(d *core.Drawing) {
 		ops := make([]core.DrawOp, 0, len(d.Ops))
 		for _, op := range d.Ops {
@@ -827,11 +825,12 @@ func repainted(comp Composition, color core.Color) Composition {
 		}
 		d.Ops = ops
 	}
-	draw := comp.Draw
-	comp.Draw = func(d *core.Drawing, f Frame) {
+	painted := tl
+	painted.Duration = tl.end()
+	painted.Tracks = []Track{{Clips: []Clip{{Source: Draw(func(d *core.Drawing, f Frame) {
 		f.pics.repaint, f.effects.repaint = paint, paint
-		draw(d, f)
+		tl.draw(d, f)
 		paint(d)
-	}
-	return comp
+	})}}}}
+	return painted
 }

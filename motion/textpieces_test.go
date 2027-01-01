@@ -63,9 +63,9 @@ func differNearby(a, b *image.RGBA) (most, count int) {
 	return most, count
 }
 
-func still(t testing.TB, comp Composition, index int) *image.RGBA {
+func still(t testing.TB, tl Timeline, index int) *image.RGBA {
 	t.Helper()
-	img, err := Still(comp, index, Options{})
+	img, err := Still(tl, index, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestTextPiecesAtRest(t *testing.T) {
 func TestTextPiecesAlign(t *testing.T) {
 	needRenderer(t)
 	font := core.Font{Size: 22}
-	const line, text = "Aligned To Wave", "Each frame of a composition is drawn from its time.\n\nAnd wrapped, To."
+	const line, text = "Aligned To Wave", "Each frame of a timeline is drawn from its time.\n\nAnd wrapped, To."
 	for _, align := range []core.TextAlign{core.TextAlignStart, core.TextAlignCenter, core.TextAlignRight} {
 		for _, baseline := range baselines {
 			draw := func(fill func(d *core.Drawing)) *image.RGBA {
@@ -306,19 +306,16 @@ func TestTextPieceAlpha(t *testing.T) {
 			SplitText("█", core.Font{Size: 100}, ByCharacter).Fill(d, 20, 120, func(_ TextPiece, s *PieceStyle) { s.Alpha = 0.5 })
 		}
 	}
-	comp := textComp(block(0.5))
-	if c := at(still(t, comp, 0), 70, 200); abs(int(c.R)-191) > 2 {
+	tl := textComp(block(0.5))
+	if c := at(still(t, tl, 0), 70, 200); abs(int(c.R)-191) > 2 {
 		t.Errorf("half of half black over white is %v, want 191", c)
 	}
 	fade := func(d *core.Drawing, _ core.Size, _ float64, leaving, _ Layer) { leaving(d, 0.5) }
 	for _, outer := range []float32{1, 0.5} {
-		s := Series{
-			Scenes:      []Scene{{Frames: 10, Draw: block(outer)}, {Frames: 10}},
-			Transitions: []Transition{{Frames: 5, Present: fade}},
-		}
-		comp = Composition{Width: 800, Height: 400, Scale: 2, Frames: s.Frames(), Background: core.RGB(0xffffff), Draw: s.Draw}
+		tracks := crossing(10, 5, Transition{Present: fade}, block(outer), func(*core.Drawing, Frame) {})
+		tl = Timeline{Width: 800, Height: 400, Scale: 2, Background: core.RGB(0xffffff), Tracks: tracks}
 		want := int(255 * (1 - 0.25*outer))
-		if c := at(still(t, comp, 7), 70, 200); abs(int(c.R)-want) > 2 {
+		if c := at(still(t, tl, 7), 70, 200); abs(int(c.R)-want) > 2 {
 			t.Errorf("at %v in a scene at half alpha: %v, want %d", outer, c, want)
 		}
 	}
@@ -338,42 +335,39 @@ func rising(text string, by TextUnit) func(d *core.Drawing, f Frame) {
 func TestTextPiecesInRenders(t *testing.T) {
 	needRenderer(t)
 	const text = "Rising Title"
-	comp := textComp(rising(text, ByCharacter))
-	comp.Frames = 60
-	title := still(t, comp, 59)
+	tl := textComp(rising(text, ByCharacter))
+	tl.Duration = lasting(60)
+	title := still(t, tl, 59)
 	if ink(title).Empty() {
 		t.Fatal("no title drawn")
 	}
 
 	// A picture holds the pieces as the frame draws them.
-	pictured := comp
-	pictured.Draw = func(d *core.Drawing, f Frame) {
+	pictured := tl
+	pictured.Tracks = drawn(func(d *core.Drawing, f Frame) {
 		d.DrawImage(f.Picture(400, 200, func(d *core.Drawing) { rising(text, ByCharacter)(d, f) }), 0, 0)
-	}
+	})
 	for _, i := range []int{8, 59} {
-		if most, count := differ(still(t, comp, i), still(t, pictured, i)); count > 0 {
+		if most, count := differ(still(t, tl, i), still(t, pictured, i)); count > 0 {
 			t.Errorf("frame %d in a picture differs by up to %d, %d px by more than slack", i, most, count)
 		}
 	}
 
 	// Motion blur averages the pieces' own times and leaves them still at
 	// rest.
-	blurred := comp
+	blurred := tl
 	blurred.MotionBlur = MotionBlur{Samples: 4}
 	if most, count := differ(title, still(t, blurred, 59)); count > 0 {
 		t.Errorf("at rest, motion blur differs by up to %d", most)
 	}
-	if most, _ := differ(still(t, comp, 8), still(t, blurred, 8)); most < slack {
+	if most, _ := differ(still(t, tl, 8), still(t, blurred, 8)); most < slack {
 		t.Errorf("rising, motion blur differs by only %d", most)
 	}
 
 	// Transitions show the pieces, on the GPU's compositor or not.
 	for name, present := range map[string]Presentation{"fade": Fade(), "slide": Slide(FromRight), "zoom": Zoom()} {
-		s := Series{
-			Scenes:      []Scene{{Frames: 40, Draw: rising(text, ByCharacter)}, {Frames: 40, Draw: rising("Next", ByWord)}},
-			Transitions: []Transition{{Frames: 10, Timing: LinearTiming(), Present: present}},
-		}
-		c := Composition{Width: 800, Height: 400, Scale: 2, Frames: s.Frames(), Background: core.RGB(0xffffff), Draw: s.Draw}
+		tracks := crossing(40, 10, Transition{Timing: LinearTiming(), Present: present}, rising(text, ByCharacter), rising("Next", ByWord))
+		c := Timeline{Width: 800, Height: 400, Scale: 2, Background: core.RGB(0xffffff), Tracks: tracks}
 		if most, count := differ(title, still(t, c, 25)); count > 0 {
 			t.Errorf("%s: before the transition the title differs by up to %d", name, most)
 		}
@@ -437,14 +431,14 @@ func BenchmarkTitle(b *testing.B) {
 			draw func(*core.Drawing, Frame)
 		}{{"empty", func(*core.Drawing, Frame) {}}, {"whole", whole}, {"pieces", pieces}, {"masked", masked}, {"whole scaled", wholeScaled}, {"scaled", scaled}} {
 			b.Run(fmt.Sprintf("%s/%dx", c.name, samples), func(b *testing.B) {
-				comp := Composition{Width: 1920, Height: 1080, Scale: 2, Frames: 30, FPS: 30,
-					MotionBlur: MotionBlur{Samples: samples}, Draw: c.draw}
+				tl := Timeline{Width: 1920, Height: 1080, Scale: 2, Duration: lasting(30, 30), FPS: 30,
+					MotionBlur: MotionBlur{Samples: samples}, Tracks: drawn(c.draw)}
 				for b.Loop() {
-					if err := Frames(context.Background(), comp, Options{Workers: 1}, func(int, *image.RGBA) error { return nil }); err != nil {
+					if err := Frames(context.Background(), tl, Options{Workers: 1}, func(int, *image.RGBA) error { return nil }); err != nil {
 						b.Fatal(err)
 					}
 				}
-				b.ReportMetric(float64(b.Elapsed().Microseconds())/1000/float64(b.N*comp.Frames), "ms/frame")
+				b.ReportMetric(float64(b.Elapsed().Microseconds())/1000/float64(b.N*tl.Frames()), "ms/frame")
 			})
 		}
 	}

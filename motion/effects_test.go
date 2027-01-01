@@ -13,10 +13,10 @@ import (
 
 func TestBackdropBlur(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 160, Height: 120, Frames: 1,
+	tl := Timeline{
+		Width: 160, Height: 120, Duration: lasting(1),
 		Background: core.RGB(0x000000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// Left half red, right half blue.
 			d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 80, 120)
 			d.SetFillColor(core.RGB(0x0000ff)).FillRect(80, 0, 80, 120)
@@ -27,9 +27,9 @@ func TestBackdropBlur(t *testing.T) {
 			})
 			// Foreground green square on top must stay sharp.
 			d.SetFillColor(core.RGB(0x00ff00)).FillRect(74, 54, 12, 12)
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,18 +65,18 @@ func TestBackdropBlur(t *testing.T) {
 
 func TestBackdropBlurTintAndFilters(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 120, Height: 120, Frames: 1,
+	tl := Timeline{
+		Width: 120, Height: 120, Duration: lasting(1),
 		Background: core.RGB(0xff2020),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// Grayscale filter over bright red should turn it neutral gray.
 			f.BackdropBlur(d, 20, 20, 80, 80, BackdropBlur{
 				Radius:  4,
 				Filters: []core.Filter{core.Grayscale(1)},
 			})
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +92,10 @@ func TestBackdropBlurTintAndFilters(t *testing.T) {
 
 func TestBackdropBlurLargeRadius(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 200, Height: 120, Frames: 1, Scale: 2,
+	tl := Timeline{
+		Width: 200, Height: 120, Duration: lasting(1), Scale: 2,
 		Background: core.RGB(0x000000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 50, 60)
 			d.SetFillColor(core.RGB(0x000000)).FillRect(50, 0, 50, 60)
 			// 24pt at scale 2 = 48px sigma, exercising multi-pass blur.
@@ -104,9 +104,9 @@ func TestBackdropBlurLargeRadius(t *testing.T) {
 				CornerRadius: 8,
 				Tint:         core.RGBA(0x3366ff, 0.25),
 			})
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,17 +124,17 @@ func TestGlass(t *testing.T) {
 	needRenderer(t)
 	renderGlass := func(g Glass) *image.RGBA {
 		t.Helper()
-		comp := Composition{
-			Width: 200, Height: 160, Frames: 1,
+		tl := Timeline{
+			Width: 200, Height: 160, Duration: lasting(1),
 			Background: core.RGB(0x204080),
-			Draw: func(d *core.Drawing, f Frame) {
+			Tracks: drawn(func(d *core.Drawing, f Frame) {
 				// High-contrast vertical stripes behind the glass.
 				d.SetFillColor(core.RGB(0xf05030)).FillRect(0, 0, 100, 160)
 				d.SetFillColor(core.RGB(0x2080f0)).FillRect(100, 0, 100, 160)
 				f.Glass(d, 30, 20, 140, 120, g)
-			},
+			}),
 		}
-		img, err := Still(comp, 0, Options{})
+		img, err := Still(tl, 0, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,10 +168,10 @@ func TestGlass(t *testing.T) {
 
 func TestDraw3DPerspective(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 200, Height: 200, Frames: 1,
+	tl := Timeline{
+		Width: 200, Height: 200, Duration: lasting(1),
 		Background: core.RGB(0x000000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			card := f.Picture(100, 100, func(d *core.Drawing) {
 				d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 100, 100)
 			})
@@ -181,9 +181,9 @@ func TestDraw3DPerspective(t *testing.T) {
 					RotateY:     45,
 				},
 			})
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,10 +211,10 @@ func TestDraw3DPerspective(t *testing.T) {
 
 func TestDraw3DBackfaceHidden(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 100, Height: 100, Frames: 1,
+	tl := Timeline{
+		Width: 100, Height: 100, Duration: lasting(1),
 		Background: core.RGB(0x102030),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			card := f.Picture(60, 60, func(d *core.Drawing) {
 				d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 60, 60)
 			})
@@ -225,9 +225,9 @@ func TestDraw3DBackfaceHidden(t *testing.T) {
 				},
 				BackfaceHidden: true,
 			})
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,19 +245,19 @@ func TestDraw3DRawImage(t *testing.T) {
 			src.SetRGBA(x, y, color.RGBA{R: 0x20, G: 0xe0, B: 0x40, A: 0xff})
 		}
 	}
-	comp := Composition{
-		Width: 120, Height: 120, Frames: 1,
+	tl := Timeline{
+		Width: 120, Height: 120, Duration: lasting(1),
 		Background: core.RGB(0x000000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			f.Draw3D(d, core.ImageSource{Pixels: src, Size: core.Size{Width: 60, Height: 60}}, 30, 30, 0, 0, Draw3DOptions{
 				Transform: core.Transform{
 					Perspective: 400,
 					RotateX:     25,
 				},
 			})
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,11 +269,11 @@ func TestDraw3DRawImage(t *testing.T) {
 
 func TestEffectsMotionBlurAndTransform(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 160, Height: 120, Frames: 10,
+	tl := Timeline{
+		Width: 160, Height: 120, Duration: lasting(10),
 		Background: core.RGB(0x101828),
 		MotionBlur: MotionBlur{Samples: 3},
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xff4040)).FillRect(0, 0, 80, 120)
 			d.SetFillColor(core.RGB(0x4080ff)).FillRect(80, 0, 80, 120)
 
@@ -290,9 +290,9 @@ func TestEffectsMotionBlurAndTransform(t *testing.T) {
 			f.Draw3D(d, card, 50, 40, 60, 40, Draw3DOptions{
 				Transform: core.Transform{Perspective: 500, RotateY: angle},
 			})
-		},
+		}),
 	}
-	img, err := Still(comp, 5, Options{})
+	img, err := Still(tl, 5, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,10 +305,10 @@ func TestEffectsMotionBlurAndTransform(t *testing.T) {
 
 func TestEffectsSoftwareFallback(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 120, Height: 120, Frames: 1,
+	tl := Timeline{
+		Width: 120, Height: 120, Duration: lasting(1),
 		Background: core.RGB(0x000000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 60, 120)
 			d.SetFillColor(core.RGB(0x0000ff)).FillRect(60, 0, 60, 120)
 			f.BackdropBlur(d, 20, 10, 80, 40, BackdropBlur{Radius: 6, CornerRadius: 8})
@@ -319,22 +319,22 @@ func TestEffectsSoftwareFallback(t *testing.T) {
 			f.Draw3D(d, card, 40, 50, 40, 20, Draw3DOptions{
 				Transform: core.Transform{Perspective: 400, RotateY: 20},
 			})
-		},
+		}),
 	}
 	pics := newPictures(1, false)
 	fx := newEffects()
-	drawings, err := comp.record(0, pics, fx)
+	drawings, err := tl.record(0, pics, fx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, clear := comp.clearColor()
-	sw, err := newCompositor(comp.Width, comp.Height, 1, clear, true)
+	_, clear := tl.clearColor()
+	sw, err := newCompositor(tl.Width, tl.Height, 1, clear, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sw.close()
 
-	steps, err := comp.plan(drawings[0], pics.take(1), fx.take())
+	steps, err := tl.plan(drawings[0], pics.take(1), fx.take())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,18 +367,18 @@ func luminance(c color.RGBA) float64 {
 
 func TestEffectsRotated(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 160, Height: 160, Frames: 1,
+	tl := Timeline{
+		Width: 160, Height: 160, Duration: lasting(1),
 		Background: core.RGB(0x000000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 80, 160)
 			d.SetFillColor(core.RGB(0x0000ff)).FillRect(80, 0, 80, 160)
 			d.Save().Translate(80, 80).Rotate(float32(math.Pi / 6))
 			f.Glass(d, -40, -30, 80, 60, Glass{Effect: core.GlassRegular, CornerRadius: 12})
 			d.Restore()
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,16 +396,16 @@ func TestEffectsRotated(t *testing.T) {
 
 func TestPlayerWithEffects(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 120, Height: 80, FPS: 10, Frames: 5,
+	tl := Timeline{
+		Width: 120, Height: 80, FPS: 10, Duration: lasting(5, 10),
 		Background: core.RGB(0x203040),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xff4040)).FillRect(0, 0, 60, 80)
 			f.BackdropBlur(d, 20, 15, 80, 50, BackdropBlur{Radius: 6, CornerRadius: 10})
-		},
+		}),
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		p := NewPlayer(cx, comp)
+		p := NewPlayer(cx, tl)
 		c := p.Canvas()
 		c.TestID = "fx-preview"
 		c.Class = "w-[240px] h-[160px]"
@@ -420,45 +420,33 @@ func TestPlayerWithEffects(t *testing.T) {
 
 func TestGlassAndBackdropBlurInsideTransition(t *testing.T) {
 	needRenderer(t)
-	s := Series{
-		Scenes: []Scene{
-			{
-				Frames: 10,
-				Draw: func(d *core.Drawing, f Frame) {
-					f.Glass(d, 20, 20, 60, 40, Glass{
-						Effect:       core.GlassRegular,
-						CornerRadius: 12,
-						Tint:         core.RGBA(0xffffff, 0.3),
-					})
-					f.BackdropBlur(d, 100, 20, 60, 40, BackdropBlur{
-						Radius:       8,
-						CornerRadius: 12,
-					})
-				},
-			},
-			{
-				Frames: 10,
-				Draw:   func(d *core.Drawing, f Frame) {},
-			},
+	s := Timeline{Tracks: crossing(10, 6, Transition{Present: BlurFade(6)},
+		func(d *core.Drawing, f Frame) {
+			f.Glass(d, 20, 20, 60, 40, Glass{
+				Effect:       core.GlassRegular,
+				CornerRadius: 12,
+				Tint:         core.RGBA(0xffffff, 0.3),
+			})
+			f.BackdropBlur(d, 100, 20, 60, 40, BackdropBlur{
+				Radius:       8,
+				CornerRadius: 12,
+			})
 		},
-		Transitions: []Transition{
-			{Frames: 6, Timing: LinearTiming(), Present: BlurFade(6)},
-		},
-	}
-	comp := Composition{
-		Width: 180, Height: 80, Frames: s.Frames(),
+		func(d *core.Drawing, f Frame) {})}
+	tl := Timeline{
+		Width: 180, Height: 80, Duration: s.end(),
 		Background: core.RGB(0xf8f0ff),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xf8f0ff)).FillRect(0, 0, 180, 80)
-			s.Draw(d, f)
-		},
+			s.draw(d, f)
+		}),
 	}
 	// Frame 2 is before the transition; frame 5 is near the start of the transition.
-	before, err := Still(comp, 2, Options{})
+	before, err := Still(tl, 2, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	during, err := Still(comp, 5, Options{})
+	during, err := Still(tl, 5, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,19 +480,19 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp := Composition{
-		Width: 80, Height: 40, Frames: 5,
+	tl := Timeline{
+		Width: 80, Height: 40, Duration: lasting(5),
 		Background: core.RGB(0xff0000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.Save().Translate(10, 0)
 			d.DrawShader(kage.Paint(core.Uniforms{"Level": f.Progress()}), 0, 0, 20, 40)
 			d.Restore()
 			d.DrawShader(wgsl.Paint(nil), 40, 0, 40, 40)
-		},
+		}),
 	}
 	var first, mid *image.RGBA
 	for _, i := range []int{0, 2, 2} {
-		img, err := Still(comp, i, Options{})
+		img, err := Still(tl, i, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

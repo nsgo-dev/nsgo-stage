@@ -14,9 +14,9 @@ func TestModel3DStill(t *testing.T) {
 	}
 	defer sc.Close()
 
-	comp := composition(sc, nil)
-	comp.Width, comp.Height, comp.Scale = 320, 180, 1
-	img, err := motion.Still(comp, 30, motion.Options{})
+	tl := film(sc, nil)
+	tl.Width, tl.Height, tl.Scale = 320, 180, 1
+	img, err := motion.Still(tl, 30, motion.Options{})
 	if errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)
 	}
@@ -25,8 +25,8 @@ func TestModel3DStill(t *testing.T) {
 	}
 	// Verify the right half (where the 3D sculpture sits) has bright rendered pixels.
 	var bright int
-	for y := 20; y < comp.Height-20; y++ {
-		for x := comp.Width / 2; x < comp.Width-10; x++ {
+	for y := 20; y < tl.Height-20; y++ {
+		for x := tl.Width / 2; x < tl.Width-10; x++ {
 			c := img.RGBAAt(x, y)
 			if int(c.R)+int(c.G)+int(c.B) > 260 {
 				bright++

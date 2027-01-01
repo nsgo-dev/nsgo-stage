@@ -79,22 +79,22 @@ func (d *fakeDevice) Close() {
 	})
 }
 
-// movingLayer is a composition whose frames differ and need a compositor.
-func movingLayer(frames int) Composition {
-	return Composition{Width: 48, Height: 32, Frames: frames, Background: core.RGB(0x203040), Draw: func(d *core.Drawing, f Frame) {
+// movingLayer is a timeline whose frames differ and need a compositor.
+func movingLayer(frames int) Timeline {
+	return Timeline{Width: 48, Height: 32, Duration: lasting(frames), Background: core.RGB(0x203040), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		f.Layer(d, LayerOptions{Blur: 1}, func(d *core.Drawing) {
 			d.SetFillColor(core.RGB(0xffc040)).FillRect(float32(f.Index), 8, 12, 12)
 		})
-	}}
+	})}
 }
 
 func TestLostDevices(t *testing.T) {
 	lost := gpu.Error{Code: gpu.ErrDeviceLost, Message: "reset"}
 	memory := gpu.Error{Code: gpu.ErrOutOfMemory, Message: "OpenGL ran out of memory"}
 	const frames = 24
-	comp := movingLayer(frames)
+	tl := movingLayer(frames)
 	was := noGPU.Swap(true)
-	want := renderAll(t, comp, Options{})
+	want := renderAll(t, tl, Options{})
 	noGPU.Store(was)
 
 	for _, test := range []struct {
@@ -146,7 +146,7 @@ func TestLostDevices(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := test.gpu
 			f.use(t)
-			got := renderAll(t, comp, Options{Workers: 8})
+			got := renderAll(t, tl, Options{Workers: 8})
 			if len(got) != frames {
 				t.Fatalf("rendered %d frames, want %d", len(got), frames)
 			}
@@ -176,13 +176,13 @@ func TestNoDevice(t *testing.T) {
 		asked.Add(1)
 		return nil, gpu.Error{Code: gpu.ErrUnsupported}
 	}
-	comp := sceneComp(true)
-	got := renderAll(t, comp, Options{To: 4, Workers: 4})
+	tl := sceneComp(true)
+	got := renderAll(t, tl, Options{To: 4, Workers: 4})
 	if n := asked.Load(); n != 1 {
 		t.Errorf("asked for a device %d times", n)
 	}
 	noGPU.Store(true)
-	for i, want := range renderAll(t, comp, Options{To: 4}) {
+	for i, want := range renderAll(t, tl, Options{To: 4}) {
 		if over, most := diff(got[i], want, 0); over > 0 {
 			t.Errorf("frame %d: %d pixels differ from the CPU's, most by %d", i, over, most)
 		}
@@ -196,7 +196,7 @@ func TestProgressCountsSoftware(t *testing.T) {
 	memory := gpu.Error{Code: gpu.ErrOutOfMemory}
 	for _, test := range []struct {
 		name string
-		comp Composition
+		tl   Timeline
 		fail func(device, wait int) error
 		// from and to are the frames the CPU draws.
 		from, to int
@@ -220,7 +220,7 @@ func TestProgressCountsSoftware(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			(&fakeGPU{fail: test.fail}).use(t)
-			err := Frames(context.Background(), test.comp, Options{Workers: 1, Progress: func(p Progress) {
+			err := Frames(context.Background(), test.tl, Options{Workers: 1, Progress: func(p Progress) {
 				if want := max(min(p.Done, test.to)-test.from, 0); p.Software != want {
 					t.Errorf("%d of the first %d frames in software, want %d", p.Software, p.Done, want)
 				}
@@ -251,23 +251,23 @@ func TestDeviceFault(t *testing.T) {
 // go of its pictures as the frames pass them, not after as many frames each.
 func TestSoftwareTextures(t *testing.T) {
 	const frames, shared = 80, 4
-	comp := Composition{Width: 32, Height: 32, Frames: frames, Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: 32, Height: 32, Duration: lasting(frames), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		pic := f.Picture(16, 16, func(d *core.Drawing) {
 			d.SetFillColor(core.RGB(uint32(f.Index)*0x030201)).FillRect(0, 0, 16, 16)
 		})
 		f.Layer(d, LayerOptions{Blur: 1}, func(d *core.Drawing) { d.DrawImage(pic, 8, 8) })
-	}}
+	})}
 	needRenderer(t)
-	ds := newDevices(comp, 1, 24)
+	ds := newDevices(tl, 1, 24)
 	defer ds.close()
-	pics, fx := newPictures(comp.scale(), false), newEffects()
+	pics, fx := newPictures(tl.scale(), false), newEffects()
 	held := make([]*compositor, shared)
 	for i := range frames {
-		drawings, err := comp.record(i, pics, fx)
+		drawings, err := tl.record(i, pics, fx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		steps, err := comp.plan(drawings[0], pics.take(i+1), fx.take())
+		steps, err := tl.plan(drawings[0], pics.take(i+1), fx.take())
 		if err != nil {
 			t.Fatal(err)
 		}

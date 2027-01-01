@@ -55,12 +55,12 @@ By default, `stage3d` renders on the hardware GPU (falling back to Kiln's CPU re
 | Procedural build and cache | `Quality` (`kiln.QualityFull` or `QualityDraft`), `Params`, `Seed`, `CacheDir`, `CacheMaxBytes` |
 | Cutscenes | `CutscenePath`, `CutsceneLoop`, `CutsceneFPS` |
 
-## Draw in motion.Composition.Draw
+## Draw in a motion.Draw
 
-Call `sc.Draw` inside `motion.Composition.Draw`, or `sc.Image` when you need a `core.ImageSource` directly (for example to pass into `f.Draw3D`):
+Call `sc.Draw` inside a `motion.Draw`, or `sc.Image` when you need a `core.ImageSource` directly (for example to pass into `f.Draw3D`):
 
 ```go
-Draw: func(d *core.Drawing, f motion.Frame) {
+model := motion.Draw(func(d *core.Drawing, f motion.Frame) {
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
 
 	// Orbit smoothly around the asset over the video duration.
@@ -75,7 +75,7 @@ Draw: func(d *core.Drawing, f motion.Frame) {
 			FocalLengthMM: 50, // Optional 35mm focal length; or set Ortho: true
 		},
 	})
-}
+})
 ```
 
 `stage3d.DrawOptions` selects the camera in this order:

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
@@ -24,12 +25,12 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		log.Fatal(err)
 	}
-	comp, err := film()
+	tl, err := film()
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Grain takes more bits than a clean picture does.
-	err = motion.Video(context.Background(), comp, path, motion.Options{
+	err = motion.Video(context.Background(), tl, path, motion.Options{
 		Quality: 90, Progress: motion.ProgressBar(os.Stdout),
 	})
 	if err != nil {
@@ -38,11 +39,11 @@ func main() {
 	}
 }
 
-// film is the composition.
-func film() (motion.Composition, error) {
+// film is the timeline.
+func film() (motion.Timeline, error) {
 	lut, err := motion.ParseCube(printLUT())
 	if err != nil {
-		return motion.Composition{}, err
+		return motion.Timeline{}, err
 	}
 	grain := motion.Grain{Strength: 0.02}
 	warm := motion.Grade{
@@ -56,9 +57,9 @@ func film() (motion.Composition, error) {
 		Gamma: [3]float32{-0.15, -0.05, 0.1}, Contrast: 0.15, Saturation: -0.35,
 		Vignette: motion.Vignette{Strength: 0.7, Start: 0.2}, Grain: grain,
 	}
-	return motion.Composition{
-		Width: 1280, Height: 720, FPS: 30, Frames: 210, Scale: 2,
-		Draw: func(d *core.Drawing, f motion.Frame) {
+	return motion.Timeline{
+		Width: 1280, Height: 720, FPS: 30, Scale: 2, Duration: 7 * time.Second,
+		Tracks: []motion.Track{{Clips: []motion.Clip{{Source: motion.Draw(func(d *core.Drawing, f motion.Frame) {
 			w, h := float32(f.Size.Width), float32(f.Size.Height)
 			ease := motion.Interpolation{Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeInOut}}
 			landscape(d, f)
@@ -76,7 +77,7 @@ func film() (motion.Composition, error) {
 				label(d, "Before", x-14, 34, core.TextAlignRight)
 				label(d, "After", x+14, 34, core.TextAlignLeft)
 			}
-		},
+		})}}}},
 	}, nil
 }
 

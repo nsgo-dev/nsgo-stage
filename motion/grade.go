@@ -64,7 +64,7 @@ type Vignette struct {
 // none on pure black and white, as grains of silver scatter.
 //
 // It lies on the frame rather than on the layer: which specks there are
-// depends only on the frame's number in the composition and the place in the
+// depends only on the frame's number in the timeline and the place in the
 // frame. They change with every frame and are the same each time it is
 // rendered, they stay put when the layer moves, and scenes with grain
 // cross-fade without losing it. All motion blur samples of a frame have the

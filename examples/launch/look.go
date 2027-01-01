@@ -57,9 +57,9 @@ var (
 
 // appear is how far an element that starts entering on frame at of f
 // has come in, eased from 0 to 1 over two thirds of a second. Frames
-// count from just before the middle of the scene's entering transition.
+// count from just before the scene's cut.
 func appear(f motion.Frame, at float64) float32 {
-	at += overlap/2 - 3
+	at += leadFrames - 3
 	return float32(f.Interpolate([]float64{at, at + 20}, []float64{0, 1}, easeOut))
 }
 

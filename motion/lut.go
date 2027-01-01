@@ -10,7 +10,7 @@ import (
 )
 
 // LUT is a color look-up table, for Grade.LUT. It never changes, so any number
-// of frames and compositions may share it.
+// of frames and timelines may share it.
 type LUT struct {
 	title string
 	// mix are the tables the LUT gives the mean of, by their shares.

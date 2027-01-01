@@ -20,7 +20,7 @@ Video rasterization uses NSGo's windowless canvas player on macOS, Windows, and 
 | --- | --- |
 | `motion.Image`, `motion.Images`, `motion.Still`, `motion.GIF` | No |
 | `audio.Render`, `audio.Audio` (`.wav`) | No |
-| `motion.Video` (`.mp4`, `.mov`, `.webm`), `motion.OpenClip` | Yes |
+| `motion.Video` (`.mp4`, `.mov`, `.webm`), `motion.OpenFootage` | Yes |
 | `audio.OpenSound`, `audio.Audio` (`.m4a`, `.aac`, `.mp3`) | Yes |
 
 In NSGo apps, `nsgo build` bundles FFmpeg automatically. For standalone Go programs during development:
@@ -89,34 +89,38 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// 2. Compose and render video (30 FPS * 8 s = 240 frames).
-	comp := motion.Composition{
+	// 2. Cut and render the video: a drawing and its music.
+	film := motion.Timeline{
 		Width:      1080,
 		Height:     1512,
 		FPS:        30,
-		Frames:     240,
+		Duration:   8 * time.Second,
 		Scale:      2, // Draw in 540x756 points
 		Background: core.RGB(0x101418),
 		MotionBlur: motion.MotionBlur{Samples: 2},
-		Sound:      sound,
-		Draw: func(d *core.Drawing, f motion.Frame) {
-			w, h := float32(f.Size.Width), float32(f.Size.Height)
-			s := float32(f.Spring(core.SpringConfig{Damping: 12}))
-			d.SetAlpha(min(s, 1)).
-				SetTextAlign(core.TextAlignCenter).
-				SetFillColor(core.RGB(0xffffff)).
-				FillText("Hello Stage", w/2, h/2+40*(1-s), core.Font{Size: 56, Weight: core.FontWeightBold})
+		Tracks: []motion.Track{
+			{Clips: []motion.Clip{{Source: motion.Draw(title)}}},
+			{Clips: []motion.Clip{{Source: motion.Sound(sound)}}},
 		},
 	}
 
 	if err := os.MkdirAll("dist", 0o755); err != nil {
 		log.Fatal(err)
 	}
-	if err := motion.Video(ctx, comp, "dist/out.mp4", motion.Options{
+	if err := motion.Video(ctx, film, "dist/out.mp4", motion.Options{
 		Progress: motion.ProgressBar(os.Stdout),
 	}); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func title(d *core.Drawing, f motion.Frame) {
+	w, h := float32(f.Size.Width), float32(f.Size.Height)
+	s := float32(f.Spring(core.SpringConfig{Damping: 12}))
+	d.SetAlpha(min(s, 1)).
+		SetTextAlign(core.TextAlignCenter).
+		SetFillColor(core.RGB(0xffffff)).
+		FillText("Hello Stage", w/2, h/2+40*(1-s), core.Font{Size: 56, Weight: core.FontWeightBold})
 }
 ```
 
@@ -133,24 +137,24 @@ go run .
 Call `motion.Image` to export a poster, cover, social card, or a single video frame without FFmpeg:
 
 ```go
-comp := motion.Composition{
+film := motion.Timeline{
 	Width:      1200,
 	Height:     630,
 	Scale:      2, // Draw in 600x315 points
 	Background: core.RGB(0x101418),
-	Draw: func(d *core.Drawing, f motion.Frame) {
+	Tracks: []motion.Track{{Clips: []motion.Clip{{Source: motion.Draw(func(d *core.Drawing, f motion.Frame) {
 		w, h := float32(f.Size.Width), float32(f.Size.Height)
 		d.SetTextAlign(core.TextAlignCenter).
 			SetFillColor(core.RGB(0xffffff)).
 			FillText("NSGo Stage", w/2, h/2, core.Font{Size: 48, Weight: core.FontWeightBold})
-	},
+	})}}}},
 }
-if err := motion.Image(context.Background(), comp, "dist/card.png", motion.Options{}); err != nil {
+if err := motion.Image(context.Background(), film, "dist/card.png", motion.Options{}); err != nil {
 	log.Fatal(err)
 }
 ```
 
-- `motion.Image` treats zero `Frames` as `1`, picks PNG or JPEG from the path extension, creates parent directories, and writes atomically.
+- `motion.Image` gives a timeline without a length one frame, picks PNG or JPEG from the path extension, creates parent directories, and writes atomically.
 - Set `motion.Options{From: frameIndex}` to inspect any frame of a multi-frame video before encoding the whole file.
 
 ## Next steps

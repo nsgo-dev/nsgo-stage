@@ -16,12 +16,12 @@ var (
 	checkFont  = core.Font{Size: 24, Weight: core.FontWeightBold}
 )
 
-// checked checks a 3 s composition of 320 by 180 points over dark gray.
+// checked checks a 3 s timeline of 320 by 180 points over dark gray.
 func checked(t *testing.T, opts CheckOptions, draw func(d *core.Drawing, f Frame)) []Finding {
 	t.Helper()
 	needRenderer(t)
-	comp := Composition{Width: 640, Height: 360, Scale: 2, Frames: 90, Background: core.RGB(0x202020), Draw: draw}
-	found, err := Check(context.Background(), comp, opts)
+	tl := Timeline{Width: 640, Height: 360, Scale: 2, Duration: lasting(90), Background: core.RGB(0x202020), Tracks: drawn(draw)}
+	found, err := Check(context.Background(), tl, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,17 +37,15 @@ func title(d *core.Drawing, text string, x, y float32) {
 
 // TestCheckKeepsQuiet draws what videos normally do, none of it a finding.
 func TestCheckKeepsQuiet(t *testing.T) {
-	scene := func(bg core.Color, text string) Scene {
-		return Scene{Frames: 50, Draw: func(d *core.Drawing, f Frame) {
+	scene := func(bg core.Color, text string) Draw {
+		return func(d *core.Drawing, f Frame) {
 			d.SetFillColor(bg).FillRect(0, 0, 320, 180)
 			title(d, text, 40, 90)
-		}}
+		}
 	}
 	joined := func(p Presentation) func(d *core.Drawing, f Frame) {
-		return Series{
-			Scenes:      []Scene{scene(core.RGB(0x203050), "One scene"), scene(core.RGB(0x502030), "Another")},
-			Transitions: []Transition{{Frames: 10, Present: p}},
-		}.Draw
+		return Timeline{Tracks: crossing(50, 10, Transition{Present: p},
+			scene(core.RGB(0x203050), "One scene"), scene(core.RGB(0x502030), "Another"))}.draw
 	}
 	cases := map[string]func(d *core.Drawing, f Frame){
 		"at rest": func(d *core.Drawing, f Frame) { title(d, "Hello there", 40, 90) },
@@ -279,6 +277,12 @@ func TestCheckFindsText(t *testing.T) {
 	needRenderer(t)
 	word := func(d *core.Drawing, x, y float32) { title(d, "Hum", x, y) }
 	spin := core.Transform{Perspective: 500, RotateY: 40, RotateX: -20}
+	entering := func(t Transition) Draw {
+		t.Duration = lasting(2)
+		return Timeline{Tracks: []Track{{Clips: []Clip{{
+			Source: Draw(func(d *core.Drawing, f Frame) { word(d, 100, 90) }), Duration: lasting(2), Enter: t,
+		}}}}}.draw
+	}
 	cases := map[string]func(d *core.Drawing, f Frame){
 		"picture": func(d *core.Drawing, f Frame) {
 			d.DrawImageIn(f.Picture(100, 50, func(d *core.Drawing) { word(d, 10, 30) }), 60, 40, 200, 100)
@@ -298,18 +302,13 @@ func TestCheckFindsText(t *testing.T) {
 		"3D": func(d *core.Drawing, f Frame) {
 			f.Draw3D(d, f.Picture(160, 80, func(d *core.Drawing) { word(d, 40, 50) }), 80, 50, 160, 80, Draw3DOptions{Transform: spin})
 		},
-		"fade": Series{
-			Scenes: []Scene{{Frames: 2, Draw: func(d *core.Drawing, f Frame) { word(d, 100, 90) }}, {Frames: 2}}, Transitions: []Transition{{Frames: 2, Timing: func(Frame) float64 { return 0.1 }}},
-		}.Draw,
-		"slide": Series{
-			Scenes:      []Scene{{Frames: 2, Draw: func(d *core.Drawing, f Frame) { word(d, 100, 90) }}, {Frames: 2}},
-			Transitions: []Transition{{Frames: 2, Timing: func(Frame) float64 { return 0.2 }, Present: Slide(FromLeft)}},
-		}.Draw,
+		"fade":  entering(Transition{Timing: func(Frame) float64 { return 0.9 }}),
+		"slide": entering(Transition{Timing: func(Frame) float64 { return 0.8 }, Present: Slide(FromLeft)}),
 	}
 	for name, draw := range cases {
 		t.Run(name, func(t *testing.T) {
-			comp := Composition{Width: 640, Height: 360, Scale: 2, Frames: 2, Draw: draw}
-			c := &checker{comp: comp, opts: CheckOptions{Every: 1}, frames: []int{0}, shapes: map[glyphsKey]*glyphs{}}
+			tl := Timeline{Width: 640, Height: 360, Scale: 2, Duration: lasting(2), Tracks: drawn(draw)}
+			c := &checker{tl: tl, opts: CheckOptions{Every: 1}, frames: []int{0}, shapes: map[glyphsKey]*glyphs{}}
 			if err := c.follow(context.Background()); err != nil {
 				t.Fatal(err)
 			}
@@ -322,13 +321,13 @@ func TestCheckFindsText(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := g.bounds(r)
-			img, err := Still(comp, 0, Options{})
+			img, err := Still(tl, 0, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := nothing
-			for y := range comp.Height {
-				for x := range comp.Width {
+			for y := range tl.Height {
+				for x := range tl.Width {
 					if c := img.RGBAAt(x, y); c != (color.RGBA{A: 255}) && c.R >= 64 {
 						want = want.add(float64(x), float64(y)).add(float64(x+1), float64(y+1))
 					}
@@ -347,10 +346,10 @@ func TestCheckFindsText(t *testing.T) {
 func TestCheckStill(t *testing.T) {
 	needRenderer(t)
 	// A poster rests, and nobody hurries its reader.
-	comp := Composition{Width: 320, Height: 180, Background: core.RGB(0x202020), Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{Width: 320, Height: 180, Background: core.RGB(0x202020), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		title(d, "A poster with a good many words on it", -20, 90)
-	}}
-	found, err := Check(context.Background(), comp, CheckOptions{})
+	})}
+	found, err := Check(context.Background(), tl, CheckOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,21 +377,21 @@ func TestCheckUnseen(t *testing.T) {
 func TestCheckErrors(t *testing.T) {
 	needRenderer(t)
 	draw := func(d *core.Drawing, f Frame) { title(d, "Hello", 40, 90) }
-	comp := Composition{Width: 64, Height: 64, Frames: 10, Draw: draw}
-	if _, err := Check(context.Background(), comp, CheckOptions{From: 5, To: 11}); err == nil {
+	tl := Timeline{Width: 64, Height: 64, Duration: lasting(10), Tracks: drawn(draw)}
+	if _, err := Check(context.Background(), tl, CheckOptions{From: 5, To: 11}); err == nil {
 		t.Error("frames past the end check")
 	}
-	if _, err := Check(context.Background(), Composition{}, CheckOptions{}); !errors.Is(err, ErrInvalidComposition) {
+	if _, err := Check(context.Background(), Timeline{}, CheckOptions{}); !errors.Is(err, ErrInvalidTimeline) {
 		t.Errorf("error %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Check(ctx, comp, CheckOptions{}); !errors.Is(err, context.Canceled) {
+	if _, err := Check(ctx, tl, CheckOptions{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("error %v, want canceled", err)
 	}
 	broken := errors.New("broken")
-	comp.Draw = func(d *core.Drawing, f Frame) { f.Fail(broken) }
-	if _, err := Check(context.Background(), comp, CheckOptions{}); !errors.Is(err, broken) {
+	tl.Tracks = drawn(func(d *core.Drawing, f Frame) { f.Fail(broken) })
+	if _, err := Check(context.Background(), tl, CheckOptions{}); !errors.Is(err, broken) {
 		t.Errorf("error %v, want what Draw failed with", err)
 	}
 }

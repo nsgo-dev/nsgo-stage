@@ -1025,7 +1025,7 @@ func isotropicScale(m matrix) (float64, bool) {
 // into verts (using the fast solid/2-stop layout or the general gradient layout
 // depending on paint.isGeneral), returning the updated slice and screen-pixel
 // bounding box.
-func (c Composition) emitSDF2D(verts []float32, tp *trackedPath, st drawState, paint gpu2dPaint, scale float64, stroke bool) ([]float32, box, bool) {
+func (c Timeline) emitSDF2D(verts []float32, tp *trackedPath, st drawState, paint gpu2dPaint, scale float64, stroke bool) ([]float32, box, bool) {
 	iso, ok := isotropicScale(st.m)
 	if !ok {
 		return verts, nothing, false
@@ -1130,7 +1130,7 @@ func (c Composition) emitSDF2D(verts []float32, tp *trackedPath, st drawState, p
 
 // emitPoly2D triangulates simple closed polygon subpath(s) and appends interior
 // triangles plus a boundary anti-aliasing fringe into verts.
-func (c Composition) emitPoly2D(verts []float32, subs []pathSub, st drawState, paint gpu2dPaint, scale float64) ([]float32, box, bool) {
+func (c Timeline) emitPoly2D(verts []float32, subs []pathSub, st drawState, paint gpu2dPaint, scale float64) ([]float32, box, bool) {
 	if len(subs) == 0 {
 		return verts, nothing, true
 	}
@@ -1171,7 +1171,7 @@ func (c Composition) emitPoly2D(verts []float32, subs []pathSub, st drawState, p
 	return verts, totalBox, true
 }
 
-func (c Composition) emitSinglePoly2D(verts []float32, rawPts [][2]float64, st drawState, paint gpu2dPaint, scale float64) ([]float32, box, bool) {
+func (c Timeline) emitSinglePoly2D(verts []float32, rawPts [][2]float64, st drawState, paint gpu2dPaint, scale float64) ([]float32, box, bool) {
 	if len(rawPts) < 3 || len(rawPts) > maxGPUPolyVerts {
 		return verts, nothing, false
 	}
@@ -1299,7 +1299,7 @@ func (c Composition) emitSinglePoly2D(verts []float32, rawPts [][2]float64, st d
 
 // emitStroke2D expands open or closed polylines (with optional dashes, caps
 // and joins) into anti-aliased GPU triangles.
-func (c Composition) emitStroke2D(verts []float32, subs []pathSub, st drawState, paint gpu2dPaint, scale float64) ([]float32, box, bool) {
+func (c Timeline) emitStroke2D(verts []float32, subs []pathSub, st drawState, paint gpu2dPaint, scale float64) ([]float32, box, bool) {
 	if st.lineWidth <= 0 || len(subs) == 0 {
 		return verts, nothing, true
 	}

@@ -369,8 +369,8 @@ func (s *Space) sort(d *core.Drawing) error {
 }
 
 // seen returns how l is seen on a canvas that m maps to points of the
-// composition: under a transform when it faces the camera or has no place,
-// and else through the projection from its points to the composition's, with
+// timeline: under a transform when it faces the camera or has no place,
+// and else through the projection from its points to the timeline's, with
 // the transform that is closest to it at the layer's place. A layer wholly
 // closer than the camera sees is not seen.
 func (l *layerEffect) seen(m matrix, size core.Size, scale float64) (at matrix, tilted *projection, ok bool) {

@@ -20,7 +20,7 @@ go get github.com/nsgo-dev/nsgo-stage/stage3d@main # 可选：通过 Kiln 无窗
 | --- | --- |
 | `motion.Image`、`motion.Images`、`motion.Still`、`motion.GIF` | 否 |
 | `audio.Render`、`audio.Audio`（`.wav`） | 否 |
-| `motion.Video`（`.mp4`、`.mov`、`.webm`）、`motion.OpenClip` | 是 |
+| `motion.Video`（`.mp4`、`.mov`、`.webm`）、`motion.OpenFootage` | 是 |
 | `audio.OpenSound`、`audio.Audio`（`.m4a`、`.aac`、`.mp3`） | 是 |
 
 在 NSGo 应用中，`nsgo build` 会自动打包 FFmpeg。开发阶段运行独立 Go 程序时：
@@ -89,34 +89,38 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// 2. 编排并渲染视频（30 FPS * 8 秒 = 240 帧）。
-	comp := motion.Composition{
+	// 2. 剪辑并渲染视频：一段绘制和它的配乐。
+	film := motion.Timeline{
 		Width:      1080,
 		Height:     1512,
 		FPS:        30,
-		Frames:     240,
+		Duration:   8 * time.Second,
 		Scale:      2, // 在 540x756 点坐标系中绘制
 		Background: core.RGB(0x101418),
 		MotionBlur: motion.MotionBlur{Samples: 2},
-		Sound:      sound,
-		Draw: func(d *core.Drawing, f motion.Frame) {
-			w, h := float32(f.Size.Width), float32(f.Size.Height)
-			s := float32(f.Spring(core.SpringConfig{Damping: 12}))
-			d.SetAlpha(min(s, 1)).
-				SetTextAlign(core.TextAlignCenter).
-				SetFillColor(core.RGB(0xffffff)).
-				FillText("Hello Stage", w/2, h/2+40*(1-s), core.Font{Size: 56, Weight: core.FontWeightBold})
+		Tracks: []motion.Track{
+			{Clips: []motion.Clip{{Source: motion.Draw(title)}}},
+			{Clips: []motion.Clip{{Source: motion.Sound(sound)}}},
 		},
 	}
 
 	if err := os.MkdirAll("dist", 0o755); err != nil {
 		log.Fatal(err)
 	}
-	if err := motion.Video(ctx, comp, "dist/out.mp4", motion.Options{
+	if err := motion.Video(ctx, film, "dist/out.mp4", motion.Options{
 		Progress: motion.ProgressBar(os.Stdout),
 	}); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func title(d *core.Drawing, f motion.Frame) {
+	w, h := float32(f.Size.Width), float32(f.Size.Height)
+	s := float32(f.Spring(core.SpringConfig{Damping: 12}))
+	d.SetAlpha(min(s, 1)).
+		SetTextAlign(core.TextAlignCenter).
+		SetFillColor(core.RGB(0xffffff)).
+		FillText("Hello Stage", w/2, h/2+40*(1-s), core.Font{Size: 56, Weight: core.FontWeightBold})
 }
 ```
 
@@ -133,24 +137,24 @@ go run .
 调用 `motion.Image` 可在不依赖 FFmpeg 的情况下导出海报、封面、分享卡片或视频单帧：
 
 ```go
-comp := motion.Composition{
+film := motion.Timeline{
 	Width:      1200,
 	Height:     630,
 	Scale:      2, // 在 600x315 点坐标系中绘制
 	Background: core.RGB(0x101418),
-	Draw: func(d *core.Drawing, f motion.Frame) {
+	Tracks: []motion.Track{{Clips: []motion.Clip{{Source: motion.Draw(func(d *core.Drawing, f motion.Frame) {
 		w, h := float32(f.Size.Width), float32(f.Size.Height)
 		d.SetTextAlign(core.TextAlignCenter).
 			SetFillColor(core.RGB(0xffffff)).
 			FillText("NSGo Stage", w/2, h/2, core.Font{Size: 48, Weight: core.FontWeightBold})
-	},
+	})}}}},
 }
-if err := motion.Image(context.Background(), comp, "dist/card.png", motion.Options{}); err != nil {
+if err := motion.Image(context.Background(), film, "dist/card.png", motion.Options{}); err != nil {
 	log.Fatal(err)
 }
 ```
 
-- `motion.Image` 将零值 `Frames` 视为 `1`，按扩展名选择 PNG 或 JPEG，自动创建父目录并原子写入。
+- `motion.Image` 为没有长度的时间轴渲染一帧，按扩展名选择 PNG 或 JPEG，自动创建父目录并原子写入。
 - 设置 `motion.Options{From: frameIndex}` 可在整片编码前抽查多帧视频的任意一帧。
 
 ## 下一步
