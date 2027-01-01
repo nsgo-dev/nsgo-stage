@@ -9,52 +9,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-func fillScene(c core.Color, frames int) Scene {
-	return Scene{Frames: frames, Draw: func(d *core.Drawing, f Frame) {
+func filled(c core.Color) Draw {
+	return func(d *core.Drawing, f Frame) {
 		// Its own alpha, which a fade multiplies.
 		d.SetAlpha(1).SetFillColor(c).FillRect(0, 0, float32(f.Size.Width), float32(f.Size.Height))
-	}}
-}
-
-func TestSeriesFrames(t *testing.T) {
-	a, b, c := Scene{Frames: 20}, Scene{Frames: 20}, Scene{Frames: 15}
-	cases := []struct {
-		s    Series
-		want int
-	}{
-		{Series{}, 0},
-		{Series{Scenes: []Scene{a}}, 20},
-		{Series{Scenes: []Scene{a, b, c}}, 55},
-		{Series{Scenes: []Scene{a, b, c}, Transitions: []Transition{{Frames: 10}}}, 45},
-		{Series{Scenes: []Scene{a, b, c}, Transitions: []Transition{{Frames: 10}, {Frames: 5}}}, 40},
-		// The second shortens to the 10 frames b has left.
-		{Series{Scenes: []Scene{a, b, c}, Transitions: []Transition{{Frames: 10}, {Frames: 30}}}, 35},
-	}
-	for _, c := range cases {
-		if got := c.s.Frames(); got != c.want {
-			t.Errorf("%d scenes, %+v: Frames = %d, want %d", len(c.s.Scenes), c.s.Transitions, got, c.want)
-		}
-	}
-}
-
-func TestSeriesFrame(t *testing.T) {
-	var seen []Frame
-	record := func(frames int) Scene {
-		return Scene{Frames: frames, Draw: func(_ *core.Drawing, f Frame) { seen = append(seen, f) }}
-	}
-	s := Series{Scenes: []Scene{record(20), record(20)}, Transitions: []Transition{{Frames: 10}}}
-	comp := Composition{Width: 4, Height: 4, FPS: 30, Frames: s.Frames()}
-	for i, want := range map[int][]int{5: {5}, 15: {15, 5}, 25: {15}} {
-		seen = nil
-		s.Draw(core.NewDrawing(nil), comp.frame(float64(i)))
-		if len(seen) != len(want) {
-			t.Fatalf("frame %d drew %d scenes, want %d", i, len(seen), len(want))
-		}
-		for j, f := range seen {
-			if f.Index != want[j] || f.Count != 20 {
-				t.Errorf("frame %d, scene %d: index %d of %d, want %d of 20", i, j, f.Index, f.Count, want[j])
-			}
-		}
 	}
 }
 
@@ -83,13 +41,10 @@ func TestTransitions(t *testing.T) {
 		}, []pixel{{20, 10, color.RGBA{128, 0, 128, 255}}}},
 	}
 	for _, c := range cases {
-		s := Series{
-			Scenes:      []Scene{fillScene(core.RGB(0xff0000), 20), fillScene(core.RGB(0x0000ff), 20)},
-			Transitions: []Transition{{Frames: 10, Present: c.present}},
-		}
-		comp := Composition{Width: 40, Height: 20, Frames: s.Frames(), Draw: s.Draw}
+		tracks := crossing(20, 10, Transition{Present: c.present}, filled(core.RGB(0xff0000)), filled(core.RGB(0x0000ff)))
+		tl := Timeline{Width: 40, Height: 20, Tracks: tracks}
 		// Halfway through the transition, frames 10 to 19.
-		img, err := Still(comp, 15, Options{})
+		img, err := Still(tl, 15, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,18 +92,15 @@ func TestFadeOffscreenNoBleedThrough(t *testing.T) {
 	needRenderer(t)
 	// Leaving scene has a green rect completely covered by a red rect.
 	// With offscreen compositing, fading to blue must NOT bleed green through.
-	leaving := Scene{Frames: 20, Draw: func(d *core.Drawing, f Frame) {
+	leaving := func(d *core.Drawing, f Frame) {
 		w, h := float32(f.Size.Width), float32(f.Size.Height)
 		d.SetFillColor(core.RGB(0x00ff00)).FillRect(0, 0, w, h)
 		d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, w, h)
-	}}
-	entering := fillScene(core.RGB(0x0000ff), 20)
-	s := Series{
-		Scenes:      []Scene{leaving, entering},
-		Transitions: []Transition{{Frames: 10, Present: Fade()}},
 	}
-	comp := Composition{Width: 40, Height: 20, Frames: s.Frames(), Draw: s.Draw}
-	img, err := Still(comp, 15, Options{})
+	entering := filled(core.RGB(0x0000ff))
+	tracks := crossing(20, 10, Transition{Present: Fade()}, leaving, entering)
+	tl := Timeline{Width: 40, Height: 20, Tracks: tracks}
+	img, err := Still(tl, 15, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,22 +114,19 @@ func TestFadePreservesBackdrop(t *testing.T) {
 	needRenderer(t)
 	// Transparent scenes over a yellow backdrop: outside the scenes' boxes,
 	// the yellow backdrop must stay intact during an offscreen transition.
-	leftBox := Scene{Frames: 20, Draw: func(d *core.Drawing, _ Frame) {
+	leftBox := func(d *core.Drawing, _ Frame) {
 		d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 20, 20)
-	}}
-	rightBox := Scene{Frames: 20, Draw: func(d *core.Drawing, _ Frame) {
+	}
+	rightBox := func(d *core.Drawing, _ Frame) {
 		d.SetFillColor(core.RGB(0x0000ff)).FillRect(20, 0, 20, 20)
-	}}
-	s := Series{
-		Scenes:      []Scene{leftBox, rightBox},
-		Transitions: []Transition{{Frames: 10, Present: Fade()}},
 	}
-	comp := Composition{
-		Width: 60, Height: 20, Frames: s.Frames(),
+	tracks := crossing(20, 10, Transition{Present: Fade()}, leftBox, rightBox)
+	tl := Timeline{
+		Width: 60, Height: 20,
 		Background: core.RGB(0xffff00),
-		Draw:       s.Draw,
+		Tracks:     tracks,
 	}
-	img, err := Still(comp, 15, Options{})
+	img, err := Still(tl, 15, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,12 +150,9 @@ func TestGPUTransitions(t *testing.T) {
 
 	renderAt := func(present Presentation, frame int) *image.RGBA {
 		t.Helper()
-		s := Series{
-			Scenes:      []Scene{fillScene(core.RGB(0xff0000), 20), fillScene(core.RGB(0x0000ff), 20)},
-			Transitions: []Transition{{Frames: 10, Present: present}},
-		}
-		comp := Composition{Width: 80, Height: 40, Frames: s.Frames(), Draw: s.Draw}
-		img, err := Still(comp, frame, Options{})
+		tracks := crossing(20, 10, Transition{Present: present}, filled(core.RGB(0xff0000)), filled(core.RGB(0x0000ff)))
+		tl := Timeline{Width: 80, Height: 40, Tracks: tracks}
+		img, err := Still(tl, frame, Options{})
 		if err != nil {
 			t.Fatalf("render failed: %v", err)
 		}
@@ -262,16 +208,13 @@ func TestGPUTransitions(t *testing.T) {
 
 	t.Run("BlurFade", func(t *testing.T) {
 		// Leaving scene: left half white, right half black; entering: solid green.
-		split := Scene{Frames: 20, Draw: func(d *core.Drawing, _ Frame) {
+		split := func(d *core.Drawing, _ Frame) {
 			d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 40, 40)
 			d.SetFillColor(core.RGB(0x000000)).FillRect(40, 0, 40, 40)
-		}}
-		s := Series{
-			Scenes:      []Scene{split, fillScene(core.RGB(0x00ff00), 20)},
-			Transitions: []Transition{{Frames: 10, Present: BlurFade(12)}},
 		}
-		comp := Composition{Width: 80, Height: 40, Frames: s.Frames(), Draw: s.Draw}
-		img, err := Still(comp, 15, Options{})
+		tracks := crossing(20, 10, Transition{Present: BlurFade(12)}, split, filled(core.RGB(0x00ff00)))
+		tl := Timeline{Width: 80, Height: 40, Tracks: tracks}
+		img, err := Still(tl, 15, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -389,12 +332,9 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 	return select(a, b, uv.x < u.params0.x);
 }
 `, 0.3)
-	s := Series{
-		Scenes:      []Scene{fillScene(core.RGB(0xff0000), 20), fillScene(core.RGB(0x0000ff), 20)},
-		Transitions: []Transition{{Frames: 10, Present: custom}},
-	}
-	comp := Composition{Width: 40, Height: 20, Frames: s.Frames(), Draw: s.Draw}
-	img, err := Still(comp, 15, Options{})
+	tracks := crossing(20, 10, Transition{Present: custom}, filled(core.RGB(0xff0000)), filled(core.RGB(0x0000ff)))
+	tl := Timeline{Width: 40, Height: 20, Tracks: tracks}
+	img, err := Still(tl, 15, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,11 +347,8 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 
 	// Invalid WGSL must return an error rather than silently succeeding.
 	bad := ShaderTransition(`fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> { return invalid_symbol; }`)
-	sBad := Series{
-		Scenes:      []Scene{fillScene(core.RGB(0xff0000), 20), fillScene(core.RGB(0x0000ff), 20)},
-		Transitions: []Transition{{Frames: 10, Present: bad}},
-	}
-	compBad := Composition{Width: 40, Height: 20, Frames: sBad.Frames(), Draw: sBad.Draw}
+	tracks = crossing(20, 10, Transition{Present: bad}, filled(core.RGB(0xff0000)), filled(core.RGB(0x0000ff)))
+	compBad := Timeline{Width: 40, Height: 20, Tracks: tracks}
 	if _, err := Still(compBad, 15, Options{}); err == nil {
 		t.Fatal("invalid WGSL transition succeeded, want error")
 	}
@@ -419,21 +356,18 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 
 func TestTransitionWithMotionBlurAndNestedEffects(t *testing.T) {
 	needRenderer(t)
-	sceneWithBlur := Scene{Frames: 20, Draw: func(d *core.Drawing, f Frame) {
+	sceneWithBlur := func(d *core.Drawing, f Frame) {
 		d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 40, 40)
 		d.SetFillColor(core.RGB(0x00ff00)).FillRect(40, 0, 40, 40)
 		f.BackdropBlur(d, 20, 5, 40, 30, BackdropBlur{Radius: 6})
-	}}
-	s := Series{
-		Scenes:      []Scene{sceneWithBlur, fillScene(core.RGB(0x0000ff), 20)},
-		Transitions: []Transition{{Frames: 10, Present: Fade()}},
 	}
-	comp := Composition{
-		Width: 80, Height: 40, Frames: s.Frames(),
+	tracks := crossing(20, 10, Transition{Present: Fade()}, sceneWithBlur, filled(core.RGB(0x0000ff)))
+	tl := Timeline{
+		Width: 80, Height: 40,
 		MotionBlur: MotionBlur{Samples: 2},
-		Draw:       s.Draw,
+		Tracks:     tracks,
 	}
-	img, err := Still(comp, 15, Options{})
+	img, err := Still(tl, 15, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

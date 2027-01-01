@@ -43,7 +43,8 @@ comp := audio.Composition{
 ```
 
 Render and export:
-- `sound, err := audio.Render(ctx, comp)` -> `*audio.Sound` (48 kHz stereo `float32`, ready for `motion.Composition.Sound`).
+- `sound, err := audio.Render(ctx, comp)` -> `*audio.Sound` (48 kHz stereo `float32`, played in a clip of `motion.Sound(sound)`).
+- `audio.Mix(length, audio.Part{Sound, At, Duration, From, Rate, KeepPitch, LoopStart, LoopEnd, Volume, FadeIn, FadeOut}, ...)` -> `*audio.Sound`: sounds placed in time, peaks under -1 dBTP. A timeline mixes its clips with it.
 - `audio.Audio(ctx, comp, "dist/music.wav", audio.Options{Bits: 16})` -> `.wav` (pure Go, 16 or 24 bit), `.m4a`/`.aac` or `.mp3` (via `nsgo-media`, `Options.Bitrate`).
 - `audio.WriteSound(ctx, sound, path, opts)` writes an already-rendered `*audio.Sound`.
 - `audio.OpenSound(path)` decodes an audio or video file's audio into `*audio.Sound` (requires FFmpeg).
@@ -102,7 +103,7 @@ Pitches are MIDI note numbers (`60` = C4).
 
 ## Audio Visualization in Video Frames
 
-A rendered `*audio.Sound` is safe to read from `motion.Composition.Draw` at the frame's time:
+A rendered `*audio.Sound` is safe to read from a `motion.Draw` at the frame's time:
 - `sound.Waveform(at, window time.Duration, n int) []float64`: `n` peak amplitudes in `[0, 1]` centered/spanning `window` around `at`.
 - `sound.Spectrum(at time.Duration, n int) []float64`: `n` frequency-band magnitudes in `[0, 1]` at `at`.
 - `sound.Duration() time.Duration`, `sound.Samples() []float32`.

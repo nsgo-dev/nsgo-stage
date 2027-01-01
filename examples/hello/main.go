@@ -51,30 +51,39 @@ func chime() audio.Composition {
 	}
 }
 
-// titleCard is the composition, playing sound under its title.
-func titleCard(sound *audio.Sound) motion.Composition {
-	title := motion.SplitText("NSGo Stage", core.Font{Size: 56, Weight: core.FontWeightBold}, motion.ByCharacter)
-	return motion.Composition{
-		Width: 1280, Height: 720, FPS: 30, Frames: 90, Scale: 2,
-		Sound:      sound,
+// titleCard is the timeline: a bar sweeping in, the title over it from a third
+// of a second in, and the sound under both.
+func titleCard(sound *audio.Sound) motion.Timeline {
+	return motion.Timeline{
+		Width: 1280, Height: 720, FPS: 30, Scale: 2, Duration: 3 * time.Second,
 		Background: core.RGB(0x101418),
 		MotionBlur: motion.MotionBlur{Samples: 4},
-		Draw: func(d *core.Drawing, f motion.Frame) {
-			w, h := float32(f.Size.Width), float32(f.Size.Height)
-			// A bar sweeping in, then the title's letters rising
-			// one after another on springs, from behind their line.
-			bar := float32(f.Interpolate([]float64{0, 20}, []float64{0, 1}, motion.Interpolation{
-				Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeOut},
-			}))
-			d.SetFillColor(f.InterpolateColor([]float64{0, 89}, []core.Color{core.RGB(0xf0b040), core.RGB(0x40b0f0)})).
-				FillRect(0, h/2+40, w*bar, 6)
-			f.Sequence(10, 0, func(f motion.Frame) {
-				d.SetTextAlign(core.TextAlignCenter).SetFillColor(core.RGB(0xffffff))
-				title.Fill(d, w/2, h/2+20, func(p motion.TextPiece, s *motion.PieceStyle) {
-					in := float32(f.Stagger(p.Index, 1.5).Spring(core.SpringConfig{Damping: 12}))
-					s.Y, s.Mask = 70*(1-in), p.Row()
-				})
-			})
+		Tracks: []motion.Track{
+			{Clips: []motion.Clip{{Source: motion.Draw(bar)}}},
+			{Clips: []motion.Clip{{Source: motion.Draw(title), At: time.Second / 3}}},
+			{Clips: []motion.Clip{{Source: motion.Sound(sound)}}},
 		},
 	}
+}
+
+// bar sweeps in under the title and changes its color.
+func bar(d *core.Drawing, f motion.Frame) {
+	w, h := float32(f.Size.Width), float32(f.Size.Height)
+	in := float32(f.Interpolate([]float64{0, 20}, []float64{0, 1}, motion.Interpolation{
+		Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeOut},
+	}))
+	d.SetFillColor(f.InterpolateColor([]float64{0, 89}, []core.Color{core.RGB(0xf0b040), core.RGB(0x40b0f0)})).
+		FillRect(0, h/2+40, w*in, 6)
+}
+
+var letters = motion.SplitText("NSGo Stage", core.Font{Size: 56, Weight: core.FontWeightBold}, motion.ByCharacter)
+
+// title raises its letters one after another on springs, from behind their
+// line.
+func title(d *core.Drawing, f motion.Frame) {
+	d.SetTextAlign(core.TextAlignCenter).SetFillColor(core.RGB(0xffffff))
+	letters.Fill(d, float32(f.Size.Width)/2, float32(f.Size.Height)/2+20, func(p motion.TextPiece, s *motion.PieceStyle) {
+		in := float32(f.Stagger(p.Index, 1.5).Spring(core.SpringConfig{Damping: 12}))
+		s.Y, s.Mask = 70*(1-in), p.Row()
+	})
 }

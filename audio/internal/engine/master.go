@@ -267,3 +267,18 @@ func master(samples []float32, sampleRate int, target, ceilingDB float64, loop b
 		samples[i] = float32(min(max(v, -ceiling), ceiling))
 	}
 }
+
+// Limit holds the true peaks of interleaved stereo samples under ceiling
+// dBTP, in place. Samples already under it stay as they are.
+func Limit(samples []float32, sampleRate int, ceilingDB float64) {
+	if len(samples) < 2 {
+		return
+	}
+	ceiling := math.Pow(10, ceilingDB/20)
+	gains := limiterGains(truePeaks(samples, false), 1, ceiling, sampleRate, false)
+	for i := range samples {
+		if g := gains[i/2]; g < 1 {
+			samples[i] = float32(min(max(float64(samples[i])*float64(g), -ceiling), ceiling))
+		}
+	}
+}

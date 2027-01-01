@@ -39,7 +39,7 @@ func main() {
 	defer sc.Close()
 
 	if strings.HasSuffix(strings.ToLower(path), ".png") {
-		img, err := motion.Still(composition(sc, nil), 30, motion.Options{})
+		img, err := motion.Still(film(sc, nil), 30, motion.Options{})
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	err = motion.Video(context.Background(), composition(sc, sound), path, motion.Options{
+	err = motion.Video(context.Background(), film(sc, sound), path, motion.Options{
 		Progress: motion.ProgressBar(os.Stdout),
 	})
 	if err != nil {
@@ -91,12 +91,11 @@ func soundtrack() audio.Composition {
 	}
 }
 
-func composition(sc *stage3d.Scene, sound *audio.Sound) motion.Composition {
-	return motion.Composition{
-		Width: 1280, Height: 720, FPS: 30, Frames: 120, Scale: 2,
-		Sound:      sound,
+func film(sc *stage3d.Scene, sound *audio.Sound) motion.Timeline {
+	return motion.Timeline{
+		Width: 1280, Height: 720, FPS: 30, Scale: 2, Duration: 4 * time.Second,
 		Background: core.RGB(0x0d1322),
-		Draw: func(d *core.Drawing, f motion.Frame) {
+		Tracks: []motion.Track{{Clips: []motion.Clip{{Source: motion.Draw(func(d *core.Drawing, f motion.Frame) {
 			w, h := float32(f.Size.Width), float32(f.Size.Height)
 
 			// Soft gradient backdrop behind the 3D viewport.
@@ -137,6 +136,6 @@ func composition(sc *stage3d.Scene, sound *audio.Sound) motion.Composition {
 					ElevationDeg: el,
 				},
 			})
-		},
+		})}}}, {Clips: []motion.Clip{{Source: motion.Sound(sound)}}}},
 	}
 }

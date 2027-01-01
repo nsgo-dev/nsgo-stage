@@ -29,13 +29,13 @@ func TestLaunch(t *testing.T) {
 	}
 	var posters []*image.RGBA
 	for _, lang := range locales.Catalog.Languages() {
-		comp := film(sound, sc3d, locales.In(lang))
-		if comp.Frames != series(nil, nil, locales.In(locales.Source)).Frames() {
-			t.Fatalf("%s film lasts %d frames", lang, comp.Frames)
+		tl := film(sound, sc3d, locales.In(lang))
+		if n := tl.Frames(); n != int(length().Seconds()*fps) {
+			t.Fatalf("%s film lasts %d frames", lang, n)
 		}
 
 		// The first frame is the poster: the name is drawn in full.
-		img, err := motion.Still(comp, 0, motion.Options{})
+		img, err := motion.Still(tl, 0, motion.Options{})
 		if errors.Is(err, motion.ErrNoRenderer) {
 			t.Skip(err)
 		}
@@ -44,9 +44,9 @@ func TestLaunch(t *testing.T) {
 		}
 		posters = append(posters, img)
 		var ink int
-		s := comp.Scale
+		s := tl.Scale
 		for y := int(305 * s); y < int(355*s); y++ {
-			for x := range comp.Width {
+			for x := range tl.Width {
 				if c := img.RGBAAt(x, y); c.R < 60 && c.G < 60 && c.B < 80 {
 					ink++
 				}
@@ -57,7 +57,7 @@ func TestLaunch(t *testing.T) {
 		}
 
 		// The last frame's code opens the Telegram group.
-		img, err = motion.Still(comp, comp.Frames-1, motion.Options{})
+		img, err = motion.Still(tl, tl.Frames()-1, motion.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,10 +102,10 @@ func TestPicturesMatchDrawing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sc3d.Close()
-	comp := film(sound, sc3d, locales.In(locales.Source))
+	tl := film(sound, sc3d, locales.In(locales.Source))
 	for _, index := range []int{0, 80, 200, 320, 440, 540, 660, 860} {
 		drawDirectly = false
-		got, err := motion.Still(comp, index, motion.Options{})
+		got, err := motion.Still(tl, index, motion.Options{})
 		if errors.Is(err, motion.ErrNoRenderer) {
 			t.Skip(err)
 		}
@@ -113,7 +113,7 @@ func TestPicturesMatchDrawing(t *testing.T) {
 			t.Fatal(err)
 		}
 		drawDirectly = true
-		want, err := motion.Still(comp, index, motion.Options{})
+		want, err := motion.Still(tl, index, motion.Options{})
 		drawDirectly = false
 		if err != nil {
 			t.Fatal(err)

@@ -34,15 +34,15 @@ func near8(a, b uint8) bool { return math.Abs(float64(a)-float64(b)) <= 2 }
 
 func TestStill(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 40, Height: 20, Frames: 10, Scale: 2,
+	tl := Timeline{
+		Width: 40, Height: 20, Duration: lasting(10), Scale: 2,
 		Background: core.RGB(0xff0000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// The left half in points, blue.
 			d.SetFillColor(core.RGB(0x0000ff)).FillRect(0, 0, float32(f.Size.Width)/2, float32(f.Size.Height))
-		},
+		}),
 	}
-	img, err := Still(comp, 3, Options{})
+	img, err := Still(tl, 3, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,41 +61,41 @@ func TestStillBackgrounds(t *testing.T) {
 	needRenderer(t)
 	draw := func(*core.Drawing, Frame) {}
 	cases := []struct {
-		comp Composition
+		tl   Timeline
 		want color.RGBA
 	}{
-		{Composition{}, color.RGBA{0, 0, 0, 255}},
-		{Composition{Background: core.RGBA(0xffffff, 0.5)}, color.RGBA{128, 128, 128, 255}},
-		{Composition{Transparent: true}, color.RGBA{}},
-		{Composition{Transparent: true, Background: core.RGB(0x00ff00)}, color.RGBA{0, 255, 0, 255}},
+		{Timeline{}, color.RGBA{0, 0, 0, 255}},
+		{Timeline{Background: core.RGBA(0xffffff, 0.5)}, color.RGBA{128, 128, 128, 255}},
+		{Timeline{Transparent: true}, color.RGBA{}},
+		{Timeline{Transparent: true, Background: core.RGB(0x00ff00)}, color.RGBA{0, 255, 0, 255}},
 	}
 	for _, c := range cases {
-		c.comp.Width, c.comp.Height, c.comp.Frames, c.comp.Draw = 4, 4, 1, draw
-		img, err := Still(c.comp, 0, Options{})
+		c.tl.Width, c.tl.Height, c.tl.Tracks = 4, 4, drawn(draw)
+		img, err := Still(c.tl, 0, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		got := at(img, 2, 2)
 		if !near8(got.R, c.want.R) || !near8(got.G, c.want.G) || !near8(got.B, c.want.B) || got.A != c.want.A {
-			t.Errorf("%+v: pixel = %v, want %v", c.comp, got, c.want)
+			t.Errorf("%+v: pixel = %v, want %v", c.tl, got, c.want)
 		}
 	}
 }
 
 func TestMotionBlur(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 4, Height: 4, Frames: 3,
+	tl := Timeline{
+		Width: 4, Height: 4, Duration: lasting(3),
 		MotionBlur: MotionBlur{Samples: 2, Shutter: 360},
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// White on whole frames only: the sample half a frame
 			// before is black.
 			if f.Exact == math.Trunc(f.Exact) {
 				d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 4, 4)
 			}
-		},
+		}),
 	}
-	img, err := Still(comp, 1, Options{})
+	img, err := Still(tl, 1, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,16 +106,16 @@ func TestMotionBlur(t *testing.T) {
 
 func TestMotionBlurFirstFrame(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 4, Height: 4, Frames: 3,
+	tl := Timeline{
+		Width: 4, Height: 4, Duration: lasting(3),
 		MotionBlur: MotionBlur{Samples: 4},
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			f.Sequence(0, 3, func(Frame) {
 				d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, 4, 4)
 			})
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,19 +128,19 @@ func TestMotionBlurFirstFrame(t *testing.T) {
 // that does not move leaves its pixels where they were.
 func TestMotionBlurKeepsStills(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 8, Height: 8, Frames: 1,
-		Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{
+		Width: 8, Height: 8, Duration: lasting(1),
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xff0000)).FillRect(0, 0, 8, 2)
 			d.SetFillColor(core.RGB(0x0000ff)).FillRect(0, 2, 3, 6)
-		},
+		}),
 	}
-	want, err := Still(comp, 0, Options{})
+	want, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp.MotionBlur = MotionBlur{Samples: 3}
-	got, err := Still(comp, 0, Options{})
+	tl.MotionBlur = MotionBlur{Samples: 3}
+	got, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,20 +161,24 @@ func fakeRasterizer(t *testing.T) {
 	rasterize = func(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
 		time.Sleep(time.Duration(rand.IntN(2000)) * time.Microsecond)
 		img := image.NewRGBA(image.Rect(0, 0, int(float64(size.Width)*scale), int(float64(size.Height)*scale)))
-		img.Pix[0] = uint8(len(d.Ops))
+		for _, op := range d.Ops {
+			if op.Kind == core.DrawScale {
+				img.Pix[0]++
+			}
+		}
 		return img, nil
 	}
 }
 
-// opsComp draws index ops in frame index, after the background's.
-func opsComp(frames int) Composition {
-	return Composition{
-		Width: 2, Height: 2, Frames: frames, Transparent: true,
-		Draw: func(d *core.Drawing, f Frame) {
+// opsComp scales index times in frame index.
+func opsComp(frames int) Timeline {
+	return Timeline{
+		Width: 2, Height: 2, Duration: lasting(frames), Transparent: true,
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			for range f.Index {
-				d.Save()
+				d.Scale(1, 1)
 			}
-		},
+		}),
 	}
 }
 
@@ -231,13 +235,13 @@ func TestFramesStops(t *testing.T) {
 func TestImages(t *testing.T) {
 	needRenderer(t)
 	dir := t.TempDir()
-	comp := Composition{
-		Width: 8, Height: 8, Frames: 4, Transparent: true,
-		Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{
+		Width: 8, Height: 8, Duration: lasting(4), Transparent: true,
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGBA(0x00ff00, float32(f.Progress()))).FillRect(0, 0, 8, 8)
-		},
+		}),
 	}
-	if err := Images(context.Background(), comp, filepath.Join(dir, "out", "f%02d.png"), Options{}); err != nil {
+	if err := Images(context.Background(), tl, filepath.Join(dir, "out", "f%02d.png"), Options{}); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 4 {
@@ -255,13 +259,13 @@ func TestImages(t *testing.T) {
 			t.Errorf("frame %d: green %d alpha %d, want alpha %d", i, g>>8, a>>8, want)
 		}
 	}
-	if err := Images(context.Background(), comp, filepath.Join(dir, "f.png"), Options{}); err == nil {
+	if err := Images(context.Background(), tl, filepath.Join(dir, "f.png"), Options{}); err == nil {
 		t.Error("a pattern without a verb rendered")
 	}
-	if err := Images(context.Background(), comp, filepath.Join(dir, "f%d.gif"), Options{}); err == nil {
+	if err := Images(context.Background(), tl, filepath.Join(dir, "f%d.gif"), Options{}); err == nil {
 		t.Error("a GIF pattern rendered")
 	}
-	if err := Images(context.Background(), comp, filepath.Join(dir, "j%d.jpg"), Options{Quality: 50}); err != nil {
+	if err := Images(context.Background(), tl, filepath.Join(dir, "j%d.jpg"), Options{Quality: 50}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -271,11 +275,11 @@ func TestImage(t *testing.T) {
 	dir := t.TempDir()
 
 	// Static screen without setting Frames or FPS, with transparency.
-	static := Composition{
+	static := Timeline{
 		Width: 16, Height: 12, Scale: 2, Transparent: true,
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGBA(0x00ff00, 0.5)).FillRect(0, 0, float32(f.Size.Width)/2, float32(f.Size.Height))
-		},
+		}),
 	}
 	pngPath := filepath.Join(dir, "nested", "screen.png")
 	if err := Image(context.Background(), static, pngPath, Options{}); err != nil {
@@ -310,14 +314,14 @@ func TestImage(t *testing.T) {
 		t.Fatalf("still bounds = %v, want 16x12", still.Bounds())
 	}
 
-	// Multi-frame composition selecting a specific frame as JPEG.
-	anim := Composition{
-		Width: 16, Height: 16, Frames: 5,
-		Draw: func(d *core.Drawing, f Frame) {
+	// Multi-frame timeline selecting a specific frame as JPEG.
+	anim := Timeline{
+		Width: 16, Height: 16, Duration: lasting(5),
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			if f.Index == 3 {
 				d.SetFillColor(core.RGB(0x0000ff)).FillRect(0, 0, 16, 16)
 			}
-		},
+		}),
 	}
 	jpgPath := filepath.Join(dir, "frame3.jpg")
 	if err := Image(context.Background(), anim, jpgPath, Options{From: 3, Quality: 95}); err != nil {
@@ -348,9 +352,9 @@ func TestImage(t *testing.T) {
 		t.Error("out-of-range frame rendered")
 	}
 	neg := static
-	neg.Frames = -1
-	if err := Image(context.Background(), neg, filepath.Join(dir, "neg.png"), Options{}); !errors.Is(err, ErrInvalidComposition) {
-		t.Errorf("negative Frames err = %v, want ErrInvalidComposition", err)
+	neg.Duration = -1
+	if err := Image(context.Background(), neg, filepath.Join(dir, "neg.png"), Options{}); !errors.Is(err, ErrInvalidTimeline) {
+		t.Errorf("negative Duration err = %v, want ErrInvalidTimeline", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -365,13 +369,13 @@ func TestImage(t *testing.T) {
 
 func TestStillText(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 120, Height: 40, Frames: 1,
-		Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{
+		Width: 120, Height: 40, Duration: lasting(1),
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xffffff)).FillText("Motion", 4, 30, core.Font{Size: 24})
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,16 +394,16 @@ func TestTextMovesSmoothly(t *testing.T) {
 	needRenderer(t)
 	// Text moving 0.2 px a frame on both axes, which a pixel grid would
 	// snap to steps of 0, 1/4 or 1 px.
-	comp := Composition{
-		Width: 240, Height: 80, Frames: 12, Scale: 2,
-		Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{
+		Width: 240, Height: 80, Duration: lasting(12), Scale: 2,
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			p := 10 + 0.1*float32(f.Index)
 			d.SetFillColor(core.RGB(0xffffff)).FillText("Motion", p, 20+p, core.Font{Size: 18})
-		},
+		}),
 	}
 	var prevX, prevY float64
-	for i := range comp.Frames {
-		img, err := Still(comp, i, Options{})
+	for i := range tl.Frames() {
+		img, err := Still(tl, i, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -424,9 +428,9 @@ func TestFramesMatchAcrossWorkers(t *testing.T) {
 	// without one, whose colors change every frame, which CoreGraphics
 	// mixes up between bitmaps drawn at once.
 	colors := []uint32{0x000000, 0x2b95ff, 0x9b6bff, 0xff4f8b}
-	comp := Composition{
-		Width: 1080, Height: 1512, Frames: 24, Scale: 2, Background: core.RGB(0xffffff),
-		Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{
+		Width: 1080, Height: 1512, Duration: lasting(24), Scale: 2, Background: core.RGB(0xffffff),
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			c := colors[f.Index%len(colors)]
 			for k := range 6 {
 				d.Save().SetAlpha(0.3+0.1*float32(f.Index%4)).SetShadow(core.RGBA(c, 0.5), 0, 6, 10)
@@ -446,11 +450,11 @@ func TestFramesMatchAcrossWorkers(t *testing.T) {
 				d.BeginPath().MoveTo(24*cos, 24*sin).LineTo(r*cos, r*sin).Stroke()
 			}
 			d.Restore()
-		},
+		}),
 	}
 	render := func(workers int) []*image.RGBA {
 		var out []*image.RGBA
-		err := Frames(context.Background(), comp, Options{Workers: workers}, func(_ int, img *image.RGBA) error {
+		err := Frames(context.Background(), tl, Options{Workers: workers}, func(_ int, img *image.RGBA) error {
 			out = append(out, img)
 			return nil
 		})

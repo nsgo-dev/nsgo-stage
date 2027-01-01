@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// Frame is the frame being drawn and its time. A composition reads time
+// Frame is the frame being drawn and its time. A timeline reads time
 // only from it.
 type Frame struct {
 	// Index is the frame's number from 0.
@@ -15,11 +15,11 @@ type Frame struct {
 	// Exact is the frame's position in frames: Index, or a fraction
 	// past it for a motion blur sample.
 	Exact float64
-	// Count is the number of frames: the composition's, or a sequence's.
+	// Count is the number of frames: the timeline's, a clip's or a sequence's.
 	Count int
 	// FPS is frames per second.
 	FPS float64
-	// Size is the composition's size in points.
+	// Size is the timeline's size in points.
 	Size core.Size
 
 	// err holds the first error drawing the frame, nil when drawing
@@ -29,7 +29,7 @@ type Frame struct {
 	pics *pictures
 	// effects are the frame's GPU effects (backdrop blur, glass, 3D), nil outside a render.
 	effects *effects
-	// number is the frame's number in the composition, whatever part of it
+	// number is the frame's number in the timeline, whatever part of it
 	// a sequence sees, and that of the whole frame for a motion blur sample.
 	number int
 	// unseen is what Unseen reports.

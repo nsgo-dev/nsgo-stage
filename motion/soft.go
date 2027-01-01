@@ -192,7 +192,7 @@ func (p *picture) fromPicture(op core.DrawOp) matrix {
 // covers. It paints nothing when p's own pixels are drawn as they are, or are
 // shrunk so much that sampling them would skip some.
 func paintPicture(p *picture, op core.DrawOp, st drawState, px matrix) (func(x, y float64) [4]float32, box, error) {
-	s := Composition{}.placed(p, op, st, px)
+	s := Timeline{}.placed(p, op, st, px)
 	unit, ok := s.m.inverse()
 	if !ok || s.onPixels() {
 		return nil, box{}, nil

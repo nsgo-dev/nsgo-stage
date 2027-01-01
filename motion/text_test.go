@@ -39,28 +39,28 @@ func inkRows(img *image.RGBA) int {
 	return bands
 }
 
-func textComp(draw func(d *core.Drawing, f Frame)) Composition {
-	return Composition{
-		Width: 800, Height: 400, Frames: 1, Scale: 2,
+func textComp(draw func(d *core.Drawing, f Frame)) Timeline {
+	return Timeline{
+		Width: 800, Height: 400, Duration: lasting(1), Scale: 2,
 		Background: core.RGB(0xffffff),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0x000000))
 			draw(d, f)
-		},
+		}),
 	}
 }
 
 func TestCenteredText(t *testing.T) {
 	needRenderer(t)
 	for _, align := range []core.TextAlign{core.TextAlignCenter, core.TextAlignEnd, core.TextAlignRight} {
-		comp := textComp(func(d *core.Drawing, f Frame) {
+		tl := textComp(func(d *core.Drawing, f Frame) {
 			x := float32(f.Size.Width) / 2
 			if align != core.TextAlignCenter {
 				x = float32(f.Size.Width) - 20
 			}
 			d.SetTextAlign(align).FillText("Wide Motion", x, 60, core.Font{Size: 32, Weight: core.FontWeightBold})
 		})
-		img, err := Still(comp, 0, Options{})
+		img, err := Still(tl, 0, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +68,7 @@ func TestCenteredText(t *testing.T) {
 		if box.Empty() {
 			t.Fatalf("align %v: no text drawn", align)
 		}
-		left, right := box.Min.X, comp.Width-box.Max.X
+		left, right := box.Min.X, tl.Width-box.Max.X
 		if align == core.TextAlignCenter && abs(left-right) > 4 {
 			t.Errorf("centered text spans %v: %d px left of it, %d right", box, left, right)
 		}
@@ -82,14 +82,14 @@ func TestCenteredText(t *testing.T) {
 
 func TestWrappedParagraph(t *testing.T) {
 	needRenderer(t)
-	const text = "Each frame of a composition is drawn from its time and wrapped at a width."
+	const text = "Each frame of a timeline is drawn from its time and wrapped at a width."
 	font := core.Font{Size: 16}
 	var lines int
-	comp := textComp(func(d *core.Drawing, f Frame) {
+	tl := textComp(func(d *core.Drawing, f Frame) {
 		lines = len(d.WrapText(text, 100, font))
 		d.SetTextAlign(core.TextAlignCenter).FillTextBox(text, 50, 10, 100, font)
 	})
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,17 +111,17 @@ func TestWrappedParagraph(t *testing.T) {
 
 func TestTextDeterministic(t *testing.T) {
 	needRenderer(t)
-	comp := textComp(func(d *core.Drawing, f Frame) {
+	tl := textComp(func(d *core.Drawing, f Frame) {
 		d.SetTextAlign(core.TextAlignCenter).
 			FillText("Same", float32(f.Size.Width)/2, 40, core.Font{Size: 24}).
 			FillTextBox("The same frame measures the same each time it is drawn.", 20, 80, 160, core.Font{Size: 14})
 	})
-	first, err := comp.record(0, nil, nil)
+	first, err := tl.record(0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
-		again, err := comp.record(0, nil, nil)
+		again, err := tl.record(0, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,11 +133,11 @@ func TestTextDeterministic(t *testing.T) {
 
 func TestRegisterFontDuringRender(t *testing.T) {
 	var err error
-	comp := Composition{Width: 4, Height: 4, Frames: 1, Draw: func(*core.Drawing, Frame) {
+	tl := Timeline{Width: 4, Height: 4, Duration: lasting(1), Tracks: drawn(func(*core.Drawing, Frame) {
 		err = RegisterFont(nil)
-	}}
+	})}
 	fakeRasterizer(t)
-	if _, e := Still(comp, 0, Options{}); e != nil {
+	if _, e := Still(tl, 0, Options{}); e != nil {
 		t.Fatal(e)
 	}
 	if err != ErrRendering {

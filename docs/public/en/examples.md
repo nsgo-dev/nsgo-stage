@@ -1,6 +1,6 @@
 ---
 title: Examples
-description: Run and explore the eleven NSGo Stage example programs covering video, layer effects, color grading, camera moves, music, synthesis, headless 3D, and multi-language films.
+description: Run and explore the twelve NSGo Stage example programs covering editing, layer effects, color grading, camera moves, music, synthesis, headless 3D, and multi-language films.
 group: Reference
 order: 30
 ---
@@ -17,7 +17,8 @@ go run ./hello
 | Example | Command | Default output | What it demonstrates |
 | --- | --- | --- | --- |
 | `hello` | `go run ./hello [out.mp4]` | `dist/hello.mp4` | Three-second title card whose letters rise on staggered springs (`motion.SplitText`) over a swelling chord |
-| `layers` | `go run ./layers [out.mp4]` | `dist/layers.mp4` | Three scenes of `f.Layer`: a glowing title blurring into focus, waves masked by a word, and cards uncovered by a soft edge under a screened light |
+| `cut` | `go run ./cut [out.mp4 [footage]]` | `dist/cut.mp4` | One shot cut into normal speed, slow motion, a freeze, and a rewind that keep its sound, with a picture in picture, captions, and music on tracks of their own; give a video file to cut that instead |
+| `layers` | `go run ./layers [out.mp4]` | `dist/layers.mp4` | Three clips of `f.Layer`: a glowing title blurring into focus, waves masked by a word, and cards uncovered by a soft edge under a screened light |
 | `grade` | `go run ./grade [out.mp4]` | `dist/grade.mp4` | One landscape before and after a `motion.Grade` with a LUT, vignette and grain, turned into night by `motion.InterpolateGrade` |
 | `camera` | `go run ./camera [out.mp4]` | `dist/camera.mp4` | An underwater scene of layers in depth (`f.Space`): a slow push-in with parallax over a tilted sea floor, and a focus pull from a fish to a jellyfish and the title. Takes a hardware GPU to render quickly |
 | `model3d` | `go run ./model3d [out.mp4\|out.png]` | `dist/model3d.mp4` | Transparent Kiln 3D scene via `stage3d` orbiting over a 2D gradient and Liquid Glass card (`f.Glass`); `.png` renders a single still |

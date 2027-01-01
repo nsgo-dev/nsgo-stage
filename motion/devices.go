@@ -32,7 +32,7 @@ const retry = 16
 // so that they look like those around them, and a device is asked for again
 // every so many of them.
 type devices struct {
-	comp    Composition
+	tl      Timeline
 	samples int
 
 	mu sync.Mutex
@@ -60,10 +60,10 @@ type devices struct {
 	software []*compositor
 }
 
-// newDevices returns the devices for frames of comp averaging samples samples,
+// newDevices returns the devices for frames of tl averaging samples samples,
 // used by workers workers.
-func newDevices(comp Composition, samples, workers int) *devices {
-	ds := &devices{comp: comp, samples: samples, limit: min(max(workers, 1), maxDevices)}
+func newDevices(tl Timeline, samples, workers int) *devices {
+	ds := &devices{tl: tl, samples: samples, limit: min(max(workers, 1), maxDevices)}
 	ds.changed.L = &ds.mu
 	ds.absent = sync.OnceValues(ds.none)
 	return ds
@@ -111,7 +111,7 @@ func (ds *devices) take() (*compositor, error) {
 		ds.opening = true
 		ds.inSoftware = 0
 		ds.mu.Unlock()
-		c, err := ds.comp.newCompositor(ds.samples, false)
+		c, err := ds.tl.newCompositor(ds.samples, false)
 		ds.mu.Lock()
 		ds.opening = false
 		ds.changed.Broadcast()
@@ -193,7 +193,7 @@ func (ds *devices) compositeSoftware(samples [][]step) (*image.RGBA, error) {
 	ds.mu.Unlock()
 	if c == nil {
 		var err error
-		if c, err = ds.comp.newCompositor(ds.samples, true); err != nil {
+		if c, err = ds.tl.newCompositor(ds.samples, true); err != nil {
 			return nil, err
 		}
 		// Each composites one frame in so many, so that together they would
@@ -213,7 +213,7 @@ func (ds *devices) compositeSoftware(samples [][]step) (*image.RGBA, error) {
 }
 
 // newCompositor makes a compositor of c's frames averaging samples samples.
-func (c Composition) newCompositor(samples int, software bool) (*compositor, error) {
+func (c Timeline) newCompositor(samples int, software bool) (*compositor, error) {
 	_, clear := c.clearColor()
 	return newCompositor(c.Width, c.Height, samples, clear, software)
 }

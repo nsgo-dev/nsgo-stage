@@ -16,9 +16,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// beat returns the soundtrack's beat at f of scene i.
+// beat returns the soundtrack's beat at f of scene i, which is lead in on its
+// cut.
 func beat(i int, f motion.Frame) float64 {
-	return (float64(starts[i])/fps + f.Seconds()) * tempo / 60
+	return float64(i*sceneBars*4) + (f.Seconds()-lead.Seconds())*tempo/60
 }
 
 // smoothstep returns a smooth 0..1 S-curve for x clamped to [0, 1].
@@ -73,13 +74,12 @@ var (
 	str     = core.RGB(0x18a37a)
 )
 
-// draw is the code the second scene types: what a composition's Draw
-// writes, as the preview under it plays.
+// draw is the code the second scene types: what a Draw writes, as the preview under it plays.
 var draw = [][]token{
-	{{"Draw", ink}, {": ", ink}, {"func", keyword}, {"(d *", ink}, {"core.Drawing", typ}, {", f ", ink}, {"motion.Frame", typ}, {") {", ink}},
+	{{"motion.Draw", typ}, {"(", ink}, {"func", keyword}, {"(d *", ink}, {"core.Drawing", typ}, {", f ", ink}, {"motion.Frame", typ}, {") {", ink}},
 	{{"    y := ", ink}, {"80", number}, {" * (", ink}, {"1", number}, {" - f.", ink}, {"Spring", typ}, {"(spring))", ink}},
 	{{"    d.", ink}, {"FillText", typ}, {"(", ink}, {`"Stage"`, str}, {", ", ink}, {"230", number}, {", ", ink}, {"120", number}, {"+y, title)", ink}},
-	{{"}", ink}},
+	{{"})", ink}},
 }
 
 // frames shows a Motion Studio: syntax-highlighted main.go with active-line
@@ -174,10 +174,10 @@ func frames(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	// and live mini spring-curve visualizer (one full bar = 2s loop).
 	a = appear(f, 22)
 	x, y, pw, ph := float32(36), float32(392), w-72, float32(220)
-	loop := f.Loop(bar)
+	loop := f.Loop(barFrames)
 	sp := float32(loop.Spring(core.SpringConfig{Damping: 12, Stiffness: 130}))
 	lp := float32(loop.Progress())
-	loopOut := float32(loop.Interpolate([]float64{bar - 6, bar - 1}, []float64{1, 0}, easeInOut))
+	loopOut := float32(loop.Interpolate([]float64{barFrames - 6, barFrames - 1}, []float64{1, 0}, easeInOut))
 	t := f.Seconds()
 	const m = 64
 	preview := f.Picture(pw+2*m, ph+2*m+16, func(d *core.Drawing) {
@@ -305,7 +305,7 @@ func frames(d *core.Drawing, f motion.Frame, say locales.Messages) {
 	// Live frame & timecode readout using rounded frame index so motion blur
 	// sub-samples in [N-0.25, N] both format as N with zero ghosted digits.
 	frameNum := int(math.Round(f.Exact))
-	text(d, f, fmt.Sprintf("f%02d · 00:%02d", frameNum%bar, frameNum/fps), w-54, 665, mono(11.5), sub, core.TextAlignRight, ta)
+	text(d, f, fmt.Sprintf("f%02d · 00:%02d", frameNum%barFrames, frameNum/fps), w-54, 665, mono(11.5), sub, core.TextAlignRight, ta)
 }
 
 // rolled is a note of the tune as the piano roll draws it.

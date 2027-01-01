@@ -286,13 +286,13 @@ type run struct {
 // shadow or another composite operator is rasterized with what is around
 // it, and a drawing without effects that clears or composites otherwise
 // is rasterized whole.
-func (c Composition) plan(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry) ([]step, error) {
+func (c Timeline) plan(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry) ([]step, error) {
 	return c.planDrawing(d, pics, fx, true, unplaced)
 }
 
 // planDrawing plans d placed by at. skipBG leaves out the background the
 // compositor clears to.
-func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, skipBG bool, at placement) ([]step, error) {
+func (c Timeline) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, skipBG bool, at placement) ([]step, error) {
 	if d == nil || len(d.Ops) == 0 {
 		return nil, nil
 	}
@@ -652,7 +652,7 @@ func (c Composition) planDrawing(d *core.Drawing, pics map[uint64]*picture, fx m
 
 // paintBox returns the pixels op, which paints in state st, may cover, path
 // bounding the current path in points.
-func (c Composition) paintBox(d *core.Drawing, op core.DrawOp, st drawState, path box) box {
+func (c Timeline) paintBox(d *core.Drawing, op core.DrawOp, st drawState, path box) box {
 	scale := c.scale()
 	var b box
 	switch op.Kind {
@@ -695,7 +695,7 @@ func (c Composition) paintBox(d *core.Drawing, op core.DrawOp, st drawState, pat
 const textFineness = 2.8
 
 // planEffect builds the compositor step for an effect op.
-func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px matrix, pics map[uint64]*picture, fx map[uint64]*effectEntry) (step, bool, error) {
+func (c Timeline) planEffect(e *effectEntry, op core.DrawOp, st drawState, px matrix, pics map[uint64]*picture, fx map[uint64]*effectEntry) (step, bool, error) {
 	scale := c.scale()
 	a := min(max(st.alpha, 0), 1)
 	if a <= 0 {
@@ -851,7 +851,7 @@ func (c Composition) planEffect(e *effectEntry, op core.DrawOp, st drawState, px
 
 // placed returns the step drawing picture p as op draws it in state st,
 // px mapping points to pixels.
-func (c Composition) placed(p *picture, op core.DrawOp, st drawState, px matrix) step {
+func (c Timeline) placed(p *picture, op core.DrawOp, st drawState, px matrix) step {
 	w, h := float64(op.W), float64(op.H)
 	if w == 0 && h == 0 {
 		w, h = float64(p.size.Width), float64(p.size.Height)
@@ -875,9 +875,9 @@ func (c Composition) placed(p *picture, op core.DrawOp, st drawState, px matrix)
 }
 
 // placedRawImage returns a GPU step drawing a pixel-backed core.ImageSource
-// (such as a stage3d render, Frame.Clip video frame, or in-memory RGBA image)
+// (such as a stage3d render, Frame.Footage frame, or in-memory RGBA image)
 // directly as a textured quad without CPU rasterization.
-func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st drawState, px matrix) (step, bool) {
+func (c Timeline) placedRawImage(src core.ImageSource, op core.DrawOp, st drawState, px matrix) (step, bool) {
 	if src.Pixels == nil {
 		return step{}, false
 	}
@@ -950,7 +950,7 @@ func (c Composition) placedRawImage(src core.ImageSource, op core.DrawOp, st dra
 
 // placedText returns a GPU step drawing FillText from a cached GPU glyph-run
 // texture, rasterizing the text once per unique (text, font, color, scale).
-func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, px matrix, scale float64) (step, bool) {
+func (c Timeline) placedText(d *core.Drawing, op core.DrawOp, st drawState, px matrix, scale float64) (step, bool) {
 	text, font := d.OpText(&op), d.OpFont(&op)
 	iso, ok := isotropicScale(st.m)
 	if !ok || font.Size <= 0 {
@@ -1080,7 +1080,7 @@ func (c Composition) placedText(d *core.Drawing, op core.DrawOp, st drawState, p
 // rasterSegment rasterizes the paint ops of sg, with every op before
 // them that sets the state, in the whole pixels its box covers, and
 // returns them with the matrix placing them in the frame, where at places d.
-func (c Composition) rasterSegment(d *core.Drawing, sg *run, pics map[uint64]*picture, at placement) (*image.RGBA, matrix, error) {
+func (c Timeline) rasterSegment(d *core.Drawing, sg *run, pics map[uint64]*picture, at placement) (*image.RGBA, matrix, error) {
 	scale := c.scale()
 	x0, y0 := math.Floor(sg.box.x0), math.Floor(sg.box.y0)
 	x1, y1 := math.Ceil(sg.box.x1), math.Ceil(sg.box.y1)
@@ -1118,7 +1118,7 @@ func (c Composition) rasterSegment(d *core.Drawing, sg *run, pics map[uint64]*pi
 // clearColor returns the color the compositor clears each sample to and
 // how many of a recording's first ops draw it: the background when it is
 // opaque, which the ops leave out, and transparent otherwise.
-func (c Composition) clearColor() (ops int, color core.Color) {
+func (c Timeline) clearColor() (ops int, color core.Color) {
 	bg := c.Background
 	if !c.Transparent {
 		bg = bg.Over(core.RGB(0))
@@ -1145,7 +1145,7 @@ func pictureOf(d *core.Drawing, op core.DrawOp, pics map[uint64]*picture) *pictu
 }
 
 // rasterWhole is rasterResolved for a d placed by at.
-func (c Composition) rasterWhole(d *core.Drawing, pics map[uint64]*picture, at placement) (*image.RGBA, error) {
+func (c Timeline) rasterWhole(d *core.Drawing, pics map[uint64]*picture, at placement) (*image.RGBA, error) {
 	if at.m == identity {
 		return c.rasterResolved(d, pics)
 	}
@@ -1157,9 +1157,9 @@ func (c Composition) rasterWhole(d *core.Drawing, pics map[uint64]*picture, at p
 	return c.rasterResolved(&out, pics)
 }
 
-// rasterResolved rasterizes d at the composition's size with the
+// rasterResolved rasterizes d at the timeline's size with the
 // pictures it draws as their pixels.
-func (c Composition) rasterResolved(d *core.Drawing, pics map[uint64]*picture) (*image.RGBA, error) {
+func (c Timeline) rasterResolved(d *core.Drawing, pics map[uint64]*picture) (*image.RGBA, error) {
 	return c.pixels(d, pics, c.Size(), c.scale())
 }
 

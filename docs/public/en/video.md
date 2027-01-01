@@ -1,41 +1,92 @@
 ---
 title: Video and motion
-description: Draw deterministic frames with motion.Composition, animate with interpolation and springs, join scenes with transitions, and export video or images.
+description: Cut clips on a motion.Timeline, draw deterministic frames, animate with interpolation and springs, and export video or images.
 group: Guides
 order: 20
 ---
 
 Import `github.com/nsgo-dev/nsgo-stage/motion` and `github.com/nsgo-dev/nsgo/core` to draw frames into a `core.Drawing` and export video, images, or a live preview.
 
-## Configure a composition
+## Cut a timeline
 
-A `motion.Composition` defines pixel dimensions, frame rate, logical scale, background, motion blur, and an optional `*audio.Sound`:
+A `motion.Timeline` holds the video's format and its tracks. Tracks play at once, each drawn over the one before it, and each holds clips that play one at a time:
 
 ```go
-comp := motion.Composition{
-	Width:       1920,
-	Height:      1080,
-	FPS:         30, // 0 defaults to 30; 23.976, 29.97, 59.94 map to NTSC rates
-	Frames:      300,
-	Scale:       2, // Pixels per point (0 => 1); Draw sees 960x540 points
-	Background:  core.RGB(0x101418),
-	Transparent: false, // Preserve alpha in PNG, ProRes4444, VP9
-	MotionBlur:  motion.MotionBlur{Samples: 2, Shutter: 180},
-	Sound:       sound,
-	Draw:        func(d *core.Drawing, f motion.Frame) { /* ... */ },
+footage, err := motion.OpenFootage("footage.mp4") // Before rendering
+defer footage.Close()
+
+film := motion.Timeline{
+	Width:      1920,
+	Height:     1080,
+	FPS:        30, // 0 defaults to 30; 23.976, 29.97, 59.94 map to NTSC rates
+	Scale:      2,  // Pixels per point (0 => 1); sources draw in 960x540 points
+	Background: core.RGB(0x101418),
+	MotionBlur: motion.MotionBlur{Samples: 2, Shutter: 180},
+	Tracks: []motion.Track{
+		{Clips: motion.InOrder(
+			motion.Clip{Source: motion.Draw(drawCover), Duration: 4 * time.Second},
+			motion.Clip{
+				Source: footage, In: 10 * time.Second, Duration: 6 * time.Second, Speed: 1.5,
+				Fit:   motion.FitCover,
+				Enter: motion.Transition{Duration: 600 * time.Millisecond, Present: motion.Fade()},
+			},
+			motion.Clip{Source: motion.Draw(drawEnding), Duration: 3 * time.Second},
+		)},
+		{Clips: []motion.Clip{{Source: motion.Draw(drawLogo), At: 4 * time.Second, Duration: 6 * time.Second}}},
+		{Volume: 0.6, Clips: []motion.Clip{{Source: motion.Sound(music), Duration: 13 * time.Second}}},
+	},
 }
 ```
 
-- `comp.Size()` returns the logical `core.Size` in points (`Width/Scale × Height/Scale`).
-- `comp.Validate()` checks dimensions, `FPS`, `Frames`, and `Draw`, returning `motion.ErrInvalidComposition` on error.
+| Source | Plays |
+| --- | --- |
+| `motion.Draw(func(d *core.Drawing, f motion.Frame) {...})` | Frames drawn in Go, text, graphics, effects, and 3D included |
+| `motion.OpenFootage(path)` | A video file's pictures and its sound |
+| `motion.Photo(img)` | A `core.ImageSource` |
+| `motion.Sound(snd)` | An `*audio.Sound`: music, a voice, or an effect |
+| Another `motion.Timeline` | Everything on it, as one clip |
+
+| Clip field | Purpose |
+| --- | --- |
+| `At`, `Duration` | Where the clip is on the timeline and how long it plays. A zero `Duration` plays the source to its end, or a source without one to the timeline's |
+| `In` | Where in the source it starts |
+| `Speed`, `Loop`, `Freeze` | Faster or slower, or backward when negative; round again from `In`; or one held picture. Sound changes pitch with `Speed` |
+| `KeepPitch` | Keeps the sound's own pitch at any `Speed`, for a voice; best from about 0.5 to 2, and on speech rather than drums |
+| `Fit` | `FitContain`, `FitCover`, or `FitStretch` for footage, photos, and timelines |
+| `Volume`, `Mute` | The clip's sound; tracks have them too |
+| `Enter`, `Exit` | [Transitions](#join-clips-with-transitions), which fade the sound as well |
+| `Style` | [How the clip is drawn](#style-clips-and-tracks) |
+
+- Times are `time.Duration`, and pictures cut on the nearest frame, so a new `FPS` needs no new cut.
+- `motion.InOrder` places clips end to end, a clip's own `At` being a gap before it. Clips on one track cannot overlap: use another track.
+- The video ends with its last clip, or at `Timeline.Duration`. `film.Frames()` and `film.FrameAt(t)` give its length and a time in frames.
+- `film.Sound()` mixes all clips and holds the peaks under -1 dBTP. Lower the music's `Volume` under speech.
+- `film.Validate()` returns `motion.ErrInvalidTimeline`, naming the track and clip that cannot play.
+
+## Style clips and tracks
+
+`Style` moves, fades, blends, grades, or masks a whole clip or track on each frame. It starts at rest; set only what changes:
+
+```go
+motion.Track{
+	Clips: []motion.Clip{{Source: footage, At: 4 * time.Second, Duration: 5 * time.Second, Mute: true}},
+	Style: func(f motion.Frame, s *motion.Style) {
+		s.Scale, s.OriginX, s.OriginY = 0.3, 0.95, 0.05 // A picture in the corner
+		s.Layer.Grade = motion.Grade{Contrast: 0.1}
+	},
+}
+```
+
+- `X`, `Y`, `Scale`, `Rotate`, `OriginX`, `OriginY`, and `Alpha` place it. `Composite` blends it with the tracks under it, and `Layer` takes the same [options](#treat-drawings-as-one-layer) as `f.Layer`.
+- A clip's `Style` counts frames from the clip's start, a track's from the timeline's.
 
 ## Keep frames deterministic
 
 Frames can be recorded multiple times for motion blur or preview seeks, so every recording of a frame must match:
 
 - Read time and randomness only from `f` (`f.Index`, `f.Exact`, `f.Seconds()`, `f.Time()`, `f.Progress()`, `f.Rand(seed)`).
-- Never call `time.Now()` or global `math/rand` inside `Draw`.
-- Load fonts (`motion.RegisterFont`), images, SVGs (`core.ParseSVG`), video clips (`motion.OpenClip`), audio (`audio.Render` / `audio.OpenSound`), and 3D scenes (`stage3d.Open`) before rendering.
+- Never call `time.Now()` or global `math/rand` inside a `motion.Draw`.
+- Load fonts (`motion.RegisterFont`), images, SVGs (`core.ParseSVG`), footage (`motion.OpenFootage`), audio (`audio.Render` / `audio.OpenSound`), and 3D scenes (`stage3d.Open`) before rendering.
 - Never call `motion.RegisterFont` during a render; it returns `motion.ErrRendering`.
 
 ## Animate with Frame helpers
@@ -57,23 +108,21 @@ Frames can be recorded multiple times for motion blur or preview seeks, so every
 
 Package-level `motion.Interpolate`, `motion.InterpolateColor`, and `motion.Spring` work on arbitrary values or times.
 
-## Join scenes with transitions
+## Join clips with transitions
 
-Use `motion.Series` to join scenes with overlapping transitions, then pass `s.Frames()` to `Composition.Frames` and call `s.Draw(d, f)` inside `Draw`:
+`Enter` joins a clip to the one before it. The transition is centered on the cut, so the cut and the video's length stay as they are, and cuts on bar lines stay there:
 
 ```go
-s := motion.Series{
-	Scenes: []motion.Scene{
-		{Frames: 130, Draw: drawCover},
-		{Frames: 140, Draw: drawFeatures},
-		{Frames: 190, Draw: drawEnding},
-	},
-	Transitions: []motion.Transition{
-		{Frames: 20, Timing: motion.LinearTiming(), Present: motion.Fade()},
-		{Frames: 20, Timing: motion.SpringTiming(core.SpringConfig{Damping: 14}), Present: motion.Slide(motion.FromRight)},
-	},
-}
+fade := motion.Transition{Duration: 600 * time.Millisecond, Timing: motion.SpringTiming(core.SpringConfig{Damping: 14}), Present: motion.Slide(motion.FromRight)}
+
+motion.InOrder(
+	motion.Clip{Source: motion.Draw(drawCover), Duration: 4 * time.Second},
+	motion.Clip{Source: motion.Draw(drawFeatures), Duration: 4 * time.Second, In: fade.Duration / 2, Enter: fade},
+)
 ```
+
+- Each clip plays on past the cut for half the transition. A clip whose `In` leaves it nothing before the cut holds its first picture, so give a clip of `motion.Draw` an `In` of half the transition when it should move from the first frame. Its frame `0` is then where it comes in.
+- Where no clip touches it, `Enter` brings a clip in from nothing and `Exit` takes it out the same way, backward. On a clip of sound they fade it in and out.
 
 | Category | Built-in presentations |
 | --- | --- |
@@ -85,7 +134,7 @@ s := motion.Series{
 | Custom WGSL | `ShaderTransition(body, params...)` with `sampleFrom(uv)` and `sampleTo(uv)` |
 | Custom 2D | `motion.Presentation` (`func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer)`) |
 
-Edges are `FromLeft`, `FromRight`, `FromTop`, and `FromBottom`. A transition with `Frames: 0` (or omitted) hard-cuts.
+Edges are `FromLeft`, `FromRight`, `FromTop`, and `FromBottom`. A transition without a `Duration` hard-cuts.
 
 ## Animate text by character, word, or line
 
@@ -207,7 +256,7 @@ d.Restore()
 
 ## Grade color
 
-`Grade` in `motion.LayerOptions` changes a layer's color as a grading tool does. To grade a scene or a whole film, draw it in a layer:
+`Grade` in `motion.LayerOptions` changes a layer's color as a grading tool does. To grade a clip, a track, or a whole film, set it in the `Layer` of a `Style`; here, a whole film as one clip of another timeline:
 
 ```go
 data, err := os.ReadFile("print.cube")
@@ -225,10 +274,9 @@ look := motion.Grade{
 	Grain:       motion.Grain{Strength: 0.02},
 }
 
-// Inside Draw:
-f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
-	film.Draw(d, f) // A motion.Series, or any drawing
-})
+graded := motion.Timeline{Width: film.Width, Height: film.Height, Scale: film.Scale, FPS: film.FPS, Tracks: []motion.Track{{
+	Clips: []motion.Clip{{Source: film, Style: func(_ motion.Frame, s *motion.Style) { s.Layer.Grade = look }}},
+}}}
 ```
 
 | Control | Effect |
@@ -244,7 +292,7 @@ f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
 - Every control rests at `0`, so a zero `Grade` changes nothing and costs nothing. A gamma or gain of 1.2 in another tool is `0.2` here.
 - Controls apply in the order of the table, after `Filters` and before `Glow` and the mask.
 - Animate a grade by its numbers, or go from one look to another with `motion.InterpolateGrade(t, day, night)`, even between two LUTs.
-- `Composition.Background` lies behind the layer and is not graded, so fill the background inside the layer.
+- `Timeline.Background` lies behind the tracks and is not graded with them; that of a timeline in a clip is.
 - Grain depends only on the frame's number and the place in the frame. It renders the same every time, stays put when the layer moves, and stays sharp under `MotionBlur`.
 - Grain needs more bits than a clean picture: raise `opts.Quality` or `opts.Bitrate`, or the encoder smears it.
 - To compare before and after, draw the scene plainly, clip to half the frame, and draw it again in a graded layer, as the `grade` [example](examples.md) does.
@@ -311,26 +359,26 @@ func Fragment(dst vec4, pos vec2) vec4 {
 d.DrawShader(prog.Paint(core.Uniforms{"Time": f.Seconds()}), x, y, w, h)
 ```
 
-For shader effects between two scenes, use `motion.ShaderTransition` instead.
+For shader effects between two clips, use `motion.ShaderTransition` instead.
 
-## Use fonts, video clips, and captions
+## Use fonts, footage, and captions
 
 | Feature | Before rendering | Inside `Draw` |
 | --- | --- | --- |
 | Custom fonts | `motion.RegisterFont(ttfOrOtfBytes)` | `d.MeasureText`, `d.TextMetrics`, `d.FillText` |
-| Video clips | `clip, err := motion.OpenClip("footage.mp4")` (`defer clip.Close()`) | `f.Clip(d, clip, x, y, w, h, motion.ClipOptions{Start, Loop})` |
+| Footage inside a drawing | `footage, err := motion.OpenFootage("footage.mp4")` (`defer footage.Close()`) | `f.Footage(d, footage, x, y, w, h, motion.FootageOptions{Start, Loop})` |
 | Captions | `ParseSRT` / `ParseVTT`, then `PagesByWidth`, `PagesByCount`, or `PagesByDuration` | `motion.PageAt(pages, f.Time())`, `page.WordAt(f.Time())`, or `motion.CaptionAt` |
 
-A video clip's audio is not played automatically; decode it with `audio.OpenSound` and trigger it on an `audio.Sheet`.
+Footage played by a clip brings its sound. Drawn by `f.Footage` it is silent, so play `footage.Sound()` on a track beside it.
 
 ## Check frames before rendering
 
 Look a video over in one image, and measure the text a still does not show to be wrong:
 
 ```go
-err := motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310}})
+err := motion.ContactSheet(ctx, film, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310}})
 
-found, err := motion.Check(ctx, comp, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
+found, err := motion.Check(ctx, film, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
 for _, f := range found {
 	fmt.Println(f)
 }
@@ -344,7 +392,7 @@ for _, f := range found {
 
 - Position and contrast are judged only at rest: text that moves, fades, is in a transition or is covered is not a finding.
 - `Check` never fails a render for what it finds; decide from each finding's `Frame`, `Text` and `Box`.
-- A slow image source of your own can skip its work while `f.Unseen()` reports that only the frame's text is wanted, as `stage3d` and `f.Clip` do.
+- A slow image source of your own can skip its work while `f.Unseen()` reports that only the frame's text is wanted, as `stage3d` and `f.Footage` do.
 
 ## Export video, images, or preview
 
@@ -352,13 +400,13 @@ All file writers write atomically through a temporary file renamed on completion
 
 | Output | Function | Options and notes |
 | --- | --- | --- |
-| Video | `motion.Video(ctx, comp, "dist/out.mp4", opts)` | `.mp4`, `.mov`, `.webm`; `Codec`: `H264`, `HEVC`, `ProRes`, `ProRes4444` (alpha), `VP9` (alpha); `Bitrate`, `Quality` (1–100), `AudioBitrate` |
-| Single image | `motion.Image(ctx, comp, "dist/screen.png", opts)` | `.png` or `.jpg`/`.jpeg` (`Quality`, default `90`); renders `From` (default `0`); zero `Frames` becomes `1` |
-| Image sequence | `motion.Images(ctx, comp, "frames/%04d.png", opts)` | Writes each frame as PNG or JPEG |
-| Animated GIF | `motion.GIF(ctx, comp, "dist/out.gif", opts)` | Pure Go (`Palette`, `Plays`) |
-| In-memory still | `motion.Still(comp, frameIndex, opts)` | Returns `*image.RGBA`; zero `Frames` becomes `1` |
-| Custom sink | `motion.Frames(ctx, comp, opts, fn)` | Calls `fn(index, *image.RGBA)` in frame order |
-| Window preview | `motion.NewPlayer(cx, comp)` | NSGo canvas preview: `Canvas()`, `Play()`, `Pause()`, `Seek(i)`, `Frame()`, `Playing()` |
+| Video | `motion.Video(ctx, film, "dist/out.mp4", opts)` | `.mp4`, `.mov`, `.webm`; `Codec`: `H264`, `HEVC`, `ProRes`, `ProRes4444` (alpha), `VP9` (alpha); `Bitrate`, `Quality` (1–100), `AudioBitrate` |
+| Single image | `motion.Image(ctx, film, "dist/screen.png", opts)` | `.png` or `.jpg`/`.jpeg` (`Quality`, default `90`); renders `From` (default `0`); a timeline without a length has one frame |
+| Image sequence | `motion.Images(ctx, film, "frames/%04d.png", opts)` | Writes each frame as PNG or JPEG |
+| Animated GIF | `motion.GIF(ctx, film, "dist/out.gif", opts)` | Pure Go (`Palette`, `Plays`) |
+| In-memory still | `motion.Still(film, frameIndex, opts)` | Returns `*image.RGBA`; a timeline without a length has one frame |
+| Custom sink | `motion.Frames(ctx, film, opts, fn)` | Calls `fn(index, *image.RGBA)` in frame order |
+| Window preview | `motion.NewPlayer(cx, film)` | NSGo canvas preview: `Canvas()`, `Play()`, `Pause()`, `Seek(i)`, `Frame()`, `Playing()` |
 
 `motion.Options` also accepts partial ranges (`From`, `To`), worker count (`Workers`), and progress reporting (`Progress: motion.ProgressBar(os.Stdout)`).
 

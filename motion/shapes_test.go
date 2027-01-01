@@ -8,22 +8,22 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// shapeImage renders path filled black on white in a 100×100 composition
+// shapeImage renders path filled black on white in a 100×100 timeline
 // at scale 1, or stroked 4 points wide when stroke is set.
 func shapeImage(t *testing.T, path *core.Path, stroke bool) *image.RGBA {
 	t.Helper()
-	comp := Composition{
-		Width: 100, Height: 100, Frames: 1, Scale: 1,
+	tl := Timeline{
+		Width: 100, Height: 100, Duration: lasting(1), Scale: 1,
 		Background: core.RGB(0xffffff),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			if stroke {
 				d.SetStrokeColor(core.RGB(0x000000)).SetLineWidth(4).StrokePath(path)
 				return
 			}
 			d.SetFillColor(core.RGB(0x000000)).FillPath(path, core.NonZero)
-		},
+		}),
 	}
-	img, err := Still(comp, 0, Options{})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

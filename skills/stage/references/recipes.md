@@ -4,11 +4,11 @@ Battle-tested patterns from `examples/launch`, `examples/rain`, `examples/lanter
 
 ## 1. Render static screens and inspect key frames with `motion.Image`
 
-For standalone static screens (posters, covers, banners, OG cards, slides), omit `FPS` and `Frames` and call `motion.Image` directly. For videos, full rendering takes much longer than checking single frames — add a `-stills` flag (or helper test) that renders 4–8 representative frames to PNG and inspect them visually before running `motion.Video`:
+For standalone static screens (posters, covers, banners, OG cards, slides), omit `FPS` and `Duration` and call `motion.Image` directly. For videos, full rendering takes much longer than checking single frames — add a `-stills` flag (or helper test) that renders 4–8 representative frames to PNG and inspect them visually before running `motion.Video`:
 
 ```go
-func saveStill(ctx context.Context, comp motion.Composition, frame int, path string) error {
-	return motion.Image(ctx, comp, path, motion.Options{From: frame})
+func saveStill(ctx context.Context, film motion.Timeline, frame int, path string) error {
+	return motion.Image(ctx, film, path, motion.Options{From: frame})
 }
 ```
 
@@ -21,9 +21,9 @@ Check:
 For a video, look at all of it at once and let `motion.Check` measure the text you cannot watch play:
 
 ```go
-err := motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310, 425}})
+err := motion.ContactSheet(ctx, film, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310, 425}})
 
-found, err := motion.Check(ctx, comp, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
+found, err := motion.Check(ctx, film, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
 for _, f := range found {
 	fmt.Println(f) // frame 681: "AND MORE" at (234, 78) 71×18 has contrast 1.92, under 3.00
 }
@@ -31,27 +31,33 @@ for _, f := range found {
 
 A finding is a measurement, not a verdict: open its frame before changing anything, and leave decoration that is meant to bleed or fade.
 
-## 2. Align scene transitions to musical bar lines
+## 2. Cut on musical bar lines
 
-Pick a tempo where one bar is an exact integer number of frames:
-- 120 BPM in 4/4 = 2.0 s/bar = 60 frames/bar at 30 FPS (120 frames at 60 FPS).
-- 90 BPM in 4/4 = 2.667 s/bar = 80 frames/bar at 30 FPS.
-- 150 BPM in 4/4 = 1.6 s/bar = 48 frames/bar at 30 FPS.
+Write times in bars and give every clip whole ones. A transition is centered on its cut and takes no time from the film, so cuts stay on the bar lines whatever joins them:
 
-With `motion.Series`, transitions overlap adjacent scenes by `overlap` frames. To place the **midpoint** of every transition right on a bar line:
-- First scene: `N*bar + overlap/2` frames
-- Middle scenes: `N*bar + overlap` frames
-- Last scene: `N*bar + overlap/2` frames
-
-Total frames = `(sum of N) * bar`, matching the soundtrack's exact bar duration:
 ```go
-length := time.Duration(series.Frames()) * time.Second / fps
-// Pass length to audio.Composition{Duration: length, FadeOut: ...}
+const (
+	tempo     = 120
+	barLength = 4 * time.Minute / tempo // 4/4
+	lead      = 300 * time.Millisecond  // half of a transition
+)
+
+scene := func(draw motion.Draw, bars time.Duration) motion.Clip {
+	return motion.Clip{
+		Source: draw, Duration: bars * barLength,
+		// It moves from its first frame as it comes in, lead before the cut.
+		In: lead, Enter: motion.Transition{Duration: 2 * lead, Present: motion.BlurFade(18)},
+	}
+}
 ```
+
+Pass the sum of the bars to `audio.Composition{Duration: ...}`. What follows the music in a scene counts from `f.Time() - lead`, which is 0 on the cut; what runs under all scenes, as a backdrop, is a clip on a track of its own and reads the film's time.
+
+Cut with the tools of the timeline rather than inside a drawing: a logo or captions over several scenes are tracks above them, and a speed change, freeze or rewind is a clip's `Speed` or `Freeze`, so that the sound follows.
 
 ## 3. Clean transitions without colliding text
 
-`motion.Fade()` fades both scenes simultaneously over the full overlap, so words from the leaving and entering scenes overlap at 50% opacity. Prefer a staggered custom `Presentation`:
+`motion.Fade()` fades both scenes simultaneously all the way through, so words from the leaving and entering clips overlap at 50% opacity. Prefer a staggered custom `Presentation`:
 
 ```go
 func drift() motion.Presentation {
@@ -68,7 +74,7 @@ func drift() motion.Presentation {
 }
 ```
 
-And stagger each scene's inner elements starting near `overlap/2` so they enter right as the bar line hits.
+And stagger each scene's inner elements starting near its `In`, so they enter right as the bar line hits.
 
 ## 4. Use `Frame.Picture` for cards, shadows, and crisp text
 
@@ -120,6 +126,9 @@ Render the soundtrack once, then loop over languages (using NSGo's `locales` cat
 
 ## 8. Common mistakes to avoid
 
+- Overlapping clips on one track -> `motion.ErrInvalidTimeline`; what plays at the same time goes on another track.
+- Leaving `In` at 0 on a drawing that enters by a transition -> it holds its first frame until the cut.
+- Playing one `*motion.Footage` in two clips at once, or long stretches backward -> it seeks for every picture; open the file once more for the second clip.
 - Reading `time.Now()` or global `rand` inside `Draw` or `Compose` -> causes flicker across motion-blur samples and non-deterministic output.
 - Calling `motion.RegisterFont` inside `Draw` -> fails with `motion.ErrRendering`.
 - Drawing in pixel coordinates when `Scale: 2` -> everything appears twice as large and clipped off the bottom-right. Always use `f.Size.Width` and `f.Size.Height`.

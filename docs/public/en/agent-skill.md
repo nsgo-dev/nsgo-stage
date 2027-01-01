@@ -31,7 +31,7 @@ For a single static screen (poster, OG card, banner, or slide), ask the agent to
 The skill guides agents through five steps:
 
 1. Lock the spec first: aspect ratio, pixel size, `Scale: 2`, `FPS`, tempo and bar count, palette, fonts, and languages.
-2. Align scene transitions to bar lines by picking a tempo whose bar duration divides cleanly into frames (such as 120 BPM in 4/4 = 60 frames at 30 FPS).
+2. Cut clips on bar lines by giving them whole bars as their `Duration` (such as 2 seconds a bar at 120 BPM in 4/4); transitions stay centered on the cuts.
 3. Look over a `motion.ContactSheet` and what `motion.Check` finds, frame by frame with `motion.Image`, before running `motion.Video`.
 4. Cache unchanging cards, shadows, icons, and text blocks with `f.Picture` so they rasterize once and composite on the GPU.
 5. Render the soundtrack once with `audio.Render` and reuse the same `*audio.Sound` across every language version.

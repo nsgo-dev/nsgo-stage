@@ -37,7 +37,7 @@ go get github.com/nsgo-dev/nsgo-stage/stage3d@main # 可选：通过 Kiln 无窗
 
 ## 视频
 
-`motion.Composition` 按 `Frame` 绘制每一帧，再渲染成视频、单张图片、图片序列、GIF 或预览窗口。`Scale` 是每点的像素数，所以这个 1920×1080 的视频在 960×540 点里绘制。
+`motion.Timeline` 像剪辑软件那样组织视频：多条轨道，轨道上是按时间摆放的片段。片段可以播放 Go 绘制的画面、视频素材、图片、声音或另一条时间轴，能裁剪、变速、倒放，声音和衔接上一个片段的转场都跟着它走。时间轴可以渲染成视频、单张图片、图片序列、GIF 或预览窗口。`Scale` 是每点的像素数，所以这个 1920×1080 的视频在 960×540 点里绘制。
 
 ```go
 package main
@@ -45,30 +45,38 @@ package main
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 )
 
 func main() {
-	comp := motion.Composition{
-		Width: 1920, Height: 1080, FPS: 30, Frames: 90, Scale: 2,
+	fade := motion.Transition{Duration: 500 * time.Millisecond, Present: motion.Fade()}
+	film := motion.Timeline{
+		Width: 1920, Height: 1080, FPS: 30, Scale: 2,
 		Background: core.RGB(0x101418),
-		Draw: func(d *core.Drawing, f motion.Frame) {
-			d.SetAlpha(float32(f.Interpolate([]float64{0, 20}, []float64{0, 1})))
-			y := 270 + 80*(1-float32(f.Spring(core.SpringConfig{Damping: 12})))
-			d.SetTextAlign(core.TextAlignCenter).
-				SetFillColor(core.RGB(0xffffff)).
-				FillText("Hello", 480, y, core.Font{Size: 64})
-		},
+		Tracks: []motion.Track{{Clips: motion.InOrder(
+			motion.Clip{Source: title("Hello"), Duration: 2 * time.Second},
+			motion.Clip{Source: title("Goodbye"), Duration: 2 * time.Second, Enter: fade, Exit: fade},
+		)}},
 	}
-	if err := motion.Images(context.Background(), comp, "frames/%04d.png", motion.Options{}); err != nil {
+	if err := motion.Images(context.Background(), film, "frames/%04d.png", motion.Options{}); err != nil {
 		log.Fatal(err)
+	}
+}
+
+func title(text string) motion.Draw {
+	return func(d *core.Drawing, f motion.Frame) {
+		y := 270 + 80*(1-float32(f.Spring(core.SpringConfig{Damping: 12})))
+		d.SetTextAlign(core.TextAlignCenter).
+			SetFillColor(core.RGB(0xffffff)).
+			FillText(text, 480, y, core.Font{Size: 64})
 	}
 }
 ```
 
-场景之间可以加转场，帧里可以显示按字、词或行做动画的文字、视频片段、字幕、图形、噪声、运动模糊、背景模糊、液态玻璃、3D 变换，以及整体模糊、调色、发光、加遮罩和混合，或放在摄像机前不同深度的图层，详见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion)。帧里不要读 `time.Now`，图片、字体和视频片段要在渲染前加载：一帧可能被绘制多次，每次都必须一样。
+帧里可以显示按字、词或行做动画的文字、字幕、图形、噪声、运动模糊、背景模糊、液态玻璃、3D 变换，以及整体模糊、调色、发光、加遮罩和混合，或放在摄像机前不同深度的图层，详见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion)。帧里不要读 `time.Now`，图片、字体和视频素材要在渲染前加载：一帧可能被绘制多次，每次都必须一样。
 
 ## 音频
 
@@ -104,7 +112,7 @@ func main() {
 }
 ```
 
-`audio.Render` 把乐曲渲染成 `Sound`，视频把它作为 `Sound` 音轨；所有声音，包括音效和录音，都用 `audio` 写。乐理、音效、无缝循环和合成器见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio)。
+`audio.Render` 把乐曲渲染成 `Sound`，时间轴上的片段用 `motion.Sound` 播放它，`audio.Mix` 负责混合所有轨道上的声音。乐理、音效、无缝循环和合成器见[包文档](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio)。
 
 ## 制作自己的视频
 
@@ -122,6 +130,7 @@ func main() {
 在 `examples` 目录下，每个示例都渲染到 `dist/`：
 
 - `go run ./hello`：一张标题卡，字母伴着渐强的和弦依次升起。
+- `go run ./cut`：一段[剪辑](../../examples/cut/main.go)，同一个镜头先后以原速、慢动作、定格和倒放出现，画中画、字幕和音乐各占一条轨道。
 - `go run ./layers`：逐渐对焦的标题、透过字母看到的波浪和被柔边揭开的卡片，每个都是一个[图层](../../examples/layers/main.go)。
 - `go run ./grade`：一幅风景调成暖色胶片观感前后的对比，再转为夜晚，全靠图层的[调色](../../examples/grade/main.go)。
 - `go run ./camera`：在海底缓慢推近，焦点从一条鱼移到水母，全靠[摄像机](../../examples/camera/main.go)和有深度的图层。

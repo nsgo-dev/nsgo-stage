@@ -11,9 +11,9 @@ import (
 // still renders a frame at half the size.
 func still(t *testing.T, frame int) *image.RGBA {
 	t.Helper()
-	comp := film()
-	comp.Width, comp.Height, comp.Scale = 640, 360, 1
-	img, err := motion.Still(comp, frame, motion.Options{})
+	tl := film()
+	tl.Width, tl.Height, tl.Scale = 640, 360, 1
+	img, err := motion.Still(tl, frame, motion.Options{})
 	if errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)
 	}

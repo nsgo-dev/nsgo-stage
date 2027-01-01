@@ -9,27 +9,27 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// renderCPU forces a composition through the CPU rasterizer for GPU-vs-CPU parity checks.
-func renderCPU(t *testing.T, comp Composition, frame int) *image.RGBA {
+// renderCPU forces a timeline through the CPU rasterizer for GPU-vs-CPU parity checks.
+func renderCPU(t *testing.T, tl Timeline, frame int) *image.RGBA {
 	t.Helper()
 	was := noGPU.Swap(true)
 	defer noGPU.Store(was)
-	img, err := Still(comp, frame, Options{})
+	img, err := Still(tl, frame, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return img
 }
 
-// TestGPU2DMatchesRasterizer checks that plain compositions (without pictures
+// TestGPU2DMatchesRasterizer checks that plain timelines (without pictures
 // or effects) automatically render on the GPU and match CPU rasterization
 // within antialiasing tolerance.
 func TestGPU2DMatchesRasterizer(t *testing.T) {
 	needGPU(t)
-	comp := Composition{
-		Width: 560, Height: 340, Frames: 1, Scale: 2,
+	tl := Timeline{
+		Width: 560, Height: 340, Duration: lasting(1), Scale: 2,
 		Background: core.RGB(0xf8f6ff),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// Solid rect and rounded rect.
 			d.SetFillColor(core.RGB(0x7b61ff)).FillRect(10, 10, 60, 40)
 			d.SetFillColor(core.RGBA(0xff5e9a, 0.7)).BeginPath().RoundRect(80, 12, 70, 36, 12).Fill()
@@ -65,11 +65,11 @@ func TestGPU2DMatchesRasterizer(t *testing.T) {
 				d.LineTo(x, y)
 			}
 			d.ClosePath().Fill()
-		},
+		}),
 	}
 
-	want := renderCPU(t, comp, 0)
-	got, err := Still(comp, 0, Options{})
+	want := renderCPU(t, tl, 0)
+	got, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,10 +91,10 @@ func TestGPUPlanZeroCPURasterization(t *testing.T) {
 	for i := 0; i < len(pix.Pix); i += 4 {
 		pix.Pix[i], pix.Pix[i+1], pix.Pix[i+2], pix.Pix[i+3] = 0x20, 0xc0, 0x80, 0xff
 	}
-	comp := Composition{
-		Width: 320, Height: 240, Frames: 1, Scale: 2,
+	tl := Timeline{
+		Width: 320, Height: 240, Duration: lasting(1), Scale: 2,
 		Background: core.RGB(0x101418),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// 3-stop linear gradient background.
 			d.SetFillGradient(core.CanvasLinear(0, 0, 160, 120,
 				core.GradientStop{Offset: 0, Color: core.RGB(0x0d1322)},
@@ -118,16 +118,16 @@ func TestGPUPlanZeroCPURasterization(t *testing.T) {
 				BeginPath().MoveTo(15, 95).QuadTo(80, 75, 145, 95).Stroke()
 			d.DrawImageIn(core.ImageSource{Pixels: pix, Version: 1}, 100, 30, 32, 32)
 			d.Restore()
-		},
+		}),
 	}
 
-	pics := newPictures(comp.scale(), false)
+	pics := newPictures(tl.scale(), false)
 	fx := newEffects()
-	drawings, err := comp.record(0, pics, fx)
+	drawings, err := tl.record(0, pics, fx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	steps, err := comp.plan(drawings[0], pics.take(1), fx.take())
+	steps, err := tl.plan(drawings[0], pics.take(1), fx.take())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,10 +146,10 @@ func TestGPUPlanZeroCPURasterization(t *testing.T) {
 // the CPU rasterizer.
 func TestGPU2DGradientsMatchRasterizer(t *testing.T) {
 	needGPU(t)
-	comp := Composition{
-		Width: 480, Height: 320, Frames: 1, Scale: 2,
+	tl := Timeline{
+		Width: 480, Height: 320, Duration: lasting(1), Scale: 2,
 		Background: core.RGB(0x10141c),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// 3-stop linear gradient.
 			d.SetFillGradient(core.CanvasLinear(10, 10, 110, 70,
 				core.GradientStop{Offset: 0, Color: core.RGB(0xff4080)},
@@ -178,11 +178,11 @@ func TestGPU2DGradientsMatchRasterizer(t *testing.T) {
 				core.GradientStop{Offset: 0.5, Color: core.RGB(0x3aa0ff)},
 				core.GradientStop{Offset: 1, Color: core.RGB(0xff5e9a)},
 			)).FillPath(StarPath(170, 120, 5, 35, 15, 3), core.NonZero)
-		},
+		}),
 	}
 
-	want := renderCPU(t, comp, 0)
-	got, err := Still(comp, 0, Options{})
+	want := renderCPU(t, tl, 0)
+	got, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,10 +198,10 @@ func TestGPU2DGradientsMatchRasterizer(t *testing.T) {
 // non-uniform scaling, stroked polylines (caps/joins), and dashed strokes.
 func TestGPU2DCurvesStrokesAndDashesMatchRasterizer(t *testing.T) {
 	needGPU(t)
-	comp := Composition{
-		Width: 480, Height: 320, Frames: 1, Scale: 2,
+	tl := Timeline{
+		Width: 480, Height: 320, Duration: lasting(1), Scale: 2,
 		Background: core.RGB(0xf8f6ff),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// Morphed curved path (Star -> Circle).
 			p := InterpolatePath(0.4, StarPath(50, 45, 5, 32, 14, 2), CirclePath(50, 45, 26))
 			d.SetFillColor(core.RGB(0x3aa0ff)).FillPath(p, core.NonZero)
@@ -227,11 +227,11 @@ func TestGPU2DCurvesStrokesAndDashesMatchRasterizer(t *testing.T) {
 			d.SetStrokeColor(core.RGB(0xff8020)).SetLineWidth(3).
 				SetLineCap(core.CapButt).SetLineDash(8, 5).SetLineDashOffset(2).
 				BeginPath().Arc(205, 115, 22, -math.Pi/2, math.Pi, false).Stroke()
-		},
+		}),
 	}
 
-	want := renderCPU(t, comp, 0)
-	got, err := Still(comp, 0, Options{})
+	want := renderCPU(t, tl, 0)
+	got, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,10 +268,10 @@ func TestGPUClipBlendRawImageAndTextMatchRasterizer(t *testing.T) {
 	}
 	imgSrc := core.ImageSource{Pixels: pix, Version: 42, Size: core.Size{Width: 32, Height: 32}}
 
-	comp := Composition{
-		Width: 440, Height: 260, Frames: 1, Scale: 2,
+	tl := Timeline{
+		Width: 440, Height: 260, Duration: lasting(1), Scale: 2,
 		Background: core.RGB(0x10141c),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			// Rectangular clip scissor over shapes and raw image.
 			d.Save().BeginPath().Rect(10, 10, 80, 50).Clip()
 			d.SetFillColor(core.RGB(0x7b61ff)).BeginPath().Ellipse(50, 35, 60, 40).Fill()
@@ -289,11 +289,11 @@ func TestGPUClipBlendRawImageAndTextMatchRasterizer(t *testing.T) {
 			// Direct FillText rendered via GPU text cache.
 			d.SetFillColor(core.RGB(0xffffff)).SetTextAlign(core.TextAlignCenter).
 				FillText("GPU Stage", 110, 105, core.Font{Size: 22, Weight: core.FontWeightBold})
-		},
+		}),
 	}
 
-	want := renderCPU(t, comp, 0)
-	got, err := Still(comp, 0, Options{})
+	want := renderCPU(t, tl, 0)
+	got, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

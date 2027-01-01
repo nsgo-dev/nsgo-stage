@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
@@ -34,16 +35,19 @@ func main() {
 	}
 }
 
-// film is the composition.
-func film() motion.Composition {
-	return motion.Composition{
-		Width: 1280, Height: 720, FPS: 30, Frames: 240, Scale: 2,
+// film is the timeline: the sea, graded as a whole.
+func film() motion.Timeline {
+	return motion.Timeline{
+		Width: 1280, Height: 720, FPS: 30, Scale: 2, Duration: 8 * time.Second,
 		Background: core.RGB(0x03101f),
-		Draw: func(d *core.Drawing, f motion.Frame) {
-			f.Layer(d, motion.LayerOptions{Grade: motion.Grade{
-				Contrast: 0.08, Vignette: motion.Vignette{Strength: 0.55, Start: 0.35}, Grain: motion.Grain{Strength: 0.009},
-			}}, func(d *core.Drawing) { sea(d, f) })
-		},
+		Tracks: []motion.Track{{
+			Clips: []motion.Clip{{Source: motion.Draw(sea)}},
+			Style: func(_ motion.Frame, s *motion.Style) {
+				s.Layer.Grade = motion.Grade{
+					Contrast: 0.08, Vignette: motion.Vignette{Strength: 0.55, Start: 0.35}, Grain: motion.Grain{Strength: 0.009},
+				}
+			},
+		}},
 	}
 }
 

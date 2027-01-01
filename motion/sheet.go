@@ -14,7 +14,7 @@ import (
 )
 
 // SheetOptions set what a ContactSheet shows. The zero value shows twelve
-// frames spread over the composition.
+// frames spread over the timeline.
 type SheetOptions struct {
 	// Frames are the frames shown, in the order given.
 	Frames []int
@@ -30,39 +30,38 @@ type SheetOptions struct {
 	Workers int
 }
 
-// ContactSheet renders chosen frames of the composition, as its video shows
+// ContactSheet renders chosen frames of the timeline, as its video shows
 // them, side by side into one PNG or JPEG file at path, each under its index
 // and time, to look a video over without playing it.
-func ContactSheet(ctx context.Context, comp Composition, path string, opts SheetOptions) error {
+func ContactSheet(ctx context.Context, tl Timeline, path string, opts SheetOptions) error {
 	encode, err := fileImageEncoder(path, opts.Quality, png.DefaultCompression)
 	if err != nil {
 		return err
 	}
-	img, err := contactSheet(ctx, comp, opts)
+	img, err := contactSheet(ctx, tl, opts)
 	if err != nil {
 		return err
 	}
 	return writeFile(ctx, path, func(w io.Writer) error { return encode(w, img) })
 }
 
-func contactSheet(ctx context.Context, comp Composition, opts SheetOptions) (*image.RGBA, error) {
-	if comp.Frames == 0 {
-		comp.Frames = 1
-	}
-	if err := comp.Validate(); err != nil {
+func contactSheet(ctx context.Context, tl Timeline, opts SheetOptions) (*image.RGBA, error) {
+	tl = tl.orStill()
+	if err := tl.Validate(); err != nil {
 		return nil, err
 	}
+	total := tl.Frames()
 	frames := opts.Frames
 	if len(frames) == 0 {
 		// The middle of each twelfth.
-		n := min(12, comp.Frames)
+		n := min(12, total)
 		for i := range n {
-			frames = append(frames, (2*i+1)*comp.Frames/(2*n))
+			frames = append(frames, (2*i+1)*total/(2*n))
 		}
 	}
 	for _, i := range frames {
-		if i < 0 || i >= comp.Frames {
-			return nil, fmt.Errorf("motion: frame %d is outside 0 to %d", i, comp.Frames)
+		if i < 0 || i >= total {
+			return nil, fmt.Errorf("motion: frame %d is outside 0 to %d", i, total)
 		}
 	}
 	columns := opts.Columns
@@ -70,22 +69,21 @@ func contactSheet(ctx context.Context, comp Composition, opts SheetOptions) (*im
 		columns = 4
 	}
 	columns = min(columns, len(frames))
-	aspect := float64(comp.Height) / float64(comp.Width)
+	aspect := float64(tl.Height) / float64(tl.Width)
 	width := opts.Width
 	if width <= 0 {
 		width = int(480 * min(1, math.Sqrt(0.75/aspect)))
 	}
-	width = min(width, comp.Width)
+	width = min(width, tl.Width)
 	height := max(int(math.Round(float64(width)*aspect)), 1)
 
 	const gap, label = 12, 26
 	rows := (len(frames) + columns - 1) / columns
-	sheet := Composition{
-		Width: gap + columns*(width+gap), Height: gap + rows*(height+label+gap), Frames: 1,
+	sheet := Timeline{
+		Width: gap + columns*(width+gap), Height: gap + rows*(height+label+gap),
 		Background: core.RGB(0x2a2c31),
 	}
-	sheet.Draw = func(*core.Drawing, Frame) {}
-	if err := sheet.Validate(); err != nil {
+	if err := sheet.orStill().Validate(); err != nil {
 		return nil, fmt.Errorf("motion: contact sheet of %d frames: %w", len(frames), err)
 	}
 
@@ -95,7 +93,7 @@ func contactSheet(ctx context.Context, comp Composition, opts SheetOptions) (*im
 	render := Options{Workers: min(Options{Workers: opts.Workers}.workers(), len(order))}
 	i := 0
 	err := eachOnWorkers(render.workers(), func(run func(int, *image.RGBA) error) error {
-		return renderEach(ctx, comp, render, time.Now(), len(order), func(i int) int { return order[i] },
+		return renderEach(ctx, tl, render, time.Now(), len(order), func(i int) int { return order[i] },
 			func(_ int, img *image.RGBA) error {
 				i++
 				return run(i-1, img)
@@ -108,18 +106,18 @@ func contactSheet(ctx context.Context, comp Composition, opts SheetOptions) (*im
 		return nil, err
 	}
 
-	sheet.Draw = func(d *core.Drawing, _ Frame) {
+	sheet.Tracks = []Track{{Clips: []Clip{{Source: Draw(func(d *core.Drawing, _ Frame) {
 		for i, index := range frames {
 			x := float32(gap + i%columns*(width+gap))
 			y := float32(gap + i/columns*(height+label+gap))
 			n, _ := slices.BinarySearch(order, index)
-			// A transparent composition shows over the middle gray.
+			// A transparent timeline shows over the middle gray.
 			d.SetFillColor(core.RGB(0x808080)).FillRect(x, y, float32(width), float32(height)).
 				DrawImageIn(core.ImageSource{Pixels: shown[n], Version: pictureVersion.Add(1)}, x, y, float32(width), float32(height)).
 				SetFillColor(core.RGB(0xffffff)).
-				FillText(fmt.Sprintf("#%d  %.2fs", index, float64(index)/comp.fps()), x, y+float32(height)+18, core.Font{Size: 15, Weight: core.FontWeightSemibold})
+				FillText(fmt.Sprintf("#%d  %.2fs", index, float64(index)/tl.fps()), x, y+float32(height)+18, core.Font{Size: 15, Weight: core.FontWeightSemibold})
 		}
-	}
+	})}}}}
 	return Still(sheet, 0, Options{})
 }
 

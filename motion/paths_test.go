@@ -104,15 +104,15 @@ func TestInterpolatePath(t *testing.T) {
 
 func TestDrawOn(t *testing.T) {
 	needRenderer(t)
-	// A line across the composition draws on over 11 frames.
+	// A line across the timeline draws on over 11 frames.
 	line := new(core.Path).MoveTo(10, 50).LineTo(90, 50)
-	comp := Composition{
-		Width: 100, Height: 100, Frames: 11, Scale: 1,
+	tl := Timeline{
+		Width: 100, Height: 100, Duration: lasting(11), Scale: 1,
 		Background: core.RGB(0xffffff),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			part := line.Trim(0, float32(f.Progress())*line.Length())
 			d.SetStrokeColor(core.RGB(0x000000)).SetLineWidth(6).StrokePath(part)
-		},
+		}),
 	}
 	for _, c := range []struct {
 		frame    int
@@ -120,7 +120,7 @@ func TestDrawOn(t *testing.T) {
 		emptyAt  int
 		anything bool
 	}{{0, 0, 15, false}, {5, 45, 55, true}, {10, 88, 0, true}} {
-		img, err := Still(comp, c.frame, Options{})
+		img, err := Still(tl, c.frame, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,11 +134,11 @@ func TestDrawOn(t *testing.T) {
 
 	// A circle drawn halfway on, clockwise from the right, covers the
 	// bottom half.
-	comp.Draw = func(d *core.Drawing, f Frame) {
+	tl.Tracks = drawn(func(d *core.Drawing, f Frame) {
 		circle := CirclePath(50, 50, 30)
 		d.SetStrokeColor(core.RGB(0x000000)).SetLineWidth(6).StrokePath(circle.Trim(0, circle.Length()/2))
-	}
-	img, err := Still(comp, 0, Options{})
+	})
+	img, err := Still(tl, 0, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -214,10 +214,10 @@ func TestHighlightedWord(t *testing.T) {
 	font := core.Font{Size: 32, Weight: core.FontWeightBold}
 	red := core.RGB(0xff0000)
 	var spans [3][2]float32
-	comp := Composition{
-		Width: 800, Height: 200, FPS: 10, Frames: 20, Scale: 2,
+	tl := Timeline{
+		Width: 800, Height: 200, FPS: 10, Duration: lasting(20, 10), Scale: 2,
 		Background: core.RGB(0xffffff),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			p := PageAt(pages, f.Time())
 			if p < 0 {
 				return
@@ -235,10 +235,10 @@ func TestHighlightedWord(t *testing.T) {
 				}
 				d.SetFillColor(color).FillText(w.Text, x, 60, font)
 			}
-		},
+		}),
 	}
 	// Frame 6 is 600ms in, while the second word is spoken.
-	img, err := Still(comp, 6, Options{})
+	img, err := Still(tl, 6, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestHighlightedWord(t *testing.T) {
 		t.Errorf("black pixels per word %v, want the first's and third's", darks)
 	}
 	// Between pages nothing is drawn.
-	img, err = Still(comp, 15, Options{})
+	img, err = Still(tl, 15, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,12 @@
 # NSGo Stage
 
-Go compositions rendered to video with NSGo (`motion`), to its sound in pure Go (`audio`) and, optionally, with headless 3D through Kiln (`stage3d`), as modules in one repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) before coding.
+Timelines cut in Go and rendered to video with NSGo (`motion`), to its sound in pure Go (`audio`) and, optionally, with headless 3D through Kiln (`stage3d`), as modules in one repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) before coding.
 
 ## Principles
 
 - Treat [NSGo](https://github.com/nsgo-dev/nsgo) and [nsgo-media](https://github.com/nsgo-dev/nsgo-media) as platforms: build on their `main`, follow NSGo's `AGENTS.md` for Go code, never fork either, and propose what this module needs from them in their repositories.
 - Keep every frame and bar deterministic; never add an API that lets a frame or a bar read the wall clock or load data while rendering.
-- Keep audio rendering pure Go, and all sound in `audio`: `motion` takes an `audio.Sound` and never mixes audio itself.
+- Keep audio rendering pure Go, and all sound in `audio`: `motion` places sounds in time and leaves mixing them to `audio.Mix`.
 - Mark unbuilt designs as goals or open questions; never document them as existing behavior.
 
 ## Working with the user

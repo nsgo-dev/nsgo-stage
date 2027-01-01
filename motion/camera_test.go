@@ -14,14 +14,14 @@ import (
 )
 
 // spaced returns a frame of 160 by 120 points, seen as move moves the camera.
-func spaced(move func(cam *Camera), draw func(d *core.Drawing, f Frame, s *Space)) Composition {
-	return Composition{Width: 160, Height: 120, Background: core.RGB(0x506070), Draw: func(d *core.Drawing, f Frame) {
+func spaced(move func(cam *Camera), draw func(d *core.Drawing, f Frame, s *Space)) Timeline {
+	return Timeline{Width: 160, Height: 120, Background: core.RGB(0x506070), Tracks: drawn(func(d *core.Drawing, f Frame) {
 		cam := f.Camera()
 		if move != nil {
 			move(&cam)
 		}
 		f.Space(d, cam, func(d *core.Drawing, s *Space) { draw(d, f, s) })
-	}}
+	})}
 }
 
 // square draws a square of c of 2r points around 0, 0.
@@ -120,19 +120,19 @@ func TestCameraProjects(t *testing.T) {
 // layer with effects too.
 func TestCameraAtRest(t *testing.T) {
 	soft := LayerOptions{Glow: Glow{Radius: 6, Strength: 0.7}, Grade: Grade{Contrast: 0.2, Vignette: Vignette{Strength: 0.6}, Grain: Grain{Strength: 0.05, Size: 2}}}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
-		comp := func(draw func(d *core.Drawing, f Frame)) Composition {
-			return Composition{Width: 240, Height: 180, Scale: 2, Background: core.RGB(0x506070), Draw: draw}
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
+		tl := func(draw func(d *core.Drawing, f Frame)) Timeline {
+			return Timeline{Width: 240, Height: 180, Scale: 2, Background: core.RGB(0x506070), Tracks: drawn(draw)}
 		}
 		for name, opts := range map[string]LayerOptions{"plain": {}, "treated": soft} {
-			want := render(comp(func(d *core.Drawing, f Frame) {
+			want := render(tl(func(d *core.Drawing, f Frame) {
 				f.Layer(d, LayerOptions{}, func(d *core.Drawing) { f.Layer(d, opts, func(d *core.Drawing) { layerContent(d, f) }) })
 			}))
 			if name == "plain" {
-				want = render(comp(layerContent))
+				want = render(tl(layerContent))
 			}
 			for _, aperture := range []float32{0, 30} {
-				got := render(comp(func(d *core.Drawing, f Frame) {
+				got := render(tl(func(d *core.Drawing, f Frame) {
 					cam := f.Camera()
 					cam.Aperture = aperture
 					f.Space(d, cam, func(d *core.Drawing, s *Space) {
@@ -150,7 +150,7 @@ func TestCameraAtRest(t *testing.T) {
 // TestSpaceDrawsByDepth checks which layer is in front, and that each keeps the
 // state it was drawn in.
 func TestSpaceDrawsByDepth(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		img := render(spaced(nil, func(d *core.Drawing, f Frame, s *Space) {
 			s.Layer(d, Place{X: 40, Y: 60, Z: 1}, LayerOptions{}, square(10, 0x0000ff))
 			d.Save().BeginPath().Rect(0, 0, 40, 120).Clip()
@@ -184,7 +184,7 @@ func TestSpaceDrawsByDepth(t *testing.T) {
 func TestSpaceNearCamera(t *testing.T) {
 	floor := func(d *core.Drawing) { d.SetFillColor(core.RGB(0xffffff)).FillRect(-2000, -2000, 4000, 4000) }
 	bare := color.RGBA{0x50, 0x60, 0x70, 255}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		// Level under the camera, a floor fills the picture up to the
 		// horizon, however much of it lies behind.
 		img := render(spaced(nil, func(d *core.Drawing, f Frame, s *Space) {
@@ -214,7 +214,7 @@ func TestSpaceNearCamera(t *testing.T) {
 // TestCameraFocus checks the lens against a Gaussian of the deviation it is
 // meant to have, and that there is none in focus.
 func TestCameraFocus(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		const aperture = 24
 		at := func(focus, z float32, opts LayerOptions) *image.RGBA {
 			c := spaced(func(c *Camera) { c.Aperture, c.Focus = aperture, c.Position.Z+focus }, func(d *core.Drawing, f Frame, s *Space) {
@@ -263,7 +263,7 @@ func TestCameraFocus(t *testing.T) {
 // TestFocusKeepsEdges checks that blurred layers neither darken nor show the
 // surface they are drawn on.
 func TestFocusKeepsEdges(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, tilt := range []float32{0, 20} {
 			img := render(spaced(func(c *Camera) { c.Aperture, c.Focus = 40, 80 }, func(d *core.Drawing, f Frame, s *Space) {
 				// Of the background's color, and past the frame on three sides.
@@ -330,13 +330,13 @@ func TestTiltedLayerEffects(t *testing.T) {
 			})
 		}},
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		// Where there is no such GPU, it skips here.
 		render(spaced(nil, func(d *core.Drawing, f Frame, s *Space) {}))
 		for name, c := range cases {
 			t.Run(name, func(t *testing.T) {
 				at := func(turn float32) *image.RGBA {
-					comp := spaced(func(cam *Camera) { cam.Aperture, cam.Focus = c.lens, 100 }, func(d *core.Drawing, f Frame, s *Space) {
+					tl := spaced(func(cam *Camera) { cam.Aperture, cam.Focus = c.lens, 100 }, func(d *core.Drawing, f Frame, s *Space) {
 						s.Layer(d, Place{X: 80, Y: 60, Z: -300, Scale: 3}, LayerOptions{}, func(d *core.Drawing) {
 							for i := range 12 {
 								d.SetFillColor(core.RGB([]uint32{0xc04040, 0x40c060, 0x4060c0}[i%3])).FillRect(float32(i)*20-120, -90, 20, 200)
@@ -353,7 +353,7 @@ func TestTiltedLayerEffects(t *testing.T) {
 							content(f)(d)
 						})
 					})
-					return render(comp)
+					return render(tl)
 				}
 				wantAlike(t, at(0.1), at(0), 1.7, 80)
 			})
@@ -364,7 +364,7 @@ func TestTiltedLayerEffects(t *testing.T) {
 // TestCameraScalesWhatLayersHold checks that all in a layer grows as it comes
 // closer: its shadows too, which a transform leaves as they are.
 func TestCameraScalesWhatLayersHold(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		draw := func(f Frame, k float32) func(d *core.Drawing) {
 			return func(d *core.Drawing) {
 				d.Save().SetShadow(core.RGBA(0, 0.8), 4*k, 6*k, 5*k).SetFillColor(core.RGB(0xf0f0f0)).
@@ -393,7 +393,7 @@ func TestCameraScalesWhatLayersHold(t *testing.T) {
 func TestCameraLeavesTheFrame(t *testing.T) {
 	grade := LayerOptions{Grade: Grade{Vignette: Vignette{Strength: 0.7, Start: 0.2}, Grain: Grain{Strength: 0.06, Size: 2}}}
 	gray := func(d *core.Drawing) { d.SetFillColor(core.RGB(0x808080)).FillRect(-2000, -2000, 4000, 4000) }
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		at := func(place Place, aperture float32) *image.RGBA {
 			return render(spaced(func(c *Camera) { c.Aperture, c.Focus = aperture, 50 }, func(d *core.Drawing, f Frame, s *Space) {
 				s.Layer(d, place, grade, gray)
@@ -415,9 +415,9 @@ func TestCameraLeavesTheFrame(t *testing.T) {
 func TestCameraMovesSmoothly(t *testing.T) {
 	const frames = 14
 	for tilt, uneven := range map[float32]float64{0: 0.05, 10: 0.12} {
-		comp := spaced(nil, nil)
-		comp.Width, comp.Height, comp.Scale, comp.Frames, comp.Background = 640, 160, 2, frames, core.RGB(0)
-		comp.Draw = func(d *core.Drawing, f Frame) {
+		tl := spaced(nil, nil)
+		tl.Width, tl.Height, tl.Scale, tl.Duration, tl.Background = 640, 160, 2, lasting(frames), core.RGB(0)
+		tl.Tracks = drawn(func(d *core.Drawing, f Frame) {
 			cam := f.Camera()
 			cam.Position.Z -= 1 + float32(f.Exact)*0.06
 			f.Space(d, cam, func(d *core.Drawing, s *Space) {
@@ -426,21 +426,21 @@ func TestCameraMovesSmoothly(t *testing.T) {
 					d.FillRect(60, -10, 0.5, 20)
 				})
 			})
-		}
+		})
 		needRenderer(t)
 		var at [frames][]float64
-		for i, img := range compositeOn(t, comp, frames, false, false) {
+		for i, img := range compositeOn(t, tl, frames, false, false) {
 			// Letters stand apart.
 			from := -1
-			for x := range comp.Width {
+			for x := range tl.Width {
 				empty := true
-				for y := range comp.Height {
+				for y := range tl.Height {
 					empty = empty && img.RGBAAt(x, y).R < 2
 				}
 				if from < 0 && !empty {
 					from = x
 				} else if from >= 0 && empty {
-					middle, _, _ := middleOf(img, image.Rect(from, 0, x, comp.Height))
+					middle, _, _ := middleOf(img, image.Rect(from, 0, x, tl.Height))
 					at[i], from = append(at[i], middle), -1
 				}
 			}
@@ -467,7 +467,7 @@ func TestCameraDoesNotAlias(t *testing.T) {
 			d.FillRect(0, float32(i)*2, 200, 1)
 		}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for name, draw := range map[string]func(d *core.Drawing, f Frame){
 			"shapes":  func(d *core.Drawing, f Frame) { d.Translate(-100, -100); stripes(d) },
 			"picture": func(d *core.Drawing, f Frame) { d.DrawImage(f.Picture(200, 200, stripes), -100, -100) },
@@ -498,17 +498,17 @@ func TestCameraDoesNotAlias(t *testing.T) {
 // TestCameraBlursMotion checks that each sample of motion blur has a camera of
 // its own.
 func TestCameraBlursMotion(t *testing.T) {
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		c := spaced(nil, nil)
-		c.Background, c.Frames, c.MotionBlur = core.RGB(0), 2, MotionBlur{Samples: 4, Shutter: 360}
-		c.Draw = func(d *core.Drawing, f Frame) {
+		c.Background, c.Duration, c.MotionBlur = core.RGB(0), lasting(2), MotionBlur{Samples: 4, Shutter: 360}
+		c.Tracks = drawn(func(d *core.Drawing, f Frame) {
 			cam := f.Camera()
 			cam.Position.X -= float32(f.Exact) * 40
 			cam.Target.X = cam.Position.X
 			f.Space(d, cam, func(d *core.Drawing, s *Space) {
 				s.Layer(d, Place{X: 40, Y: 60}, LayerOptions{}, square(5, 0xffffff))
 			})
-		}
+		})
 		img := render(c)
 		// It shows at four places, 10 points apart.
 		seen := 0
@@ -560,26 +560,27 @@ func TestCheckLooksThroughCamera(t *testing.T) {
 // TestCameraInTransition checks that spaces look the same between scenes and in
 // a layer drawn elsewhere.
 func TestCameraInTransition(t *testing.T) {
-	scene := func(c uint32) Scene {
-		return Scene{Frames: 20, Draw: func(d *core.Drawing, f Frame) {
+	scene := func(c uint32) Draw {
+		return func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0x101010)).FillRect(0, 0, 80, 40)
 			f.Space(d, f.Camera(), func(d *core.Drawing, s *Space) {
 				s.Layer(d, Place{X: 40, Y: 20, RotateY: 40}, LayerOptions{}, square(16, c))
 			})
-		}}
+		}
 	}
-	onGPUs(t, func(t *testing.T, render func(Composition) *image.RGBA) {
+	onGPUs(t, func(t *testing.T, render func(Timeline) *image.RGBA) {
 		for _, p := range []Presentation{Fade(), Flip(FromLeft)} {
-			s := Series{Scenes: []Scene{scene(0xff0000), scene(0x0000ff)}, Transitions: []Transition{{Frames: 10, Present: p}}}
-			plain := render(Composition{Width: 80, Height: 40, Frames: 14, Draw: s.Draw})
+			s := Timeline{Width: 80, Height: 40, Tracks: crossing(20, 10, Transition{Present: p}, scene(0xff0000), scene(0x0000ff))}
+			s.Duration = lasting(14)
+			plain := render(s)
 			if c := plain.RGBAAt(40, 20); int(c.R)+int(c.B) < 150 {
 				t.Errorf("mid-transition is %v, want the layers' colors", c)
 			}
-			moved := render(Composition{Width: 100, Height: 60, Frames: 14, Draw: func(d *core.Drawing, f Frame) {
+			moved := render(Timeline{Width: 100, Height: 60, Duration: lasting(14), Tracks: drawn(func(d *core.Drawing, f Frame) {
 				f.Size = core.Size{Width: 80, Height: 40}
 				d.Translate(16, 16)
-				f.Layer(d, LayerOptions{}, func(d *core.Drawing) { s.Draw(d, f) })
-			}})
+				f.Layer(d, LayerOptions{}, func(d *core.Drawing) { s.draw(d, f) })
+			})})
 			for _, x := range []int{8, 25, 40, 55, 72} {
 				wantPixel(t, moved, x+16, 36, plain.RGBAAt(x, 20), 3)
 			}
@@ -590,12 +591,12 @@ func TestCameraInTransition(t *testing.T) {
 // TestPlayerShowsSpaces checks that the preview shows what a camera sees.
 func TestPlayerShowsSpaces(t *testing.T) {
 	needRenderer(t)
-	comp := spaced(func(c *Camera) { c.Aperture, c.Focus = 10, 100 }, func(d *core.Drawing, f Frame, s *Space) {
+	tl := spaced(func(c *Camera) { c.Aperture, c.Focus = 10, 100 }, func(d *core.Drawing, f Frame, s *Space) {
 		s.Layer(d, Place{X: 80, Y: 60, Z: -160, RotateY: 20}, LayerOptions{}, square(40, 0xffffff))
 	})
-	comp.Frames = 1
+	tl.Duration = lasting(1)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		c := NewPlayer(cx, comp).Canvas()
+		c := NewPlayer(cx, tl).Canvas()
 		c.TestID, c.Class = "preview", "w-[160px] h-[120px]"
 		return c
 	})
@@ -656,7 +657,7 @@ func BenchmarkCamera(b *testing.B) {
 	for _, aperture := range []float32{0, 30} {
 		for _, tilt := range []float32{0, 15} {
 			b.Run(fmt.Sprintf("aperture %v tilted %v", aperture, tilt), func(b *testing.B) {
-				comp := Composition{Width: 1080, Height: 1512, Scale: 2, Frames: 1 << 20, FPS: 60, Draw: func(d *core.Drawing, f Frame) {
+				tl := Timeline{Width: 1080, Height: 1512, Scale: 2, Duration: lasting(1<<20, 60), FPS: 60, Tracks: drawn(func(d *core.Drawing, f Frame) {
 					cam := f.Camera()
 					cam.Position.Z -= float32(math.Mod(f.Exact, 100)) * 0.5
 					cam.Aperture = aperture
@@ -669,10 +670,10 @@ func BenchmarkCamera(b *testing.B) {
 							})
 						}
 					})
-				}}
+				})}
 				n := b.N
 				b.ResetTimer()
-				if err := Frames(b.Context(), Composition{Width: comp.Width, Height: comp.Height, Scale: comp.Scale, Frames: n, FPS: comp.FPS, Draw: comp.Draw}, Options{}, func(int, *image.RGBA) error { return nil }); err != nil {
+				if err := Frames(b.Context(), Timeline{Width: tl.Width, Height: tl.Height, Scale: tl.Scale, Duration: lasting(n, tl.FPS), FPS: tl.FPS, Tracks: tl.Tracks}, Options{}, func(int, *image.RGBA) error { return nil }); err != nil {
 					b.Fatal(err)
 				}
 			})

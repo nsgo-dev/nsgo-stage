@@ -1,41 +1,92 @@
 ---
 title: 视频与动效
-description: 用 motion.Composition 绘制确定性帧，使用插值、弹簧与场景转场，并导出视频或图片。
+description: 在 motion.Timeline 上剪辑片段，绘制确定性帧，用插值和弹簧做动画，并导出视频或图片。
 group: 指南
 order: 20
 ---
 
 导入 `github.com/nsgo-dev/nsgo-stage/motion` 和 `github.com/nsgo-dev/nsgo/core`，将每一帧画入 `core.Drawing` 并导出视频、图片或实时预览。
 
-## 配置 Composition
+## 剪辑时间轴
 
-`motion.Composition` 定义像素尺寸、帧率、逻辑缩放、背景、运动模糊与可选 `*audio.Sound`：
+`motion.Timeline` 保存视频的规格和轨道。所有轨道同时播放，后面的盖在前面的上面；每条轨道上的片段依次播放：
 
 ```go
-comp := motion.Composition{
-	Width:       1920,
-	Height:      1080,
-	FPS:         30, // 0 默认为 30；23.976、29.97、59.94 自动映射到 NTSC 帧率
-	Frames:      300,
-	Scale:       2, // 每点像素数（0 => 1）；Draw 看到 960x540 点
-	Background:  core.RGB(0x101418),
-	Transparent: false, // 在 PNG、ProRes4444、VP9 中保留透明通道
-	MotionBlur:  motion.MotionBlur{Samples: 2, Shutter: 180},
-	Sound:       sound,
-	Draw:        func(d *core.Drawing, f motion.Frame) { /* ... */ },
+footage, err := motion.OpenFootage("footage.mp4") // Before rendering
+defer footage.Close()
+
+film := motion.Timeline{
+	Width:      1920,
+	Height:     1080,
+	FPS:        30, // 0 默认为 30；23.976、29.97、59.94 自动映射到 NTSC 帧率
+	Scale:      2,  // 每点像素数（0 => 1）；素材在 960x540 点里绘制
+	Background: core.RGB(0x101418),
+	MotionBlur: motion.MotionBlur{Samples: 2, Shutter: 180},
+	Tracks: []motion.Track{
+		{Clips: motion.InOrder(
+			motion.Clip{Source: motion.Draw(drawCover), Duration: 4 * time.Second},
+			motion.Clip{
+				Source: footage, In: 10 * time.Second, Duration: 6 * time.Second, Speed: 1.5,
+				Fit:   motion.FitCover,
+				Enter: motion.Transition{Duration: 600 * time.Millisecond, Present: motion.Fade()},
+			},
+			motion.Clip{Source: motion.Draw(drawEnding), Duration: 3 * time.Second},
+		)},
+		{Clips: []motion.Clip{{Source: motion.Draw(drawLogo), At: 4 * time.Second, Duration: 6 * time.Second}}},
+		{Volume: 0.6, Clips: []motion.Clip{{Source: motion.Sound(music), Duration: 13 * time.Second}}},
+	},
 }
 ```
 
-- `comp.Size()` 返回以点为单位的逻辑尺寸 `core.Size`（`Width/Scale × Height/Scale`）。
-- `comp.Validate()` 校验尺寸、`FPS`、`Frames` 和 `Draw`，出错时返回 `motion.ErrInvalidComposition`。
+| 素材 | 播放的内容 |
+| --- | --- |
+| `motion.Draw(func(d *core.Drawing, f motion.Frame) {...})` | 用 Go 绘制的帧，包括文字、图形、特效和 3D |
+| `motion.OpenFootage(path)` | 视频文件的画面和声音 |
+| `motion.Photo(img)` | 一张 `core.ImageSource` 图片 |
+| `motion.Sound(snd)` | 一段 `*audio.Sound`：音乐、人声或音效 |
+| 另一条 `motion.Timeline` | 它上面的全部内容，当作一个片段 |
+
+| 片段字段 | 用途 |
+| --- | --- |
+| `At`、`Duration` | 片段在时间轴上的位置和时长。`Duration` 为零时播到素材结束，没有结尾的素材播到时间轴结束 |
+| `In` | 从素材的哪里开始 |
+| `Speed`、`Loop`、`Freeze` | 变快或变慢，负数为倒放；从 `In` 起循环；定格在一张画面。声音的音高随 `Speed` 变化 |
+| `KeepPitch` | 无论 `Speed` 多少都保持声音原来的音高，适合人声；速度在 0.5 到 2 左右效果最好，更适合说话而不是鼓点 |
+| `Fit` | 视频、图片和时间轴填充画面的方式：`FitContain`、`FitCover` 或 `FitStretch` |
+| `Volume`、`Mute` | 片段的声音；轨道上也有这两个字段 |
+| `Enter`、`Exit` | [转场](#用转场衔接片段)，声音也随之淡入淡出 |
+| `Style` | [片段怎么画](#调整片段和轨道的样式) |
+
+- 时间都用 `time.Duration`，画面在最近的帧上切换，所以改 `FPS` 不用重新剪辑。
+- `motion.InOrder` 把片段首尾相接，片段自己的 `At` 是它前面的空隙。同一条轨道上的片段不能重叠，请放到另一条轨道。
+- 视频在最后一个片段结束时结束，或者在 `Timeline.Duration` 处结束。`film.Frames()` 是总帧数，`film.FrameAt(t)` 把时间换成帧号。
+- `film.Sound()` 混合所有片段的声音，并把峰值限制在 -1 dBTP 以下。有人声时请调低音乐的 `Volume`。
+- `film.Validate()` 返回 `motion.ErrInvalidTimeline`，并指出是哪条轨道的哪个片段无法播放。
+
+## 调整片段和轨道的样式
+
+`Style` 在每一帧上移动、淡化、混合、调色或遮罩整个片段或整条轨道。它初始为静止状态，只需设置变化的部分：
+
+```go
+motion.Track{
+	Clips: []motion.Clip{{Source: footage, At: 4 * time.Second, Duration: 5 * time.Second, Mute: true}},
+	Style: func(f motion.Frame, s *motion.Style) {
+		s.Scale, s.OriginX, s.OriginY = 0.3, 0.95, 0.05 // 角落里的画中画
+		s.Layer.Grade = motion.Grade{Contrast: 0.1}
+	},
+}
+```
+
+- `X`、`Y`、`Scale`、`Rotate`、`OriginX`、`OriginY` 和 `Alpha` 决定位置和透明度。`Composite` 决定与下方轨道的混合方式，`Layer` 的[选项](#把一组绘制当作一个图层)与 `f.Layer` 相同。
+- 片段的 `Style` 从片段开头数帧，轨道的从时间轴开头数帧。
 
 ## 保持帧的确定性
 
 同一帧可能因运动模糊或预览跳转被多次记录，每次结果必须一致：
 
 - 时间和随机数只能来自 `f`（`f.Index`、`f.Exact`、`f.Seconds()`、`f.Time()`、`f.Progress()`、`f.Rand(seed)`）。
-- 不要在 `Draw` 中调用 `time.Now()` 或全局 `math/rand`。
-- 在渲染前加载字体（`motion.RegisterFont`）、图片、SVG（`core.ParseSVG`）、视频片段（`motion.OpenClip`）、音频（`audio.Render` / `audio.OpenSound`）和 3D 场景（`stage3d.Open`）。
+- 不要在 `motion.Draw` 中调用 `time.Now()` 或全局 `math/rand`。
+- 在渲染前加载字体（`motion.RegisterFont`）、图片、SVG（`core.ParseSVG`）、视频素材（`motion.OpenFootage`）、音频（`audio.Render` / `audio.OpenSound`）和 3D 场景（`stage3d.Open`）。
 - 不要在渲染期间调用 `motion.RegisterFont`，否则会返回 `motion.ErrRendering`。
 
 ## 使用 Frame 辅助函数做动效
@@ -57,23 +108,21 @@ comp := motion.Composition{
 
 包级函数 `motion.Interpolate`、`motion.InterpolateColor` 和 `motion.Spring` 可对任意数值或时间调用。
 
-## 用转场衔接场景
+## 用转场衔接片段
 
-使用 `motion.Series` 串联重叠转场的多个场景，将 `s.Frames()` 传给 `Composition.Frames`，并在 `Draw` 中调用 `s.Draw(d, f)`：
+`Enter` 把片段和前一个片段衔接起来。转场以剪辑点为中心，所以剪辑点和视频总时长都不变，落在小节线上的剪辑点也不会移动：
 
 ```go
-s := motion.Series{
-	Scenes: []motion.Scene{
-		{Frames: 130, Draw: drawCover},
-		{Frames: 140, Draw: drawFeatures},
-		{Frames: 190, Draw: drawEnding},
-	},
-	Transitions: []motion.Transition{
-		{Frames: 20, Timing: motion.LinearTiming(), Present: motion.Fade()},
-		{Frames: 20, Timing: motion.SpringTiming(core.SpringConfig{Damping: 14}), Present: motion.Slide(motion.FromRight)},
-	},
-}
+fade := motion.Transition{Duration: 600 * time.Millisecond, Timing: motion.SpringTiming(core.SpringConfig{Damping: 14}), Present: motion.Slide(motion.FromRight)}
+
+motion.InOrder(
+	motion.Clip{Source: motion.Draw(drawCover), Duration: 4 * time.Second},
+	motion.Clip{Source: motion.Draw(drawFeatures), Duration: 4 * time.Second, In: fade.Duration / 2, Enter: fade},
+)
 ```
+
+- 两个片段都会越过剪辑点多播半个转场。如果 `In` 之前没有素材，片段会停在第一张画面，所以想让 `motion.Draw` 片段一进场就动起来，请把 `In` 设为转场的一半。这时它的第 `0` 帧就是进场的那一帧。
+- 前后没有相接的片段时，`Enter` 让片段从无到有进场，`Exit` 以相反的过程退场。用在声音片段上就是淡入和淡出。
 
 | 分类 | 内置转场 |
 | --- | --- |
@@ -85,7 +134,7 @@ s := motion.Series{
 | 自定义 WGSL | `ShaderTransition(body, params...)`，使用 `sampleFrom(uv)` 与 `sampleTo(uv)` |
 | 自定义 2D | `motion.Presentation`（`func(d *core.Drawing, size core.Size, p float64, leaving, entering motion.Layer)`） |
 
-方向常量为 `FromLeft`、`FromRight`、`FromTop` 和 `FromBottom`。`Frames: 0`（或省略对应项）为硬切。
+方向常量为 `FromLeft`、`FromRight`、`FromTop` 和 `FromBottom`。没有 `Duration` 的转场为硬切。
 
 ## 按字、词或行为文字做动画
 
@@ -207,7 +256,7 @@ d.Restore()
 
 ## 调色
 
-`motion.LayerOptions` 的 `Grade` 像调色软件一样改变图层的颜色。要给一个场景或整部片子调色，把它画进图层即可：
+`motion.LayerOptions` 的 `Grade` 像调色软件一样改变图层的颜色。要给片段、轨道或整部片子调色，在 `Style` 的 `Layer` 里设置；下面把整部片子当作另一条时间轴上的一个片段：
 
 ```go
 data, err := os.ReadFile("print.cube")
@@ -225,10 +274,9 @@ look := motion.Grade{
 	Grain:       motion.Grain{Strength: 0.02},
 }
 
-// 在 Draw 内：
-f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
-	film.Draw(d, f) // motion.Series 或任意绘制
-})
+graded := motion.Timeline{Width: film.Width, Height: film.Height, Scale: film.Scale, FPS: film.FPS, Tracks: []motion.Track{{
+	Clips: []motion.Clip{{Source: film, Style: func(_ motion.Frame, s *motion.Style) { s.Layer.Grade = look }}},
+}}}
 ```
 
 | 控件 | 效果 |
@@ -244,7 +292,7 @@ f.Layer(d, motion.LayerOptions{Grade: look}, func(d *core.Drawing) {
 - 所有控件都以 `0` 为静止值，所以零值 `Grade` 不改变任何像素，也没有开销。其他软件里的 gamma 或 gain 1.2，在这里是 `0.2`。
 - 控件按上表顺序生效，在 `Filters` 之后，`Glow` 和遮罩之前。
 - 可以让调色的数值动起来，也可以用 `motion.InterpolateGrade(t, day, night)` 从一种观感过渡到另一种，两个 LUT 之间也行。
-- `Composition.Background` 在图层后面，不会被调色，所以请在图层内填充背景。
+- `Timeline.Background` 在所有轨道后面，不会随轨道调色；片段所播放的时间轴，其背景会一起调色。
 - 颗粒只取决于帧号和画面中的位置：每次渲染都相同，图层移动时它不动，在 `MotionBlur` 下依然清晰。
 - 颗粒比干净的画面需要更多码率：调高 `opts.Quality` 或 `opts.Bitrate`，否则编码器会把它抹糊。
 - 要对比调色前后，先直接画出场景，再裁剪到半个画面，在调色的图层里重画一次，参见 `grade` [示例](examples.md)。
@@ -311,26 +359,26 @@ func Fragment(dst vec4, pos vec2) vec4 {
 d.DrawShader(prog.Paint(core.Uniforms{"Time": f.Seconds()}), x, y, w, h)
 ```
 
-两个场景之间的着色器过渡请改用 `motion.ShaderTransition`。
+两个片段之间的着色器过渡请改用 `motion.ShaderTransition`。
 
-## 使用字体、视频片段与字幕
+## 使用字体、视频素材与字幕
 
 | 功能 | 渲染前 | `Draw` 内 |
 | --- | --- | --- |
 | 自定义字体 | `motion.RegisterFont(ttfOrOtfBytes)` | `d.MeasureText`、`d.TextMetrics`、`d.FillText` |
-| 视频片段 | `clip, err := motion.OpenClip("footage.mp4")`（`defer clip.Close()`） | `f.Clip(d, clip, x, y, w, h, motion.ClipOptions{Start, Loop})` |
+| 绘制里的视频 | `footage, err := motion.OpenFootage("footage.mp4")`（`defer footage.Close()`） | `f.Footage(d, footage, x, y, w, h, motion.FootageOptions{Start, Loop})` |
 | 字幕 | `ParseSRT` / `ParseVTT`，再调用 `PagesByWidth`、`PagesByCount` 或 `PagesByDuration` | `motion.PageAt(pages, f.Time())`、`page.WordAt(f.Time())` 或 `motion.CaptionAt` |
 
-视频片段的音轨不会自动播放，需用 `audio.OpenSound` 解码后在 `audio.Sheet` 上触发。
+视频素材作为片段时自带声音；用 `f.Footage` 画出来时没有声音，请把 `footage.Sound()` 放到旁边的轨道上。
 
 ## 渲染前检查画面
 
 用一张图通览整段视频，并测量静帧看不出的文字问题：
 
 ```go
-err := motion.ContactSheet(ctx, comp, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310}})
+err := motion.ContactSheet(ctx, film, "dist/sheet.png", motion.SheetOptions{Frames: []int{0, 60, 185, 310}})
 
-found, err := motion.Check(ctx, comp, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
+found, err := motion.Check(ctx, film, motion.CheckOptions{SafeArea: core.All(24), MinContrast: 3})
 for _, f := range found {
 	fmt.Println(f)
 }
@@ -344,7 +392,7 @@ for _, f := range found {
 
 - 位置和对比度只在文字静止时判断：移动、淡入淡出、转场中或被遮住的文字不会报告。
 - `Check` 不会因检查结果让渲染失败，由你根据每条结果的 `Frame`、`Text` 和 `Box` 决定。
-- 自己写的慢速图像源可在 `f.Unseen()` 为真（只需要这一帧的文字）时跳过绘制，`stage3d` 和 `f.Clip` 就是这样做的。
+- 自己写的慢速图像源可在 `f.Unseen()` 为真（只需要这一帧的文字）时跳过绘制，`stage3d` 和 `f.Footage` 就是这样做的。
 
 ## 导出视频、图片或预览
 
@@ -352,13 +400,13 @@ for _, f := range found {
 
 | 输出 | 函数 | 选项与说明 |
 | --- | --- | --- |
-| 视频 | `motion.Video(ctx, comp, "dist/out.mp4", opts)` | `.mp4`、`.mov`、`.webm`；`Codec`：`H264`、`HEVC`、`ProRes`、`ProRes4444`（透明）、`VP9`（透明）；`Bitrate`、`Quality`（1–100）、`AudioBitrate` |
-| 单张静图 | `motion.Image(ctx, comp, "dist/screen.png", opts)` | `.png` 或 `.jpg`/`.jpeg`（`Quality` 默认 `90`）；渲染 `From`（默认 `0`）；零值 `Frames` 视为 `1` |
-| 图片序列 | `motion.Images(ctx, comp, "frames/%04d.png", opts)` | 按帧写出 PNG 或 JPEG |
-| 动图 GIF | `motion.GIF(ctx, comp, "dist/out.gif", opts)` | 纯 Go 编码（`Palette`、`Plays`） |
-| 内存静帧 | `motion.Still(comp, frameIndex, opts)` | 返回 `*image.RGBA`；零值 `Frames` 视为 `1` |
-| 自定义消费 | `motion.Frames(ctx, comp, opts, fn)` | 按帧号顺序回调 `fn(index, *image.RGBA)` |
-| 窗口预览 | `motion.NewPlayer(cx, comp)` | NSGo 画布预览：`Canvas()`、`Play()`、`Pause()`、`Seek(i)`、`Frame()`、`Playing()` |
+| 视频 | `motion.Video(ctx, film, "dist/out.mp4", opts)` | `.mp4`、`.mov`、`.webm`；`Codec`：`H264`、`HEVC`、`ProRes`、`ProRes4444`（透明）、`VP9`（透明）；`Bitrate`、`Quality`（1–100）、`AudioBitrate` |
+| 单张静图 | `motion.Image(ctx, film, "dist/screen.png", opts)` | `.png` 或 `.jpg`/`.jpeg`（`Quality` 默认 `90`）；渲染 `From`（默认 `0`）；没有长度的时间轴只有一帧 |
+| 图片序列 | `motion.Images(ctx, film, "frames/%04d.png", opts)` | 按帧写出 PNG 或 JPEG |
+| 动图 GIF | `motion.GIF(ctx, film, "dist/out.gif", opts)` | 纯 Go 编码（`Palette`、`Plays`） |
+| 内存静帧 | `motion.Still(film, frameIndex, opts)` | 返回 `*image.RGBA`；没有长度的时间轴只有一帧 |
+| 自定义消费 | `motion.Frames(ctx, film, opts, fn)` | 按帧号顺序回调 `fn(index, *image.RGBA)` |
+| 窗口预览 | `motion.NewPlayer(cx, film)` | NSGo 画布预览：`Canvas()`、`Play()`、`Pause()`、`Seek(i)`、`Frame()`、`Playing()` |
 
 `motion.Options` 还支持局部帧范围（`From`、`To`）、并行 worker 数（`Workers`）和进度条（`Progress: motion.ProgressBar(os.Stdout)`）。
 

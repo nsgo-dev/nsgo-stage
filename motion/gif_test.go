@@ -55,11 +55,11 @@ func TestGIF(t *testing.T) {
 	colorRasterizer(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out", "clip.gif")
-	comp := opsComp(12)
-	comp.FPS = 30
+	tl := opsComp(12)
+	tl.FPS = 30
 	red, blue := color.RGBA{0xff, 0, 0, 0xff}, color.RGBA{0, 0, 0xff, 0xff}
 	opts := Options{From: 2, Palette: color.Palette{color.RGBA{0, 0, 0, 0xff}, red, blue}, Plays: 3}
-	if err := GIF(context.Background(), comp, path, opts); err != nil {
+	if err := GIF(context.Background(), tl, path, opts); err != nil {
 		t.Fatal(err)
 	}
 	g := readGIF(t, path)
@@ -91,7 +91,7 @@ func TestGIF(t *testing.T) {
 
 	for plays, want := range map[int]int{0: 0, 1: -1} {
 		opts := Options{Plays: plays}
-		if err := GIF(context.Background(), comp, path, opts); err != nil {
+		if err := GIF(context.Background(), tl, path, opts); err != nil {
 			t.Fatal(err)
 		}
 		if g := readGIF(t, path); g.LoopCount != want {
@@ -128,15 +128,15 @@ func TestGIFFails(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	comp := opsComp(20)
-	draw := comp.Draw
-	comp.Draw = func(d *core.Drawing, f Frame) {
+	tl := opsComp(20)
+	draw := tl.draw
+	tl.Tracks = drawn(func(d *core.Drawing, f Frame) {
 		if f.Index == 10 {
 			cancel()
 		}
 		draw(d, f)
-	}
-	if err := GIF(ctx, comp, filepath.Join(dir, "a.gif"), Options{}); err != context.Canceled {
+	})
+	if err := GIF(ctx, tl, filepath.Join(dir, "a.gif"), Options{}); err != context.Canceled {
 		t.Errorf("canceled GIF = %v", err)
 	}
 	if err := GIF(context.Background(), opsComp(2), filepath.Join(dir, "b.gif"), Options{Palette: make(color.Palette, 256)}); err == nil {
@@ -153,15 +153,15 @@ func TestGIFFails(t *testing.T) {
 // TestGIFRenders writes a GIF of real frames.
 func TestGIFRenders(t *testing.T) {
 	needRenderer(t)
-	comp := Composition{
-		Width: 64, Height: 32, FPS: 25, Frames: 5,
+	tl := Timeline{
+		Width: 64, Height: 32, FPS: 25, Duration: lasting(5, 25),
 		Background: core.RGB(0x000000),
-		Draw: func(d *core.Drawing, f Frame) {
+		Tracks: drawn(func(d *core.Drawing, f Frame) {
 			d.SetFillColor(core.RGB(0xffffff)).FillRect(float32(8*f.Index), 0, 8, 32)
-		},
+		}),
 	}
 	path := filepath.Join(t.TempDir(), "bar.gif")
-	if err := GIF(context.Background(), comp, path, Options{}); err != nil {
+	if err := GIF(context.Background(), tl, path, Options{}); err != nil {
 		t.Fatal(err)
 	}
 	g := readGIF(t, path)

@@ -145,7 +145,7 @@ var fontGeneration atomic.Uint64
 func newDrawing() *core.Drawing { return core.NewDrawing(textEngine()).SetDither(true) }
 
 // RegisterFont makes the families of a font file's data (TrueType,
-// OpenType or a collection) available to the text compositions draw.
+// OpenType or a collection) available to the text timelines draw.
 // Register fonts before rendering, as a frame must measure the same on
 // every recording; during a render it returns ErrRendering. Where no
 // windowless canvas player renders, it returns ErrNoRenderer.

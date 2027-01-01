@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo/core"
@@ -35,16 +36,20 @@ func main() {
 
 var bold = core.Font{Size: 96, Weight: core.FontWeightBold}
 
-// film is the composition: three scenes that fade into each other.
-func film() motion.Composition {
-	scenes := motion.Series{
-		Scenes:      []motion.Scene{{Frames: 70, Draw: focus}, {Frames: 70, Draw: letters}, {Frames: 70, Draw: cards}},
-		Transitions: []motion.Transition{{Frames: 15}, {Frames: 15}},
+// film is the timeline: three clips of two seconds that fade into each other.
+// Each enters before its cut, so it starts a little in to move from its first
+// frame.
+func film() motion.Timeline {
+	fade := motion.Transition{Duration: 400 * time.Millisecond}
+	clip := func(draw motion.Draw) motion.Clip {
+		return motion.Clip{Source: draw, Duration: 2 * time.Second, In: fade.Duration / 2, Enter: fade}
 	}
-	return motion.Composition{
-		Width: 1280, Height: 720, FPS: 30, Frames: scenes.Frames(), Scale: 2,
+	return motion.Timeline{
+		Width: 1280, Height: 720, FPS: 30, Scale: 2,
 		Background: core.RGB(0x0c0f1a),
-		Draw:       scenes.Draw,
+		Tracks: []motion.Track{{Clips: motion.InOrder(
+			motion.Clip{Source: motion.Draw(focus), Duration: 2 * time.Second}, clip(letters), clip(cards),
+		)}},
 	}
 }
 

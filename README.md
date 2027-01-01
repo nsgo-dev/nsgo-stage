@@ -37,7 +37,7 @@ go get github.com/nsgo-dev/nsgo-stage/stage3d@main # optional: headless 3D model
 
 ## Video
 
-A `motion.Composition` draws each frame from its `Frame`, then renders to a video, a single image, an image sequence, a GIF or a preview window. `Scale` is pixels per point, so this 1920×1080 video draws in 960×540 points.
+A `motion.Timeline` is cut like a video in an editor: tracks of clips, each a source placed in time. A clip plays a drawing in Go, video footage, a photo, a sound or another timeline, trimmed, sped up or reversed, with its sound and the transition that joins it to the clip before. The timeline renders to a video, a single image, an image sequence, a GIF or a preview window. `Scale` is pixels per point, so this 1920×1080 video draws in 960×540 points.
 
 ```go
 package main
@@ -45,30 +45,38 @@ package main
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 )
 
 func main() {
-	comp := motion.Composition{
-		Width: 1920, Height: 1080, FPS: 30, Frames: 90, Scale: 2,
+	fade := motion.Transition{Duration: 500 * time.Millisecond, Present: motion.Fade()}
+	film := motion.Timeline{
+		Width: 1920, Height: 1080, FPS: 30, Scale: 2,
 		Background: core.RGB(0x101418),
-		Draw: func(d *core.Drawing, f motion.Frame) {
-			d.SetAlpha(float32(f.Interpolate([]float64{0, 20}, []float64{0, 1})))
-			y := 270 + 80*(1-float32(f.Spring(core.SpringConfig{Damping: 12})))
-			d.SetTextAlign(core.TextAlignCenter).
-				SetFillColor(core.RGB(0xffffff)).
-				FillText("Hello", 480, y, core.Font{Size: 64})
-		},
+		Tracks: []motion.Track{{Clips: motion.InOrder(
+			motion.Clip{Source: title("Hello"), Duration: 2 * time.Second},
+			motion.Clip{Source: title("Goodbye"), Duration: 2 * time.Second, Enter: fade, Exit: fade},
+		)}},
 	}
-	if err := motion.Images(context.Background(), comp, "frames/%04d.png", motion.Options{}); err != nil {
+	if err := motion.Images(context.Background(), film, "frames/%04d.png", motion.Options{}); err != nil {
 		log.Fatal(err)
+	}
+}
+
+func title(text string) motion.Draw {
+	return func(d *core.Drawing, f motion.Frame) {
+		y := 270 + 80*(1-float32(f.Spring(core.SpringConfig{Damping: 12})))
+		d.SetTextAlign(core.TextAlignCenter).
+			SetFillColor(core.RGB(0xffffff)).
+			FillText(text, 480, y, core.Font{Size: 64})
 	}
 }
 ```
 
-Scenes join with transitions, and frames can show text animated by character, word or line, video clips, captions, shapes, noise, motion blur, backdrop blur, Liquid Glass, 3D transforms, and layers blurred, graded, lit, masked and blended as a whole or placed in depth before a camera; see the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion). Never read `time.Now` in a frame, and load images, fonts and clips before rendering: a frame may be drawn several times and must come out the same.
+Frames can show text animated by character, word or line, captions, shapes, noise, motion blur, backdrop blur, Liquid Glass, 3D transforms, and layers blurred, graded, lit, masked and blended as a whole or placed in depth before a camera; see the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/motion). Never read `time.Now` in a frame, and load images, fonts and footage before rendering: a frame may be drawn several times and must come out the same.
 
 ## Audio
 
@@ -104,7 +112,7 @@ func main() {
 }
 ```
 
-`audio.Render` returns the piece as a `Sound` that a video takes as its `Sound` track; all sound, effects and recordings included, is written with `audio`. See the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio) for music theory, sound effects, seamless loops and synthesis.
+`audio.Render` returns the piece as a `Sound`, which a clip plays on a timeline through `motion.Sound`; `audio.Mix` mixes the clips of all tracks. See the [package reference](https://pkg.go.dev/github.com/nsgo-dev/nsgo-stage/audio) for music theory, sound effects, seamless loops and synthesis.
 
 ## Make your own video
 
@@ -122,6 +130,7 @@ Use NSGo Stage (github.com/nsgo-dev/nsgo-stage) as the tool to make a promotiona
 From `examples`, each renders into `dist/`:
 
 - `go run ./hello`: a title card whose letters rise one after another over a swelling chord.
+- `go run ./cut`: an [edit](examples/cut/main.go) of one shot at normal speed, in slow motion, frozen and rewound, with a picture in picture, captions and music on tracks of their own.
 - `go run ./layers`: a title blurring into focus, waves seen through letters, and cards uncovered by a soft edge, each a [layer](examples/layers/main.go).
 - `go run ./grade`: a landscape before and after a warm film look, turning into night, by [grades](examples/grade/main.go) of a layer.
 - `go run ./camera`: a slow push-in under the sea whose focus goes from a fish to a jellyfish, by a [camera](examples/camera/main.go) and layers in depth.

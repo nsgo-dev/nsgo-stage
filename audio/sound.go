@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-media/mediafile"
@@ -14,8 +15,8 @@ import (
 const SampleRate = 48000
 
 // Sound is audio in memory at SampleRate in stereo: a rendered composition,
-// a decoded file or samples a program made. A Sheet plays one, a video
-// plays one as its sound track, and a frame may draw its Waveform or
+// a decoded file or samples a program made. A Sheet plays one, a Mix
+// or a video's timeline plays several, and a frame may draw its Waveform or
 // Spectrum.
 type Sound struct {
 	// samples are interleaved left and right.
@@ -62,11 +63,20 @@ func SoundOf(samples []float32, rate, channels int) (*Sound, error) {
 	return &Sound{samples: out}, nil
 }
 
+// ErrNoAudio is wrapped by OpenSound's error for a file without an audio
+// track, such as a silent video.
+var ErrNoAudio = errors.New("audio: no audio track")
+
 // OpenSound decodes the first audio track of the file at path, in any
 // format nsgo-media's FFmpeg reads, video files included, into memory.
-// Open sounds before rendering, not while writing a bar.
+// Open sounds before rendering, not while writing a bar. A file without an
+// audio track gives ErrNoAudio.
 func OpenSound(path string) (*Sound, error) {
 	samples, err := mediafile.DecodeAudio(path, SampleRate, 2)
+	if err != nil && strings.Contains(err.Error(), "no audio track") {
+		// mediafile has no error to tell this one by.
+		return nil, fmt.Errorf("%w: %s", ErrNoAudio, path)
+	}
 	if err != nil {
 		return nil, err
 	}

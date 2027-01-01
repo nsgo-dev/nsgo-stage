@@ -84,7 +84,7 @@ func TestSpring(t *testing.T) {
 }
 
 func TestFrameTime(t *testing.T) {
-	c := Composition{Width: 4, Height: 4, FPS: 30, Frames: 31, Draw: func(*core.Drawing, Frame) {}}
+	c := Timeline{Width: 4, Height: 4, FPS: 30, Duration: lasting(31, 30), Tracks: drawn(func(*core.Drawing, Frame) {})}
 	f := c.frame(15)
 	if f.Seconds() != 0.5 || f.Progress() != 0.5 || f.Time().Milliseconds() != 500 {
 		t.Errorf("frame 15 = %v s, progress %v", f.Seconds(), f.Progress())
@@ -130,19 +130,19 @@ func TestFrameRate(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	draw := func(*core.Drawing, Frame) {}
-	bad := []Composition{
-		{Height: 4, Frames: 1, Draw: draw},
-		{Width: 4, Height: 4, Draw: draw},
-		{Width: 4, Height: 4, Frames: 1},
-		{Width: 4, Height: 4, Frames: 1, FPS: -1, Draw: draw},
-		{Width: 4, Height: 4, Frames: 1, Scale: math.NaN(), Draw: draw},
+	bad := []Timeline{
+		{Height: 4, Duration: lasting(1), Tracks: drawn(draw)},
+		{Width: 4, Height: 4, Tracks: drawn(draw)},
+		{Width: 4, Height: 4, Duration: -1},
+		{Width: 4, Height: 4, Duration: lasting(1), FPS: -1, Tracks: drawn(draw)},
+		{Width: 4, Height: 4, Duration: lasting(1), Scale: math.NaN(), Tracks: drawn(draw)},
 	}
 	for _, c := range bad {
-		if err := c.Validate(); !errors.Is(err, ErrInvalidComposition) {
+		if err := c.Validate(); !errors.Is(err, ErrInvalidTimeline) {
 			t.Errorf("Validate(%+v) = %v", c, err)
 		}
 	}
-	if err := (Composition{Width: 4, Height: 4, Frames: 1, Draw: draw}).Validate(); err != nil {
+	if err := (Timeline{Width: 4, Height: 4, Duration: lasting(1), Tracks: drawn(draw)}).Validate(); err != nil {
 		t.Error(err)
 	}
 }

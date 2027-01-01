@@ -9,8 +9,8 @@ import (
 )
 
 func TestTitleCentered(t *testing.T) {
-	comp := titleCard(nil)
-	img, err := motion.Still(comp, comp.Frames-1, motion.Options{})
+	film := titleCard(nil)
+	img, err := motion.Still(film, film.Frames()-1, motion.Options{})
 	if errors.Is(err, motion.ErrNoRenderer) {
 		t.Skip(err)
 	}
@@ -19,8 +19,8 @@ func TestTitleCentered(t *testing.T) {
 	}
 	// The title is the only white above the bar.
 	var box image.Rectangle
-	for y := range comp.Height/2 + 70 {
-		for x := range comp.Width {
+	for y := range film.Height/2 + 70 {
+		for x := range film.Width {
 			if c := img.RGBAAt(x, y); c.R > 200 && c.G > 200 && c.B > 200 {
 				box = box.Union(image.Rect(x, y, x+1, y+1))
 			}
@@ -29,7 +29,7 @@ func TestTitleCentered(t *testing.T) {
 	if box.Empty() {
 		t.Fatal("no title drawn")
 	}
-	if left, right := box.Min.X, comp.Width-box.Max.X; max(left-right, right-left) > 6 {
+	if left, right := box.Min.X, film.Width-box.Max.X; max(left-right, right-left) > 6 {
 		t.Errorf("title spans %v: %d px left of it, %d right", box, left, right)
 	}
 }

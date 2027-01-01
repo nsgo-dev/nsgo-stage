@@ -61,9 +61,9 @@ func useFakeVideo(t *testing.T, fail error) *fakeVideo {
 func TestVideo(t *testing.T) {
 	w := useFakeVideo(t, nil)
 	path := filepath.Join(t.TempDir(), "clip.mov")
-	comp := opsComp(12)
-	comp.FPS = 29.97
-	if err := Video(context.Background(), comp, path, Options{Codec: ProRes4444, Bitrate: 1e6}); err != nil {
+	tl := opsComp(12)
+	tl.FPS = 29.97
+	if err := Video(context.Background(), tl, path, Options{Codec: ProRes4444, Bitrate: 1e6}); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(path); err != nil || len(data) != 12 {
@@ -80,8 +80,8 @@ func TestVideo(t *testing.T) {
 
 func TestVideoCodecs(t *testing.T) {
 	w := useFakeVideo(t, nil)
-	comp := opsComp(1)
-	comp.Transparent = true
+	tl := opsComp(1)
+	tl.Transparent = true
 	cases := []struct {
 		path  string
 		codec Codec
@@ -94,7 +94,7 @@ func TestVideoCodecs(t *testing.T) {
 		{"a.mov", HEVC, mediafile.HEVC, false},
 	}
 	for _, c := range cases {
-		if err := Video(context.Background(), comp, filepath.Join(t.TempDir(), c.path), Options{Codec: c.codec}); err != nil {
+		if err := Video(context.Background(), tl, filepath.Join(t.TempDir(), c.path), Options{Codec: c.codec}); err != nil {
 			t.Fatal(err)
 		}
 		if v := w.cfg.Video; v.Codec != c.want || v.Alpha != c.alpha {
@@ -116,14 +116,14 @@ func TestVideoAborts(t *testing.T) {
 	w.fail, w.aborted = nil, false
 	ctx, cancel := context.WithCancel(context.Background())
 	n := 0
-	comp := opsComp(50)
-	comp.Draw = func(d *core.Drawing, f Frame) {
+	tl := opsComp(50)
+	tl.Tracks = drawn(func(d *core.Drawing, f Frame) {
 		// Cancel while the frames render.
 		if n++; n == 10 {
 			cancel()
 		}
-	}
-	if err := Video(ctx, comp, filepath.Join(dir, "b.mp4"), Options{}); !errors.Is(err, context.Canceled) || !w.aborted {
+	})
+	if err := Video(ctx, tl, filepath.Join(dir, "b.mp4"), Options{}); !errors.Is(err, context.Canceled) || !w.aborted {
 		t.Errorf("canceled: err = %v, aborted %v", err, w.aborted)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
@@ -142,11 +142,11 @@ func TestVideoSound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp := Composition{
-		Width: 2, Height: 2, FPS: 10, Frames: 30, Sound: sound,
-		Draw: func(d *core.Drawing, f Frame) {},
+	tl := Timeline{
+		Width: 2, Height: 2, FPS: 10, Duration: lasting(30, 10),
+		Tracks: append(drawn(func(d *core.Drawing, f Frame) {}), Track{Clips: []Clip{{Source: Sound(sound)}}}),
 	}
-	if err := Video(context.Background(), comp, filepath.Join(t.TempDir(), "a.mp4"), Options{From: 5}); err != nil {
+	if err := Video(context.Background(), tl, filepath.Join(t.TempDir(), "a.mp4"), Options{From: 5}); err != nil {
 		t.Fatal(err)
 	}
 	if a := w.cfg.Audio; a == nil || a.SampleRate != audio.SampleRate || a.Channels != 2 {
@@ -157,7 +157,10 @@ func TestVideoSound(t *testing.T) {
 		t.Fatalf("audio written per frame = %v, want 25 of %d", w.audio, 2*frame)
 	}
 	// From frame 5, the sound half over; silent past its end at frame 10.
-	track := comp.soundTrack(5, 30)
+	track, err := tl.soundTrack(5, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if v := track[0]; v != 0.5 {
 		t.Errorf("at frame 5 = %v, want 0.5", v)
 	}
@@ -169,12 +172,12 @@ func TestVideoSound(t *testing.T) {
 	}
 
 	w = useFakeVideo(t, nil)
-	comp.Sound = nil
-	if err := Video(context.Background(), comp, filepath.Join(t.TempDir(), "b.mp4"), Options{}); err != nil {
+	tl.Tracks = tl.Tracks[:1]
+	if err := Video(context.Background(), tl, filepath.Join(t.TempDir(), "b.mp4"), Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if w.cfg.Audio != nil || len(w.audio) != 0 {
-		t.Errorf("a silent composition wrote a sound track: %+v", w.cfg.Audio)
+		t.Errorf("a silent timeline wrote a sound track: %+v", w.cfg.Audio)
 	}
 }
 
@@ -190,13 +193,13 @@ func TestVideoEncodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp := Composition{
-		Width: 320, Height: 180, FPS: 30, Frames: 45, Scale: 2,
-		Background: core.RGB(0x202830), Sound: sound,
-		Draw: func(d *core.Drawing, f Frame) {
+	tl := Timeline{
+		Width: 320, Height: 180, FPS: 30, Duration: lasting(45, 30), Scale: 2,
+		Background: core.RGB(0x202830),
+		Tracks: append(drawn(func(d *core.Drawing, f Frame) {
 			x := f.Interpolate([]float64{0, 44}, []float64{0, 140})
 			d.SetFillColor(core.RGB(0xf0b040)).FillRect(float32(x), 30, 20, 20)
-		},
+		}), Track{Clips: []Clip{{Source: Sound(sound)}}}),
 	}
 	dir := t.TempDir()
 	for _, c := range []struct {
@@ -204,7 +207,7 @@ func TestVideoEncodes(t *testing.T) {
 		codec Codec
 	}{{"a.mp4", H264}, {"a.mov", ProRes4444}, {"a.webm", VP9}} {
 		path := filepath.Join(dir, c.name)
-		err := Video(context.Background(), comp, path, Options{Codec: c.codec})
+		err := Video(context.Background(), tl, path, Options{Codec: c.codec})
 		if err != nil && strings.Contains(err.Error(), "no FFmpeg") {
 			t.Skip(err)
 		}

@@ -98,7 +98,7 @@ func clipLine(pts [][2]float64, l [3]float64) [][2]float64 {
 }
 
 // inPoints returns what d may draw on, in its own points, seen as at says.
-func (c Composition) inPoints(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement) box {
+func (c Timeline) inPoints(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement) box {
 	b := c.covers(d, pics, fx, placement{m: identity, canvas: identity, seen: at.seen})
 	k := 1 / c.scale()
 	return box{b.x0 * k, b.y0 * k, b.x1 * k, b.y1 * k}
@@ -106,7 +106,7 @@ func (c Composition) inPoints(d *core.Drawing, pics map[uint64]*picture, fx map[
 
 // coversTilted returns the pixels d may draw on whose points to maps to them,
 // as far past the frame as a surface may reach.
-func (c Composition) coversTilted(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement, to projection) box {
+func (c Timeline) coversTilted(d *core.Drawing, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement, to projection) box {
 	to = projectionOf(matrix{c.scale(), 0, 0, c.scale(), 0, 0}).mul(to)
 	out := nothing
 	for _, p := range to.cut(c.inPoints(d, pics, fx, at), box{0, 0, float64(c.Width), float64(c.Height)}.grow(maxSurface)) {
@@ -122,7 +122,7 @@ func (c Composition) coversTilted(d *core.Drawing, pics map[uint64]*picture, fx 
 // planTilted plans d, whose points to maps to those of c, as one layer turned
 // into perspective, of which the pixels of area show. at is where it would lie
 // in c.
-func (c Composition) planTilted(d *core.Drawing, to projection, area box, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement) ([]step, error) {
+func (c Timeline) planTilted(d *core.Drawing, to projection, area box, pics map[uint64]*picture, fx map[uint64]*effectEntry, at placement) ([]step, error) {
 	scale := c.scale()
 	to = projectionOf(matrix{scale, 0, 0, scale, 0, 0}).mul(to)
 	back, ok := to.inverse()
